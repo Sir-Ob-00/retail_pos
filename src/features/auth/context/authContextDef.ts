@@ -1,0 +1,24 @@
+import { createContext } from 'react'
+import type { AuthSession, LoginResult, User } from '../types'
+
+export interface AuthContextValue {
+  session: AuthSession | null
+  user: User | null
+  isAuthenticated: boolean
+  isLoading: boolean
+  pendingMfaUser: User | null
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<LoginResult>
+  logout: () => void
+  verifyMfa: (code: string) => Promise<{ success: boolean; error?: string }>
+  setActiveTenant: (businessId: string, branchId?: string) => void
+  registerBusiness: (details: {
+    ownerName: string
+    email: string
+    businessName: string
+    firstShopName: string
+    currency: string
+    timezone: string
+  }) => Promise<void>
+}
+
+export const AuthContext = createContext<AuthContextValue | undefined>(undefined)

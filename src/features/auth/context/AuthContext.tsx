@@ -1,0 +1,314 @@
+import React, { useState } from 'react'
+import type { AuthSession, BusinessMembership, BranchAssignment, LoginResult, User } from '../types'
+import { AuthContext } from './authContextDef'
+
+const DEMO_USERS: Record<string, User> = {
+  'owner@retailpos.gh': {
+    id: 'usr_owner_01',
+    email: 'owner@retailpos.gh',
+    fullName: 'Kwame Mensah',
+    phone: '+233 24 123 4567',
+    mfaEnabled: true,
+    memberships: [
+      {
+        businessId: 'biz_apex_01',
+        businessName: 'Apex Retailers Ghana',
+        currency: 'GHS',
+        timezone: 'Africa/Accra',
+        role: 'business_owner',
+        branches: [
+          { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
+          { id: 'br_east_legon', name: 'East Legon Branch', code: 'EL-02' },
+        ],
+      },
+    ],
+  },
+  'manager@retailpos.gh': {
+    id: 'usr_mgr_01',
+    email: 'manager@retailpos.gh',
+    fullName: 'Abena Osei',
+    phone: '+233 20 987 6543',
+    mfaEnabled: false,
+    memberships: [
+      {
+        businessId: 'biz_apex_01',
+        businessName: 'Apex Retailers Ghana',
+        currency: 'GHS',
+        timezone: 'Africa/Accra',
+        role: 'branch_manager',
+        branches: [
+          { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
+        ],
+      },
+    ],
+  },
+  'multi@retailpos.gh': {
+    id: 'usr_multi_01',
+    email: 'multi@retailpos.gh',
+    fullName: 'Kofi Addo',
+    phone: '+233 55 444 8888',
+    mfaEnabled: false,
+    memberships: [
+      {
+        businessId: 'biz_apex_01',
+        businessName: 'Apex Retailers Ghana',
+        currency: 'GHS',
+        timezone: 'Africa/Accra',
+        role: 'business_owner',
+        branches: [
+          { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
+        ],
+      },
+      {
+        businessId: 'biz_coast_02',
+        businessName: 'Coastal Supermarkets',
+        currency: 'GHS',
+        timezone: 'Africa/Accra',
+        role: 'branch_manager',
+        branches: [
+          { id: 'br_takoradi', name: 'Takoradi Harbour Branch', code: 'TKD-01' },
+        ],
+      },
+    ],
+  },
+}
+
+const STORAGE_KEY = 'retail_pos_auth_session'
+
+function getInitialSession(): AuthSession | null {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY)
+    if (stored) {
+      return JSON.parse(stored) as AuthSession
+    }
+  } catch (e) {
+    console.error('Failed to parse initial auth session:', e)
+  }
+  return null
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<AuthSession | null>(getInitialSession)
+  const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+
+  const persistSession = (newSession: AuthSession, rememberMe = true) => {
+    setSession(newSession)
+    const serialized = JSON.stringify(newSession)
+    if (rememberMe) {
+      localStorage.setItem(STORAGE_KEY, serialized)
+    } else {
+      sessionStorage.setItem(STORAGE_KEY, serialized)
+    }
+  }
+
+  const login = async (
+    email: string,
+    password: string,
+    rememberMe = true,
+  ): Promise<LoginResult> => {
+    setIsLoading(true)
+    await new Promise((resolve) => setTimeout(resolve, 600))
+
+    const normalizedEmail = email.trim().toLowerCase()
+    const foundUser = DEMO_USERS[normalizedEmail]
+
+    if (!foundUser) {
+      if (password.length < 6) {
+        setIsLoading(false)
+        return { success: false, error: 'Password must be at least 6 characters.' }
+      }
+
+      const fallbackUser: User = {
+        id: `usr_${Date.now()}`,
+        email: normalizedEmail,
+        fullName: normalizedEmail.split('@')[0].toUpperCase(),
+        mfaEnabled: false,
+        memberships: [
+          {
+            businessId: 'biz_custom_01',
+            businessName: 'My Retail Enterprise',
+            currency: 'GHS',
+            timezone: 'Africa/Accra',
+            role: 'business_owner',
+            branches: [
+              { id: 'br_main', name: 'Main Shop', code: 'MAIN-01', isHeadquarters: true },
+            ],
+          },
+        ],
+      }
+
+      persistSession(
+        {
+          user: fallbackUser,
+          activeBusiness: fallbackUser.memberships[0],
+          activeBranch: fallbackUser.memberships[0].branches[0],
+          token: `jwt_mock_${Date.now()}`,
+        },
+        rememberMe,
+      )
+      setIsLoading(false)
+      return { success: true }
+    }
+
+    if (password !== 'password123' && password.length < 6) {
+      setIsLoading(false)
+      return { success: false, error: 'Invalid password. Try "password123" for demo.' }
+    }
+
+    if (foundUser.mfaEnabled) {
+      setPendingMfaUser(foundUser)
+      setIsLoading(false)
+      return { success: true, mfaRequired: true }
+    }
+
+    if (foundUser.memberships.length > 1) {
+      const activeBiz = foundUser.memberships[0]
+      persistSession(
+        {
+          user: foundUser,
+          activeBusiness: activeBiz,
+          activeBranch: activeBiz.branches[0],
+          token: `jwt_mock_${Date.now()}`,
+        },
+        rememberMe,
+      )
+      setIsLoading(false)
+      return { success: true, multipleTenants: true }
+    }
+
+    const defaultBiz = foundUser.memberships[0]
+    persistSession(
+      {
+        user: foundUser,
+        activeBusiness: defaultBiz,
+        activeBranch: defaultBiz.branches[0],
+        token: `jwt_mock_${Date.now()}`,
+      },
+      rememberMe,
+    )
+
+    setIsLoading(false)
+    return { success: true }
+  }
+
+  const verifyMfa = async (code: string): Promise<{ success: boolean; error?: string }> => {
+    setIsLoading(true)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    if (!pendingMfaUser) {
+      setIsLoading(false)
+      return { success: false, error: 'No MFA challenge pending.' }
+    }
+
+    if (code.length !== 6 || isNaN(Number(code))) {
+      setIsLoading(false)
+      return { success: false, error: 'Please enter a valid 6-digit verification code.' }
+    }
+
+    const defaultBiz = pendingMfaUser.memberships[0]
+    persistSession({
+      user: pendingMfaUser,
+      activeBusiness: defaultBiz,
+      activeBranch: defaultBiz.branches[0],
+      token: `jwt_mock_${Date.now()}`,
+    })
+
+    setPendingMfaUser(null)
+    setIsLoading(false)
+    return { success: true }
+  }
+
+  const logout = () => {
+    localStorage.removeItem(STORAGE_KEY)
+    sessionStorage.removeItem(STORAGE_KEY)
+    setSession(null)
+    setPendingMfaUser(null)
+  }
+
+  const setActiveTenant = (businessId: string, branchId?: string) => {
+    if (!session) return
+
+    const membership = session.user.memberships.find((m) => m.businessId === businessId)
+    if (!membership) return
+
+    let selectedBranch: BranchAssignment | undefined
+    if (branchId) {
+      selectedBranch = membership.branches.find((b) => b.id === branchId)
+    } else {
+      selectedBranch = membership.branches[0]
+    }
+
+    const updatedSession: AuthSession = {
+      ...session,
+      activeBusiness: membership,
+      activeBranch: selectedBranch,
+    }
+
+    persistSession(updatedSession)
+  }
+
+  const registerBusiness = async (details: {
+    ownerName: string
+    email: string
+    businessName: string
+    firstShopName: string
+    currency: string
+    timezone: string
+  }) => {
+    setIsLoading(true)
+    await new Promise((resolve) => setTimeout(resolve, 750))
+
+    const newBranch: BranchAssignment = {
+      id: `br_${Date.now()}`,
+      name: details.firstShopName,
+      code: 'SHOP-01',
+      isHeadquarters: true,
+    }
+
+    const newMembership: BusinessMembership = {
+      businessId: `biz_${Date.now()}`,
+      businessName: details.businessName,
+      currency: details.currency,
+      timezone: details.timezone,
+      role: 'business_owner',
+      branches: [newBranch],
+    }
+
+    const newUser: User = {
+      id: `usr_${Date.now()}`,
+      email: details.email.trim().toLowerCase(),
+      fullName: details.ownerName,
+      memberships: [newMembership],
+      mfaEnabled: false,
+    }
+
+    persistSession({
+      user: newUser,
+      activeBusiness: newMembership,
+      activeBranch: newBranch,
+      token: `jwt_mock_${Date.now()}`,
+    })
+
+    setIsLoading(false)
+  }
+
+  return (
+    <AuthContext.Provider
+      value={{
+        session,
+        user: session?.user ?? null,
+        isAuthenticated: Boolean(session),
+        isLoading,
+        pendingMfaUser,
+        login,
+        logout,
+        verifyMfa,
+        setActiveTenant,
+        registerBusiness,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  )
+}
