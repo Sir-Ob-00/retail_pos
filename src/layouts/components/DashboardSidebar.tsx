@@ -1,0 +1,306 @@
+import { Link, useLocation, useNavigate } from 'react-router'
+import { useAuth } from '../../features/auth/context/useAuth'
+import {
+  ArrowRightLeftIcon,
+  BarChart3Icon,
+  BoxesIcon,
+  BuildingIcon,
+  LayoutDashboardIcon,
+  LogOutIcon,
+  PackageIcon,
+  ReceiptIcon,
+  RefreshCwIcon,
+  SettingsIcon,
+  StoreIcon,
+  UsersIcon,
+  XIcon,
+} from '../../shared/ui/icons'
+
+export interface DashboardSidebarProps {
+  isMobileOpen: boolean
+  onCloseMobile: () => void
+  isCollapsed?: boolean
+  onToggleCollapse?: () => void
+}
+
+interface NavItem {
+  name: string
+  href: string
+  icon: React.ReactNode
+  badge?: string
+  roles?: string[]
+}
+
+interface NavGroup {
+  title: string
+  items: NavItem[]
+}
+
+export function DashboardSidebar({
+  isMobileOpen,
+  onCloseMobile,
+  isCollapsed = false,
+}: DashboardSidebarProps) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { session, logout } = useAuth()
+
+  const currentRole = session?.activeBusiness.role || 'business_owner'
+  const activeBranchCount = session?.activeBusiness.branches.length || 1
+  const maxShopsLimit = 3
+
+  const displayName = session?.user.fullName || 'Retail Staff'
+  const userInitials = displayName
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+
+  const handleLogout = () => {
+    logout()
+    onCloseMobile()
+    navigate('/')
+  }
+
+  const navigationGroups: NavGroup[] = [
+    {
+      title: 'Operations',
+      items: [
+        {
+          name: 'Dashboard',
+          href: '/dashboard',
+          icon: <LayoutDashboardIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
+          name: 'Sales & Receipts',
+          href: '/sales',
+          icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
+          name: 'Tills & Sync',
+          href: '/tills',
+          icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+          badge: 'Online',
+        },
+      ],
+    },
+    {
+      title: 'Catalogue & Stock',
+      items: [
+        {
+          name: 'Product Catalogue',
+          href: '/catalogue',
+          icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
+          name: 'Stock Balances',
+          href: '/inventory',
+          icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
+          name: 'Stock Transfers',
+          href: '/inventory/transfers',
+          icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+      ],
+    },
+    {
+      title: 'Administration',
+      items: [
+        {
+          name: 'Reports & Reconcile',
+          href: '/reports',
+          icon: <BarChart3Icon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'branch_manager', 'platform_operator'],
+        },
+        {
+          name: 'Shops & Branches',
+          href: '/branches',
+          icon: <StoreIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'platform_operator'],
+          badge: `${activeBranchCount}/${maxShopsLimit}`,
+        },
+        {
+          name: 'Staff & Roles',
+          href: '/staff',
+          icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'platform_operator'],
+        },
+        {
+          name: 'Subscriptions',
+          href: '/subscriptions',
+          icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'platform_operator'],
+        },
+        {
+          name: 'Settings',
+          href: '/settings',
+          icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'platform_operator'],
+        },
+      ],
+    },
+  ]
+
+  const renderNavContent = () => (
+    <div className="flex h-full flex-col justify-between p-4 sm:p-5">
+      {/* Brand Header */}
+      <div className="shrink-0 pb-4 border-b border-white/10">
+        <div className="flex items-center justify-between px-1">
+          <Link
+            to="/dashboard"
+            onClick={onCloseMobile}
+            className="flex items-center gap-3 group"
+          >
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-white shadow-md transition group-hover:scale-105">
+              <StoreIcon className="h-5 w-5" />
+            </div>
+            {!isCollapsed && (
+              <div className="flex flex-col">
+                <span className="font-heading text-base font-bold tracking-tight text-white leading-tight">
+                  Retail POS
+                </span>
+                <span className="text-[10px] uppercase font-bold tracking-widest text-selected/70">
+                  Inventory System
+                </span>
+              </div>
+            )}
+          </Link>
+
+          {/* Close button for mobile drawer */}
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-divider/70 hover:bg-white/10 hover:text-white lg:hidden"
+            aria-label="Close navigation drawer"
+          >
+            <XIcon className="h-5 w-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Navigation Groups */}
+      <nav className="flex-1 overflow-y-auto py-4 space-y-6 pr-1">
+        {navigationGroups.map((group) => {
+          const visibleItems = group.items.filter(
+            (item) => !item.roles || item.roles.includes(currentRole),
+          )
+
+          if (visibleItems.length === 0) return null
+
+          return (
+            <div key={group.title} className="space-y-1.5">
+              {!isCollapsed && (
+                <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-divider/50">
+                  {group.title}
+                </p>
+              )}
+
+              <div className="space-y-1">
+                {visibleItems.map((item) => {
+                  const isActive =
+                    location.pathname === item.href ||
+                    (item.href !== '/dashboard' && location.pathname.startsWith(item.href))
+
+                  return (
+                    <Link
+                      key={item.name}
+                      to={item.href}
+                      onClick={onCloseMobile}
+                      title={isCollapsed ? item.name : undefined}
+                      className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all ${
+                        isActive
+                          ? 'bg-primary text-white shadow-xs'
+                          : 'text-divider/80 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      {item.icon}
+                      {!isCollapsed && (
+                        <div className="flex flex-1 items-center justify-between">
+                          <span>{item.name}</span>
+                          {item.badge && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-white/10 text-divider/80'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </Link>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </nav>
+
+      {/* Bottom Footer Section: User Profile & Direct Logout Action */}
+      <div className="shrink-0 pt-3 border-t border-white/10 space-y-2">
+        {!isCollapsed && (
+          <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary font-heading text-xs font-bold text-white shadow-xs">
+              {userInitials}
+            </div>
+            <div className="flex flex-col min-w-0 flex-1">
+              <span className="text-xs font-bold text-white truncate">
+                {displayName}
+              </span>
+              <span className="text-[10px] text-divider/70 capitalize truncate">
+                {currentRole.replace('_', ' ')}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          title="Sign out of workspace"
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-100 transition group cursor-pointer"
+        >
+          <LogOutIcon className="h-4.5 w-4.5 shrink-0 transition-transform group-hover:-translate-x-0.5" />
+          {!isCollapsed && <span>Sign Out</span>}
+        </button>
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      {/* Desktop Persistent Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 bg-sidebar border-r border-white/5 transition-all duration-200 z-40 ${
+          isCollapsed ? 'w-20' : 'w-64 xl:w-70'
+        }`}
+      >
+        {renderNavContent()}
+      </aside>
+
+      {/* Mobile Off-Canvas Drawer */}
+      {isMobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          {/* Backdrop */}
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+            onClick={onCloseMobile}
+            aria-hidden="true"
+          />
+
+          {/* Drawer Container */}
+          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-sidebar text-white shadow-2xl transition-transform duration-200 ease-in-out">
+            {renderNavContent()}
+          </aside>
+        </div>
+      )}
+    </>
+  )
+}
+
+export default DashboardSidebar
