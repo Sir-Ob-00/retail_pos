@@ -1,0 +1,46 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/manrope";
+
+@theme {
+  --color-app: #F8F5F0;
+  --color-surface: #FFFFFF;
+  --color-sidebar: #2B1734;
+  --color-primary: #6B336F;
+  --color-primary-hover: #542659;
+  --color-on-primary: #FFFFFF;
+  --color-selected: #F2E8F3;
+  --color-ink: #251D29;
+  --color-ink-muted: #655A63;
+  --color-divider: #E3DCE0;
+  --color-warning-surface: #FFF0D1;
+  --color-warning-ink: #754000;
+  --color-danger-surface: #FCE8EB;
+  --color-danger-ink: #9B253D;
+
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-heading: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  :root {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background-color: var(--color-app);
+    color-scheme: light;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+  }
+}
+
