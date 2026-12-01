@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../features/auth/context/useAuth'
 import {
@@ -48,6 +49,18 @@ export function DashboardSidebar({
   const currentRole = session?.activeBusiness.role || 'business_owner'
   const activeBranchCount = session?.activeBusiness.branches.length || 1
   const maxShopsLimit = 3
+
+  // Close mobile/tablet drawer on Escape key
+  useEffect(() => {
+    if (!isMobileOpen) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onCloseMobile()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [isMobileOpen, onCloseMobile])
 
   const displayName = session?.user.fullName || 'Retail Staff'
   const userInitials = displayName
@@ -168,16 +181,40 @@ export function DashboardSidebar({
             )}
           </Link>
 
-          {/* Close button for mobile drawer */}
+          {/* Close button for mobile/tablet drawer */}
           <button
             type="button"
             onClick={onCloseMobile}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-divider/70 hover:bg-white/10 hover:text-white lg:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-divider/70 hover:bg-white/10 hover:text-white lg:hidden cursor-pointer"
             aria-label="Close navigation drawer"
           >
             <XIcon className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Active Organization Summary for Mobile & Small Tablet (where header BusinessSwitcher is hidden) */}
+        {session?.activeBusiness && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2 md:hidden">
+            <div className="flex items-center gap-2 min-w-0">
+              <BuildingIcon className="h-4 w-4 text-selected/80 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white truncate">
+                  {session.activeBusiness.businessName}
+                </p>
+                <p className="text-[10px] text-divider/70 capitalize truncate">
+                  {session.activeBusiness.role.replace('_', ' ')} &middot; {session.activeBusiness.currency}
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/auth/select-tenant"
+              onClick={onCloseMobile}
+              className="text-[10px] font-semibold text-selected hover:underline shrink-0"
+            >
+              Switch
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Scrollable Navigation Groups */}
@@ -209,7 +246,7 @@ export function DashboardSidebar({
                       to={item.href}
                       onClick={onCloseMobile}
                       title={isCollapsed ? item.name : undefined}
-                      className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition-all ${
+                      className={`flex items-center gap-3 rounded-xl px-3 py-3 lg:py-2.5 text-sm lg:text-xs font-semibold transition-all ${
                         isActive
                           ? 'bg-primary text-white shadow-xs'
                           : 'text-divider/80 hover:bg-white/5 hover:text-white'
@@ -283,9 +320,14 @@ export function DashboardSidebar({
         {renderNavContent()}
       </aside>
 
-      {/* Mobile Off-Canvas Drawer */}
+      {/* Mobile/Tablet Off-Canvas Drawer */}
       {isMobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
+        <div
+          className="fixed inset-0 z-50 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+        >
           {/* Backdrop */}
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"

@@ -54,12 +54,12 @@ export function BranchSwitcher() {
   const hasMultipleBranches = branches.length > 1
 
   return (
-    <div className="relative" ref={menuRef}>
+    <div className="relative min-w-0" ref={menuRef}>
       <button
         type="button"
         disabled={!hasMultipleBranches}
         onClick={() => hasMultipleBranches && setIsOpen((prev) => !prev)}
-        className={`flex items-center gap-2 rounded-xl border border-divider/90 bg-surface px-3 py-1.5 text-left transition-all ${
+        className={`flex items-center gap-1.5 sm:gap-2 rounded-xl border border-divider/90 bg-surface px-2 py-1 sm:px-3 sm:py-1.5 text-left transition-all max-w-full ${
           hasMultipleBranches
             ? 'cursor-pointer hover:border-primary/50 hover:bg-selected/20 focus:outline-none focus:ring-2 focus:ring-primary/20'
             : 'cursor-default'
@@ -67,29 +67,29 @@ export function BranchSwitcher() {
         aria-expanded={isOpen}
         aria-haspopup="listbox"
       >
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-selected text-primary">
-          <StoreIcon className="h-4 w-4" />
+        <div className="flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-selected text-primary">
+          <StoreIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
         </div>
 
-        <div className="flex flex-col">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-bold text-ink max-w-[130px] sm:max-w-[180px] truncate">
+        <div className="flex flex-col min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5">
+            <span className="text-xs font-bold text-ink max-w-[100px] min-[380px]:max-w-[130px] sm:max-w-[180px] truncate">
               {activeBranch.name}
             </span>
             {activeBranch.isHeadquarters && (
-              <span className="rounded bg-primary/10 px-1 py-0.2 text-[9px] font-bold uppercase tracking-wider text-primary">
+              <span className="hidden min-[380px]:inline rounded bg-primary/10 px-1 py-0.2 text-[9px] font-bold uppercase tracking-wider text-primary shrink-0">
                 HQ
               </span>
             )}
           </div>
-          <span className="text-[10px] text-ink-muted">
+          <span className="text-[10px] text-ink-muted truncate">
             Branch: {activeBranch.code}
           </span>
         </div>
 
         {hasMultipleBranches && (
           <ChevronDownIcon
-            className={`h-3.5 w-3.5 text-ink-muted transition-transform duration-150 ${
+            className={`h-3.5 w-3.5 shrink-0 text-ink-muted transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
             }`}
           />
@@ -100,7 +100,7 @@ export function BranchSwitcher() {
       {isOpen && (
         <div
           role="listbox"
-          className="absolute left-0 mt-2 w-64 rounded-2xl border border-divider bg-surface p-2 shadow-lg ring-1 ring-black/5 z-50 animate-in fade-in-50 zoom-in-95 duration-100"
+          className="absolute left-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-divider bg-surface p-2 shadow-lg ring-1 ring-black/5 z-50 animate-in fade-in-50 zoom-in-95 duration-100"
         >
           <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
             Switch Active Branch

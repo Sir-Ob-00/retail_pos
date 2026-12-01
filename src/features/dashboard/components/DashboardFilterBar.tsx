@@ -3,7 +3,6 @@ import type { BranchAssignment } from '../../auth/types'
 import {
   CalendarIcon,
   DownloadIcon,
-  FilterIcon,
   StoreIcon,
 } from '../../../shared/ui/icons'
 
@@ -39,21 +38,17 @@ export function DashboardFilterBar({
   const [endDate, setEndDate] = useState(customEndDate || '2026-11-30')
 
   const datePresetLabels: Record<DatePreset, string> = {
-    today: 'Today (30 Nov)',
-    yesterday: 'Yesterday (29 Nov)',
+    today: 'Today',
+    yesterday: 'Yesterday',
     '7days': 'Last 7 Days',
-    mtd: 'This Month (Nov)',
+    mtd: 'This Month',
     '30days': 'Last 30 Days',
-    custom: 'Custom Range...',
+    custom: 'Custom Range',
   }
 
   const handleDatePresetChange = (preset: DatePreset) => {
     onSelectDatePreset(preset)
-    if (preset === 'custom') {
-      setShowCustomRange(true)
-    } else {
-      setShowCustomRange(false)
-    }
+    setShowCustomRange(preset === 'custom')
   }
 
   const handleCustomSubmit = (e: React.FormEvent) => {
@@ -62,11 +57,6 @@ export function DashboardFilterBar({
       onCustomDateChange(startDate, endDate)
     }
   }
-
-  const selectedBranchName =
-    selectedBranchId === 'all'
-      ? 'All Branches (Consolidated)'
-      : branches.find((b) => b.id === selectedBranchId)?.name || 'Selected Branch'
 
   const isFiltered = selectedBranchId !== 'all' || datePreset !== 'today'
 
@@ -77,44 +67,45 @@ export function DashboardFilterBar({
   }
 
   return (
-    <div className="rounded-xl border border-divider bg-surface p-2.5 sm:p-3 shadow-2xs space-y-2.5">
-      {/* Primary Filter Controls Row */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        {/* Left: Branch Filter & Date Range Filter */}
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          {/* Branch Filter Dropdown */}
-          <div className="relative flex items-center min-w-[210px]">
-            <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-primary" />
+    <div className="space-y-2">
+      {/* Simple Single-Row Filter Toolbar */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {/* Left: Branch & Period Selects */}
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 min-w-0">
+          {/* Branch Select */}
+          <div className="relative flex items-center min-w-0 sm:w-48">
+            <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
             <select
               aria-label="Filter reports by branch"
               value={selectedBranchId}
               onChange={(e) => onSelectBranch(e.target.value)}
-              className="h-9 w-full appearance-none rounded-lg border border-divider/90 bg-app/40 pl-9 pr-8 text-sm font-semibold text-ink transition hover:border-primary/50 focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
+              className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs transition hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 cursor-pointer truncate"
             >
-              <option value="all">
-                All Branches (Consolidated &middot; {branches.length} shops)
-              </option>
+              <option value="all">All Branches</option>
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} ({b.code}) {b.isHeadquarters ? '— HQ' : ''}
+                  {b.name}
                 </option>
               ))}
             </select>
-            <div className="pointer-events-none absolute right-3 flex items-center text-ink-muted">
-              <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </div>
+            <svg
+              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
           </div>
 
-          {/* Date Preset Selector */}
-          <div className="relative flex items-center min-w-[170px]">
-            <CalendarIcon className="pointer-events-none absolute left-3 h-4 w-4 text-primary" />
+          {/* Date Preset Select */}
+          <div className="relative flex items-center min-w-0 sm:w-40">
+            <CalendarIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
             <select
               aria-label="Filter reports by date range"
               value={datePreset}
               onChange={(e) => handleDatePresetChange(e.target.value as DatePreset)}
-              className="h-9 w-full appearance-none rounded-lg border border-divider/90 bg-app/40 pl-9 pr-8 text-sm font-semibold text-ink transition hover:border-primary/50 focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
+              className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs transition hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 cursor-pointer truncate"
             >
               {Object.entries(datePresetLabels).map(([key, label]) => (
                 <option key={key} value={key}>
@@ -122,96 +113,89 @@ export function DashboardFilterBar({
                 </option>
               ))}
             </select>
-            <div className="pointer-events-none absolute right-3 flex items-center text-ink-muted">
-              <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
-            </div>
+            <svg
+              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
           </div>
 
-          {/* Reset Filters Pill */}
+          {/* Subtle Reset Link */}
           {isFiltered && (
             <button
               type="button"
               onClick={handleResetFilters}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-divider px-2.5 py-1.5 text-xs font-semibold text-ink-muted hover:border-danger-ink/40 hover:bg-danger-surface hover:text-danger-ink transition cursor-pointer"
+              className="hidden sm:inline-flex items-center px-2 py-1 text-xs font-medium text-ink-muted hover:text-primary transition cursor-pointer shrink-0"
             >
-              <FilterIcon className="h-3 w-3" />
-              <span>Reset</span>
+              Reset
             </button>
           )}
         </div>
 
-        {/* Right: Export CSV Button (R09 requirement from spec) */}
-        <div className="flex items-center gap-2">
+        {/* Right: Export CSV (and mobile reset) */}
+        <div className="flex items-center justify-end gap-2 shrink-0">
+          {isFiltered && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="sm:hidden px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:text-primary transition cursor-pointer"
+            >
+              Reset
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onExportCsv}
             disabled={isExporting}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-divider bg-surface px-3.5 py-2 text-sm font-semibold text-ink hover:bg-app hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/20 transition shadow-2xs disabled:opacity-50 cursor-pointer"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 hover:bg-surface/80 focus:outline-none focus:ring-2 focus:ring-primary/15 transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {isExporting ? (
-              <svg className="h-4 w-4 animate-spin text-primary" fill="none" viewBox="0 0 24 24">
+              <svg className="h-4 w-4 animate-spin text-primary shrink-0" fill="none" viewBox="0 0 24 24">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
               </svg>
             ) : (
-              <DownloadIcon className="h-4 w-4 text-primary" />
+              <DownloadIcon className="h-4 w-4 text-ink-muted shrink-0" />
             )}
             <span>Export CSV</span>
           </button>
         </div>
       </div>
 
-      {/* Expandable Custom Date Range Picker */}
+      {/* Minimal Expandable Custom Date Range */}
       {showCustomRange && (
         <form
           onSubmit={handleCustomSubmit}
-          className="flex flex-wrap items-center gap-2.5 border-t border-divider/60 pt-2.5 animate-in fade-in-50 duration-150 text-sm"
+          className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 rounded-lg border border-divider/80 bg-surface p-2.5 shadow-2xs"
         >
-          <span className="text-xs font-bold text-ink">Custom Range:</span>
+          <input
+            aria-label="Start date"
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            className="h-8.5 rounded-md border border-divider bg-app/30 px-2.5 text-xs font-medium text-ink focus:border-primary focus:bg-surface focus:outline-none"
+          />
 
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="start-date-input" className="text-ink-muted text-xs font-medium">From:</label>
-            <input
-              id="start-date-input"
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="h-8 rounded-md border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="end-date-input" className="text-ink-muted text-xs font-medium">To:</label>
-            <input
-              id="end-date-input"
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-8 rounded-md border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none"
-            />
-          </div>
+          <input
+            aria-label="End date"
+            type="date"
+            value={endDate}
+            onChange={(e) => setEndDate(e.target.value)}
+            className="h-8.5 rounded-md border border-divider bg-app/30 px-2.5 text-xs font-medium text-ink focus:border-primary focus:bg-surface focus:outline-none"
+          />
 
           <button
             type="submit"
-            className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-hover transition cursor-pointer"
+            className="col-span-2 sm:col-span-1 h-8.5 rounded-md bg-primary px-3.5 text-xs font-semibold text-white hover:bg-primary-hover transition cursor-pointer"
           >
             Apply
           </button>
         </form>
       )}
-
-      {/* Applied Scope Status Pill */}
-      <div className="flex items-center justify-between text-xs text-ink-muted border-t border-divider/40 pt-2.5">
-        <div className="flex items-center gap-1.5 truncate">
-          <span>Scope:</span>
-          <strong className="text-ink truncate max-w-[240px]">{selectedBranchName}</strong>
-          <span>&middot;</span>
-          <span>Period: <strong className="text-ink">{datePresetLabels[datePreset]}</strong></span>
-        </div>
-        <span className="hidden sm:inline shrink-0 font-medium">Africa/Accra (GMT+0)</span>
-      </div>
     </div>
   )
 }

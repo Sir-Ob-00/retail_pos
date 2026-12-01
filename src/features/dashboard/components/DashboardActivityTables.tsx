@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
-  ArrowRightLeftIcon,
   BoxesIcon,
-  CheckCircleIcon,
   ReceiptIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -261,6 +259,7 @@ export function DashboardActivityTables({
       (s) =>
         !searchQuery ||
         s.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        s.primaryItem.toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.cashier.toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.tender.toLowerCase().includes(searchQuery.toLowerCase()),
     )
@@ -272,297 +271,603 @@ export function DashboardActivityTables({
         !searchQuery ||
         m.ref.toLowerCase().includes(searchQuery.toLowerCase()) ||
         m.product.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        m.sku.toLowerCase().includes(searchQuery.toLowerCase()),
+        m.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        m.actor.toLowerCase().includes(searchQuery.toLowerCase()),
     )
 
-  const filteredShifts = allShifts.filter(
-    (sh) => selectedBranchId === 'all' || sh.branchId === selectedBranchId,
-  )
+  const filteredShifts = allShifts
+    .filter((sh) => selectedBranchId === 'all' || sh.branchId === selectedBranchId)
+    .filter(
+      (sh) =>
+        !searchQuery ||
+        sh.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        sh.cashier.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        sh.branchName.toLowerCase().includes(searchQuery.toLowerCase()),
+    )
+
+  // Dynamic background & accent palette per active table
+  // 'sales' dynamically inherits the user's selected Theme Primary/Selected colors
+  const tabTheme: Record<
+    TabType,
+    {
+      card: string
+      headerBar: string
+      thead: string
+      row: string
+      mobileCard: string
+      activeTab: string
+      countBadge: string
+      placeholder: string
+    }
+  > = {
+    sales: {
+      card: 'border-primary/20 bg-surface',
+      headerBar: 'bg-selected/55 border-primary/15',
+      thead: 'bg-selected/85 text-primary border-primary/15',
+      row: 'even:bg-selected/25 hover:bg-selected/55',
+      mobileCard: 'even:bg-selected/25 hover:bg-selected/50',
+      activeTab: 'bg-primary text-on-primary shadow-xs',
+      countBadge: 'bg-white/20 text-on-primary',
+      placeholder: 'Search receipts, items, cashiers...',
+    },
+    inventory: {
+      card: 'border-teal-200/80 bg-surface',
+      headerBar: 'bg-teal-50/75 border-teal-200/60',
+      thead: 'bg-teal-50 text-teal-900 border-teal-200/60',
+      row: 'even:bg-teal-50/35 hover:bg-teal-50/75',
+      mobileCard: 'even:bg-teal-50/35 hover:bg-teal-50/70',
+      activeTab: 'bg-teal-600 text-white shadow-xs',
+      countBadge: 'bg-white/20 text-white',
+      placeholder: 'Search products, SKUs, refs...',
+    },
+    shifts: {
+      card: 'border-indigo-200/80 bg-surface',
+      headerBar: 'bg-indigo-50/75 border-indigo-200/60',
+      thead: 'bg-indigo-50 text-indigo-900 border-indigo-200/60',
+      row: 'even:bg-indigo-50/35 hover:bg-indigo-50/75',
+      mobileCard: 'even:bg-indigo-50/35 hover:bg-indigo-50/70',
+      activeTab: 'bg-indigo-600 text-white shadow-xs',
+      countBadge: 'bg-white/20 text-white',
+      placeholder: 'Search shift ID, cashier, branch...',
+    },
+  }
+
+  const currentTheme = tabTheme[activeTab]
 
   return (
-    <div className="rounded-xl border border-divider bg-surface shadow-2xs overflow-hidden">
-      {/* Tab Navigation Header & Search Bar */}
-      <div className="flex flex-col gap-2.5 border-b border-divider bg-app/40 px-4 pt-3 pb-2.5 sm:flex-row sm:items-center sm:justify-between">
-        {/* Tab Buttons Pill Track */}
-        <div className="flex items-center gap-1 rounded-xl bg-app p-1 border border-divider/70 overflow-x-auto">
+    <div
+      className={`rounded-xl border shadow-2xs overflow-hidden min-w-0 transition-colors duration-200 ${currentTheme.card}`}
+    >
+      {/* Dynamic Tinted Header Bar: Tabs + Search */}
+      <div
+        className={`flex flex-col gap-2.5 border-b px-3 sm:px-4 py-3 xl:flex-row xl:items-center xl:justify-between transition-colors duration-200 ${currentTheme.headerBar}`}
+      >
+        {/* Clean Tab Switcher */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab('sales')}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'sales'
-                ? 'bg-surface text-ink font-bold shadow-xs border border-divider/60'
-                : 'text-ink-muted hover:text-ink hover:bg-surface/50'
+                ? tabTheme.sales.activeTab
+                : 'bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink border border-divider/60'
             }`}
           >
-            <ReceiptIcon className={`h-4 w-4 ${activeTab === 'sales' ? 'text-primary' : 'text-ink-muted'}`} />
-            <span>Recent Sales ({filteredSales.length})</span>
+            <ReceiptIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>Recent Sales</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                activeTab === 'sales' ? tabTheme.sales.countBadge : 'bg-app text-ink-muted'
+              }`}
+            >
+              {filteredSales.length}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('inventory')}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'inventory'
-                ? 'bg-surface text-ink font-bold shadow-xs border border-divider/60'
-                : 'text-ink-muted hover:text-ink hover:bg-surface/50'
+                ? tabTheme.inventory.activeTab
+                : 'bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink border border-divider/60'
             }`}
           >
-            <BoxesIcon className={`h-4 w-4 ${activeTab === 'inventory' ? 'text-primary' : 'text-ink-muted'}`} />
-            <span>Stock Ledger ({filteredMovements.length})</span>
+            <BoxesIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>Stock Ledger</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                activeTab === 'inventory' ? tabTheme.inventory.countBadge : 'bg-app text-ink-muted'
+              }`}
+            >
+              {filteredMovements.length}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('shifts')}
-            className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'shifts'
-                ? 'bg-surface text-ink font-bold shadow-xs border border-divider/60'
-                : 'text-ink-muted hover:text-ink hover:bg-surface/50'
+                ? tabTheme.shifts.activeTab
+                : 'bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink border border-divider/60'
             }`}
           >
-            <RefreshCwIcon className={`h-4 w-4 ${activeTab === 'shifts' ? 'text-primary' : 'text-ink-muted'}`} />
-            <span>Cash Reconciliation ({filteredShifts.length})</span>
+            <RefreshCwIcon className="h-3.5 w-3.5 shrink-0" />
+            <span>Cash Reconciliation</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                activeTab === 'shifts' ? tabTheme.shifts.countBadge : 'bg-app text-ink-muted'
+              }`}
+            >
+              {filteredShifts.length}
+            </span>
           </button>
         </div>
 
-        {/* Live Filter Search Bar */}
-        {activeTab !== 'shifts' && (
-          <div className="relative flex items-center min-w-[200px] max-w-xs">
-            <SearchIcon className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
-            <input
-              type="text"
-              placeholder={activeTab === 'sales' ? 'Filter receipt, cashier...' : 'Filter SKU, product...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-8.5 w-full rounded-md border border-divider/80 bg-surface pl-8 pr-3 text-sm text-ink placeholder:text-xs placeholder:text-ink-muted/70 focus:border-primary focus:bg-surface focus:outline-none"
-            />
-          </div>
-        )}
+        {/* Clean Search Input */}
+        <div className="relative flex items-center w-full xl:w-64 shrink-0">
+          <SearchIcon className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-ink-muted" />
+          <input
+            type="text"
+            placeholder={currentTheme.placeholder}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="h-9 sm:h-8.5 w-full rounded-lg border border-divider/80 bg-surface pl-8.5 pr-3 text-xs sm:text-sm text-ink placeholder:text-xs placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+          />
+        </div>
       </div>
 
-      {/* TAB 1: Sales & Receipts Table */}
+      {/* TAB 1: Recent Sales */}
       {activeTab === 'sales' && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-divider text-ink-muted uppercase tracking-wider text-xs font-bold bg-app/30">
-                <th className="py-3 px-4 font-bold">Receipt Reference</th>
-                <th className="py-3 px-3 font-bold">Time</th>
-                <th className="py-3 px-3 font-bold">Branch</th>
-                <th className="py-3 px-3 font-bold">Till &amp; Cashier</th>
-                <th className="py-3 px-3 font-bold">Purchased Items</th>
-                <th className="py-3 px-3 font-bold">Payment</th>
-                <th className="py-3 px-3 font-bold text-right">Amount ({currency})</th>
-                <th className="py-3 px-4 font-bold text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/50">
-              {filteredSales.map((sale) => (
-                <tr key={sale.id} className="hover:bg-app/40 transition">
-                  <td className="py-2.5 px-4 font-mono font-bold text-ink text-xs sm:text-sm">
-                    {sale.id}
-                  </td>
-                  <td className="py-2.5 px-3 text-ink-muted text-xs sm:text-sm">{sale.time}</td>
-                  <td className="py-2.5 px-3 font-medium text-ink text-xs sm:text-sm">
-                    {sale.branchName}
-                  </td>
-                  <td className="py-2.5 px-3 text-ink text-xs sm:text-sm">
-                    <div className="font-semibold">{sale.till}</div>
-                    <div className="text-xs text-ink-muted flex items-center gap-1.5 mt-0.5">
-                      <ThumbnailImage
-                        src={sale.cashierAvatar}
-                        alt={sale.cashier}
-                        className="h-4.5 w-4.5 rounded-full"
-                        isAvatar
-                      />
-                      <span>{sale.cashier}</span>
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="flex items-center gap-2.5">
+        <>
+          {/* Mobile Card List (< md) */}
+          <div className="divide-y divide-divider/50 md:hidden">
+            {filteredSales.length === 0 ? (
+              <div className="p-8 text-center text-xs text-ink-muted">
+                No sales match &ldquo;{searchQuery}&rdquo;.
+              </div>
+            ) : (
+              filteredSales.map((sale) => (
+                <div
+                  key={sale.id}
+                  className={`p-3.5 space-y-2.5 transition-colors ${currentTheme.mobileCard}`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <ThumbnailImage
                         src={sale.image}
                         alt={sale.primaryItem}
-                        className="h-9 w-9 shrink-0"
+                        className="h-10 w-10 shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="font-semibold text-ink text-xs sm:text-sm truncate max-w-[140px]">
+                        <div className="font-semibold text-ink text-sm truncate">
                           {sale.primaryItem}
                         </div>
-                        <div className="text-xs text-ink-muted">{sale.itemsCount}</div>
+                        <div className="text-xs text-ink-muted mt-0.5 truncate">
+                          <span className="font-mono font-medium text-ink/80">{sale.id}</span>
+                          <span> &middot; {sale.itemsCount}</span>
+                        </div>
                       </div>
                     </div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <span className="inline-flex items-center rounded bg-app border border-divider/60 px-2 py-0.5 text-xs font-semibold text-ink">
-                      {sale.tender}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-bold text-ink text-sm">
-                    {sale.amount}
-                  </td>
-                  <td className="py-2.5 px-4 text-right">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        sale.status === 'Confirmed'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      <CheckCircleIcon className="h-3 w-3" />
-                      <span>{sale.status}</span>
-                    </span>
-                  </td>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-ink text-sm tabular-nums whitespace-nowrap">
+                        {currency} {sale.amount}
+                      </div>
+                      <span
+                        className={`mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                          sale.status === 'Confirmed'
+                            ? 'bg-emerald-100/90 text-emerald-800'
+                            : 'bg-rose-100/90 text-rose-800'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            sale.status === 'Confirmed' ? 'bg-emerald-600' : 'bg-rose-600'
+                          }`}
+                        />
+                        {sale.status}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-divider/40 text-xs text-ink-muted">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <ThumbnailImage
+                        src={sale.cashierAvatar}
+                        alt={sale.cashier}
+                        className="h-5 w-5 rounded-full shrink-0"
+                        isAvatar
+                      />
+                      <span className="truncate font-medium text-ink">{sale.cashier}</span>
+                      <span>&middot;</span>
+                      <span className="truncate">{sale.branchName}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="rounded bg-surface border border-divider/70 px-1.5 py-0.5 text-[11px] font-medium text-ink">
+                        {sale.tender}
+                      </span>
+                      <span className="whitespace-nowrap">{sale.time}</span>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Tablet & Desktop Table (md+) — Simplified to 6 Clean Columns */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[700px] text-left text-sm">
+              <thead>
+                <tr
+                  className={`border-b uppercase tracking-wider text-[11px] font-bold transition-colors ${currentTheme.thead}`}
+                >
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">Item &amp; Receipt</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Cashier &amp; Branch</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Time</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Payment</th>
+                  <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Amount ({currency})</th>
+                  <th className="py-3 px-4 font-bold text-right whitespace-nowrap">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-divider/40">
+                {filteredSales.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm text-ink-muted">
+                      No sales match &ldquo;{searchQuery}&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredSales.map((sale) => (
+                    <tr key={sale.id} className={`transition-colors ${currentTheme.row}`}>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <ThumbnailImage
+                            src={sale.image}
+                            alt={sale.primaryItem}
+                            className="h-9 w-9 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-ink text-sm truncate max-w-[200px]">
+                              {sale.primaryItem}
+                            </div>
+                            <div className="text-xs text-ink-muted mt-0.5">
+                              <span className="font-mono font-medium">{sale.id}</span>
+                              <span> &middot; {sale.itemsCount}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <ThumbnailImage
+                            src={sale.cashierAvatar}
+                            alt={sale.cashier}
+                            className="h-7 w-7 rounded-full shrink-0"
+                            isAvatar
+                          />
+                          <div>
+                            <div className="font-medium text-ink text-xs lg:text-sm">{sale.cashier}</div>
+                            <div className="text-xs text-ink-muted">
+                              {sale.branchName} &middot; {sale.till}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-ink-muted text-xs lg:text-sm whitespace-nowrap">
+                        {sale.time}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-md bg-surface border border-divider/70 px-2 py-0.5 text-xs font-medium text-ink">
+                          {sale.tender}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-bold text-ink text-sm tabular-nums whitespace-nowrap">
+                        {sale.amount}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            sale.status === 'Confirmed'
+                              ? 'bg-emerald-100/90 text-emerald-800'
+                              : 'bg-rose-100/90 text-rose-800'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              sale.status === 'Confirmed' ? 'bg-emerald-600' : 'bg-rose-600'
+                            }`}
+                          />
+                          {sale.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
-      {/* TAB 2: Stock Movements Ledger */}
+      {/* TAB 2: Stock Ledger */}
       {activeTab === 'inventory' && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-divider text-ink-muted uppercase tracking-wider text-xs font-bold bg-app/30">
-                <th className="py-3 px-4 font-bold">Movement Ref</th>
-                <th className="py-3 px-3 font-bold">Product &amp; SKU</th>
-                <th className="py-3 px-3 font-bold">Branch</th>
-                <th className="py-3 px-3 font-bold">Movement Type</th>
-                <th className="py-3 px-3 font-bold text-center">Change</th>
-                <th className="py-3 px-3 font-bold">Balance After</th>
-                <th className="py-3 px-4 font-bold">Actor</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/50">
-              {filteredMovements.map((mov) => (
-                <tr key={mov.ref} className="hover:bg-app/40 transition">
-                  <td className="py-2.5 px-4 font-mono text-ink font-semibold text-xs sm:text-sm">
-                    {mov.ref}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="flex items-center gap-2.5">
+        <>
+          {/* Mobile Card List (< md) */}
+          <div className="divide-y divide-divider/50 md:hidden">
+            {filteredMovements.length === 0 ? (
+              <div className="p-8 text-center text-xs text-ink-muted">
+                No stock movements match &ldquo;{searchQuery}&rdquo;.
+              </div>
+            ) : (
+              filteredMovements.map((mov) => (
+                <div
+                  key={mov.ref}
+                  className={`p-3.5 space-y-2.5 transition-colors ${currentTheme.mobileCard}`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <ThumbnailImage
                         src={mov.image}
                         alt={mov.product}
-                        className="h-9 w-9 shrink-0"
+                        className="h-10 w-10 shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="font-bold text-ink text-xs sm:text-sm truncate max-w-[180px]">
+                        <div className="font-semibold text-ink text-sm truncate">
                           {mov.product}
                         </div>
-                        <div className="text-xs text-ink-muted font-mono">{mov.sku}</div>
+                        <div className="text-xs text-ink-muted font-mono mt-0.5 truncate">
+                          {mov.sku} &middot; {mov.ref}
+                        </div>
                       </div>
                     </div>
-                  </td>
-                  <td className="py-2.5 px-3 font-medium text-ink text-xs sm:text-sm">
-                    {mov.branchName}
-                  </td>
-                  <td className="py-2.5 px-3">
+
+                    <div className="text-right shrink-0">
+                      <span
+                        className={`font-heading text-base font-extrabold tabular-nums ${
+                          mov.qtyChange.startsWith('+') ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {mov.qtyChange}
+                      </span>
+                      <div className="text-[11px] font-medium text-ink-muted whitespace-nowrap">
+                        Bal: {mov.balanceAfter}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-divider/40 text-xs text-ink-muted">
                     <span
-                      className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold ${mov.typeBadge}`}
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${mov.typeBadge}`}
                     >
                       {mov.type}
                     </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-center">
-                    <span
-                      className={`font-heading text-sm font-extrabold ${
-                        mov.qtyChange.startsWith('+') ? 'text-emerald-700' : 'text-rose-700'
-                      }`}
-                    >
-                      {mov.qtyChange}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 font-semibold text-ink text-xs sm:text-sm">
-                    {mov.balanceAfter}
-                  </td>
-                  <td className="py-2.5 px-4 text-ink-muted text-xs">
-                    {mov.actor}
-                  </td>
+                    <div className="truncate">
+                      <span className="font-medium text-ink">{mov.branchName}</span>
+                      <span> &middot; {mov.actor}</span>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Tablet & Desktop Table (md+) — Simplified to 5 Clean Columns */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead>
+                <tr
+                  className={`border-b uppercase tracking-wider text-[11px] font-bold transition-colors ${currentTheme.thead}`}
+                >
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">Product &amp; Ref</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Branch &amp; Actor</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Movement Type</th>
+                  <th className="py-3 px-3 font-bold text-center whitespace-nowrap">Change</th>
+                  <th className="py-3 px-4 font-bold text-right whitespace-nowrap">Balance After</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-divider/40">
+                {filteredMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-sm text-ink-muted">
+                      No stock movements match &ldquo;{searchQuery}&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredMovements.map((mov) => (
+                    <tr key={mov.ref} className={`transition-colors ${currentTheme.row}`}>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <ThumbnailImage
+                            src={mov.image}
+                            alt={mov.product}
+                            className="h-9 w-9 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-ink text-sm truncate max-w-[220px]">
+                              {mov.product}
+                            </div>
+                            <div className="text-xs text-ink-muted font-mono mt-0.5">
+                              {mov.sku} &middot; {mov.ref}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="font-medium text-ink text-xs lg:text-sm">{mov.branchName}</div>
+                        <div className="text-xs text-ink-muted">
+                          {mov.actor} &middot; {mov.time}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold ${mov.typeBadge}`}
+                        >
+                          {mov.type}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`font-heading text-sm font-extrabold tabular-nums ${
+                            mov.qtyChange.startsWith('+') ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {mov.qtyChange}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold text-ink text-xs lg:text-sm whitespace-nowrap">
+                        {mov.balanceAfter}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {/* TAB 3: Shift Cash Reconciliation */}
       {activeTab === 'shifts' && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-divider text-ink-muted uppercase tracking-wider text-xs font-bold bg-app/30">
-                <th className="py-3 px-4 font-bold">Shift ID</th>
-                <th className="py-3 px-3 font-bold">Branch &amp; Till</th>
-                <th className="py-3 px-3 font-bold">Cashier</th>
-                <th className="py-3 px-3 font-bold text-right">Float</th>
-                <th className="py-3 px-3 font-bold text-right">Cash Sales</th>
-                <th className="py-3 px-3 font-bold text-right">Expected</th>
-                <th className="py-3 px-3 font-bold text-right">Counted</th>
-                <th className="py-3 px-4 font-bold text-right">Variance</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/50">
-              {filteredShifts.map((shift) => (
-                <tr key={shift.id} className="hover:bg-app/40 transition">
-                  <td className="py-2.5 px-4 font-mono font-bold text-ink text-xs sm:text-sm">
-                    {shift.id}
-                  </td>
-                  <td className="py-2.5 px-3 text-xs sm:text-sm">
-                    <div className="font-semibold text-ink">{shift.branchName}</div>
-                    <div className="text-xs text-ink-muted">{shift.till}</div>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="flex items-center gap-2">
+        <>
+          {/* Mobile Card List (< md) */}
+          <div className="divide-y divide-divider/50 md:hidden">
+            {filteredShifts.length === 0 ? (
+              <div className="p-8 text-center text-xs text-ink-muted">
+                No shifts match &ldquo;{searchQuery}&rdquo;.
+              </div>
+            ) : (
+              filteredShifts.map((shift) => (
+                <div
+                  key={shift.id}
+                  className={`p-3.5 space-y-2.5 transition-colors ${currentTheme.mobileCard}`}
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <ThumbnailImage
                         src={shift.cashierAvatar}
                         alt={shift.cashier}
-                        className="h-7 w-7 rounded-full shrink-0"
+                        className="h-9 w-9 rounded-full shrink-0"
                         isAvatar
                       />
-                      <span className="font-medium text-ink text-xs sm:text-sm">{shift.cashier}</span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-ink text-sm truncate">{shift.cashier}</div>
+                        <div className="text-xs text-ink-muted truncate mt-0.5">
+                          <span className="font-mono font-medium text-ink/80">{shift.id}</span>
+                          <span> &middot; {shift.branchName} ({shift.till})</span>
+                        </div>
+                      </div>
                     </div>
-                  </td>
-                  <td className="py-2.5 px-3 text-right text-ink-muted text-xs sm:text-sm">
-                    {currency} {shift.float}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-medium text-ink text-xs sm:text-sm">
-                    {currency} {shift.cashSales}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-semibold text-ink text-xs sm:text-sm">
-                    {currency} {shift.expected}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-bold text-ink text-xs sm:text-sm">
-                    {currency} {shift.counted}
-                  </td>
-                  <td className="py-2.5 px-4 text-right">
+
                     <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
+                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 whitespace-nowrap ${
                         shift.variance === '0.00'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-900'
+                          ? 'bg-emerald-100/90 text-emerald-800'
+                          : 'bg-amber-100/90 text-amber-900'
                       }`}
                     >
                       {shift.status}
                     </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+                  </div>
 
-      {/* Footer Summary Note */}
-      <div className="flex flex-col sm:flex-row items-center justify-between border-t border-divider px-4 py-2.5 text-xs text-ink-muted bg-app/20 gap-2">
-        <div className="flex items-center gap-1.5">
-          <ArrowRightLeftIcon className="h-3.5 w-3.5 text-primary" />
-          <span>Double-entry ledger &middot; Africa/Accra business day cutoff</span>
-        </div>
-        <span>Real-time events stream</span>
-      </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-divider/40 text-xs tabular-nums">
+                    <div className="rounded-lg bg-surface border border-divider/60 px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-wider text-ink-muted font-semibold">Float</div>
+                      <div className="font-semibold text-ink mt-0.5">{currency} {shift.float}</div>
+                    </div>
+                    <div className="rounded-lg bg-surface border border-divider/60 px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-wider text-ink-muted font-semibold">Cash Sales</div>
+                      <div className="font-semibold text-ink mt-0.5">{currency} {shift.cashSales}</div>
+                    </div>
+                    <div className="rounded-lg bg-surface border border-divider/60 px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-wider text-ink-muted font-semibold">Expected</div>
+                      <div className="font-bold text-ink mt-0.5">{currency} {shift.expected}</div>
+                    </div>
+                    <div className="rounded-lg bg-surface border border-divider/60 px-2.5 py-1.5">
+                      <div className="text-[10px] uppercase tracking-wider text-ink-muted font-semibold">Counted</div>
+                      <div className="font-bold text-indigo-700 mt-0.5">{currency} {shift.counted}</div>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Tablet & Desktop Table (md+) — Simplified to 6 Clean Columns */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full min-w-[700px] text-left text-sm">
+              <thead>
+                <tr
+                  className={`border-b uppercase tracking-wider text-[11px] font-bold transition-colors ${currentTheme.thead}`}
+                >
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">Cashier &amp; Shift</th>
+                  <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Float</th>
+                  <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Cash Sales</th>
+                  <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Expected</th>
+                  <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Counted</th>
+                  <th className="py-3 px-4 font-bold text-right whitespace-nowrap">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-divider/40">
+                {filteredShifts.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-sm text-ink-muted">
+                      No shifts match &ldquo;{searchQuery}&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredShifts.map((shift) => (
+                    <tr key={shift.id} className={`transition-colors ${currentTheme.row}`}>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-2.5">
+                          <ThumbnailImage
+                            src={shift.cashierAvatar}
+                            alt={shift.cashier}
+                            className="h-8 w-8 rounded-full shrink-0"
+                            isAvatar
+                          />
+                          <div>
+                            <div className="font-semibold text-ink text-sm">{shift.cashier}</div>
+                            <div className="text-xs text-ink-muted">
+                              <span className="font-mono font-medium">{shift.id}</span>
+                              <span> &middot; {shift.branchName} ({shift.till})</span>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right text-ink-muted text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                        {currency} {shift.float}
+                      </td>
+                      <td className="py-3 px-3 text-right font-medium text-ink text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                        {currency} {shift.cashSales}
+                      </td>
+                      <td className="py-3 px-3 text-right font-semibold text-ink text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                        {currency} {shift.expected}
+                      </td>
+                      <td className="py-3 px-3 text-right font-bold text-ink text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                        {currency} {shift.counted}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            shift.variance === '0.00'
+                              ? 'bg-emerald-100/90 text-emerald-800'
+                              : 'bg-amber-100/90 text-amber-900'
+                          }`}
+                        >
+                          {shift.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   )
 }
