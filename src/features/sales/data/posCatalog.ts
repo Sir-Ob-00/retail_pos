@@ -1,3 +1,4 @@
+import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
 import type { PosProduct } from '../context/salesContextDef'
 
 let receiptSequence = 1050
@@ -29,8 +30,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Laptops',
     price: 18500,
     stock: 6,
-    image:
-      'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.macbook,
   },
   {
     id: 'prod_xps_15',
@@ -40,8 +40,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Laptops',
     price: 15900,
     stock: 8,
-    image:
-      'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.dellXps,
   },
   {
     id: 'prod_thinkpad_x1',
@@ -51,8 +50,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Laptops',
     price: 12150,
     stock: 9,
-    image:
-      'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.thinkpad,
   },
   {
     id: 'prod_elitebook_840',
@@ -62,8 +60,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Laptops',
     price: 10800,
     stock: 11,
-    image:
-      'https://images.unsplash.com/photo-1541807084-5c52b6b3adef?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.hpElitebook,
   },
   {
     id: 'prod_optiplex_7010',
@@ -73,8 +70,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Desktops',
     price: 9800,
     stock: 5,
-    image:
-      'https://images.unsplash.com/photo-1587831990711-23ca6441447b?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.dellOptiplex,
   },
   {
     id: 'prod_gaming_pc',
@@ -84,8 +80,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Desktops',
     price: 16400,
     stock: 3,
-    image:
-      'https://images.unsplash.com/photo-1593640408182-31c70c8268f5?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.gamingPc,
   },
   {
     id: 'prod_imac_24',
@@ -95,8 +90,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Desktops',
     price: 17500,
     stock: 4,
-    image:
-      'https://images.unsplash.com/photo-1527443154391-507e9dc6c5cc?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.imac,
   },
   {
     id: 'prod_prodesk_mini',
@@ -106,8 +100,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Desktops',
     price: 6400,
     stock: 10,
-    image:
-      'https://images.unsplash.com/photo-1591799264318-7e6ef8ddb7ea?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.miniPc,
   },
   {
     id: 'prod_dell_27_4k',
@@ -117,8 +110,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Monitors',
     price: 4600,
     stock: 7,
-    image:
-      'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.monitor4k,
   },
   {
     id: 'prod_lg_34_uw',
@@ -128,8 +120,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Monitors',
     price: 5800,
     stock: 5,
-    image:
-      'https://images.unsplash.com/photo-1586210579191-33b45e38fa2c?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.monitorUltrawide,
   },
   {
     id: 'prod_ssd_990',
@@ -139,8 +130,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Accessories',
     price: 1750,
     stock: 18,
-    image:
-      'https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.nvmeSsd,
   },
   {
     id: 'prod_keychron_k2',
@@ -150,8 +140,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Accessories',
     price: 950,
     stock: 14,
-    image:
-      'https://images.unsplash.com/photo-1595225476474-87563907a212?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.keyboard,
   },
   {
     id: 'prod_mx_mouse',
@@ -161,8 +150,7 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Accessories',
     price: 750,
     stock: 22,
-    image:
-      'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.mouse,
   },
   {
     id: 'prod_wifi_router',
@@ -172,7 +160,6 @@ export const INITIAL_POS_PRODUCTS: PosProduct[] = [
     category: 'Accessories',
     price: 1200,
     stock: 9,
-    image:
-      'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?w=240&auto=format&fit=crop&q=80',
+    image: PRODUCT_IMAGES.wifiRouter,
   },
 ]

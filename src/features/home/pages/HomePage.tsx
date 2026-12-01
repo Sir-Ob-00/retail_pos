@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
 import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
@@ -54,7 +55,7 @@ export default function HomePage() {
       branch: 'Osu Flagship',
       stock: 3,
       reorder: 8,
-      image: 'https://images.unsplash.com/photo-1587831990711-23ca6441447b?w=160&auto=format&fit=crop&q=80',
+      image: PRODUCT_IMAGES.dellOptiplex,
     },
     {
       name: 'MacBook Pro 14" M3',
@@ -62,7 +63,7 @@ export default function HomePage() {
       branch: 'East Legon',
       stock: 2,
       reorder: 6,
-      image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=160&auto=format&fit=crop&q=80',
+      image: PRODUCT_IMAGES.macbook,
     },
     {
       name: 'RTX 4070 Gaming PC',
@@ -70,7 +71,7 @@ export default function HomePage() {
       branch: 'Osu Flagship',
       stock: 2,
       reorder: 5,
-      image: 'https://images.unsplash.com/photo-1593640408182-31c70c8268f5?w=160&auto=format&fit=crop&q=80',
+      image: PRODUCT_IMAGES.gamingPc,
     },
     {
       name: 'Dell 27" 4K Monitor',
@@ -78,7 +79,7 @@ export default function HomePage() {
       branch: 'East Legon',
       stock: 4,
       reorder: 10,
-      image: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=160&auto=format&fit=crop&q=80',
+      image: PRODUCT_IMAGES.monitor4k,
     },
   ]
 

@@ -1,24 +1,17 @@
+import { PRODUCT_IMAGES, STAFF_AVATARS } from '../../../shared/lib/productImages'
 import type { SaleRecord } from '../types'
 
 const IMG = {
-  macbook:
-    'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=160&auto=format&fit=crop&q=80',
-  dellLaptop:
-    'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=160&auto=format&fit=crop&q=80',
-  thinkpad:
-    'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=160&auto=format&fit=crop&q=80',
-  desktopTower:
-    'https://images.unsplash.com/photo-1587831990711-23ca6441447b?w=160&auto=format&fit=crop&q=80',
-  gamingPc:
-    'https://images.unsplash.com/photo-1593640408182-31c70c8268f5?w=160&auto=format&fit=crop&q=80',
-  monitor:
-    'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=160&auto=format&fit=crop&q=80',
-  keyboard:
-    'https://images.unsplash.com/photo-1595225476474-87563907a212?w=160&auto=format&fit=crop&q=80',
-  mouse:
-    'https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=160&auto=format&fit=crop&q=80',
-  ssd: 'https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?w=160&auto=format&fit=crop&q=80',
-  imac: 'https://images.unsplash.com/photo-1527443154391-507e9dc6c5cc?w=160&auto=format&fit=crop&q=80',
+  macbook: PRODUCT_IMAGES.macbook,
+  dellLaptop: PRODUCT_IMAGES.dellXps,
+  thinkpad: PRODUCT_IMAGES.thinkpad,
+  desktopTower: PRODUCT_IMAGES.dellOptiplex,
+  gamingPc: PRODUCT_IMAGES.gamingPc,
+  monitor: PRODUCT_IMAGES.monitor4k,
+  keyboard: PRODUCT_IMAGES.keyboard,
+  mouse: PRODUCT_IMAGES.mouse,
+  ssd: PRODUCT_IMAGES.nvmeSsd,
+  imac: PRODUCT_IMAGES.imac,
 }
 
 export const INITIAL_SALES_DATA: SaleRecord[] = [
@@ -32,8 +25,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-01',
     shiftId: 'SHF-OSU-042',
     cashierName: 'Kofi Mensah',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.kofi,
     date: '2026-12-01',
     dateLabel: 'Today',
     time: '10:42 AM',
@@ -86,8 +78,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'EL-TILL-01',
     shiftId: 'SHF-EL-019',
     cashierName: 'Emmanuel Tetteh',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.emmanuel,
     date: '2026-12-01',
     dateLabel: 'Today',
     time: '10:38 AM',
@@ -140,8 +131,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-02',
     shiftId: 'SHF-OSU-041',
     cashierName: 'Abena Osei',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.abena,
     date: '2026-12-01',
     dateLabel: 'Today',
     time: '10:15 AM',
@@ -212,8 +202,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'EL-TILL-02',
     shiftId: 'SHF-EL-018',
     cashierName: 'Grace Asante',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.grace,
     date: '2026-12-01',
     dateLabel: 'Today',
     time: '09:58 AM',
@@ -265,8 +254,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-01',
     shiftId: 'SHF-OSU-042',
     cashierName: 'Kofi Mensah',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.kofi,
     date: '2026-12-01',
     dateLabel: 'Today',
     time: '09:44 AM',
@@ -310,8 +298,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-02',
     shiftId: 'SHF-OSU-041',
     cashierName: 'Abena Osei',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.abena,
     date: '2026-12-01',
     dateLabel: 'Today',
     time: '09:12 AM',
@@ -371,8 +358,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'EL-TILL-01',
     shiftId: 'SHF-EL-017',
     cashierName: 'Emmanuel Tetteh',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.emmanuel,
     date: '2026-11-30',
     dateLabel: 'Yesterday',
     time: '05:48 PM',
@@ -414,8 +400,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-01',
     shiftId: 'SHF-OSU-040',
     cashierName: 'Kofi Mensah',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.kofi,
     date: '2026-11-30',
     dateLabel: 'Yesterday',
     time: '02:30 PM',
@@ -457,8 +442,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'EL-TILL-02',
     shiftId: 'SHF-EL-016',
     cashierName: 'Grace Asante',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.grace,
     date: '2026-11-29',
     dateLabel: '29 Nov',
     time: '04:05 PM',
@@ -500,8 +484,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-01',
     shiftId: 'SHF-OSU-039',
     cashierName: 'Kofi Mensah',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.kofi,
     date: '2026-11-28',
     dateLabel: '28 Nov',
     time: '03:15 PM',
@@ -554,8 +537,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'EL-TILL-01',
     shiftId: 'SHF-EL-015',
     cashierName: 'Emmanuel Tetteh',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.emmanuel,
     date: '2026-11-27',
     dateLabel: '27 Nov',
     time: '01:22 PM',
@@ -597,8 +579,7 @@ export const INITIAL_SALES_DATA: SaleRecord[] = [
     tillCode: 'OSU-TILL-02',
     shiftId: 'SHF-OSU-038',
     cashierName: 'Abena Osei',
-    cashierAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
+    cashierAvatar: STAFF_AVATARS.abena,
     date: '2026-11-26',
     dateLabel: '26 Nov',
     time: '11:45 AM',

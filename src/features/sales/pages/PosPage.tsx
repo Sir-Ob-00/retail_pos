@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { STAFF_AVATARS } from '../../../shared/lib/productImages'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
   CheckCircleIcon,
@@ -170,8 +171,7 @@ export function PosPage() {
       tillCode: `${prefix}-TILL-01`,
       shiftId: `SHF-${prefix}-042`,
       cashierName: user?.fullName || 'Store Owner',
-      cashierAvatar:
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+      cashierAvatar: STAFF_AVATARS.kofi,
       date: meta.date,
       dateLabel: 'Today',
       time: meta.time,
