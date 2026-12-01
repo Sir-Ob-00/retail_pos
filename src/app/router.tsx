@@ -8,12 +8,19 @@ import MfaChallengePage from '../features/auth/pages/MfaChallengePage'
 import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
 import TenantSelectPage from '../features/auth/pages/TenantSelectPage'
+import BranchesPage from '../features/branches/pages/BranchesPage'
+import CataloguePage from '../features/catalogue/pages/CataloguePage'
 import HomePage from '../features/home/pages/HomePage'
+import InventoryPage from '../features/inventory/pages/InventoryPage'
+import TransfersPage from '../features/inventory/pages/TransfersPage'
+import ReportsPage from '../features/reports/pages/ReportsPage'
 import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
+import StaffPage from '../features/staff/pages/StaffPage'
+import SubscriptionsPage from '../features/subscriptions/pages/SubscriptionsPage'
+import TillsPage from '../features/tills/pages/TillsPage'
 import AuthLayout from '../layouts/AuthLayout'
 import DashboardLayout from '../layouts/DashboardLayout'
-import ModulePlaceholder from '../shared/ui/ModulePlaceholder'
 
 /**
  * Root index route component:
@@ -77,11 +84,7 @@ export default function AppRouter() {
             path="/tills"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Tills &amp; Sync Health"
-                  description="Online till registration, device authorization tokens, and idempotent event sync health monitoring."
-                  specSection="5 &amp; 6"
-                />
+                <TillsPage />
               </DashboardLayout>
             }
           />
@@ -91,11 +94,7 @@ export default function AppRouter() {
             path="/catalogue"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Product Catalogue"
-                  description="Business-scoped products, barcode lookup, categories, units, and branch-specific price overrides."
-                  specSection="3 &amp; 4"
-                />
+                <CataloguePage />
               </DashboardLayout>
             }
           />
@@ -103,11 +102,7 @@ export default function AppRouter() {
             path="/inventory"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Stock Balances &amp; Ledger"
-                  description="Immutable double-entry stock movement ledger, on-hand balances, and low-stock alerts."
-                  specSection="4 &amp; 6"
-                />
+                <InventoryPage />
               </DashboardLayout>
             }
           />
@@ -115,11 +110,7 @@ export default function AppRouter() {
             path="/inventory/transfers"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Inter-Branch Stock Transfers"
-                  description="Multi-stage transfer workflows: Draft, Dispatched, and Received with shortfall exception tracking."
-                  specSection="4 &amp; 8"
-                />
+                <TransfersPage />
               </DashboardLayout>
             }
           />
@@ -129,11 +120,7 @@ export default function AppRouter() {
             path="/reports"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Reports &amp; Shift Reconciliation"
-                  description="Consolidated sales summaries, cash reconciliation (float vs counted vs expected), and CSV exports."
-                  specSection="7"
-                />
+                <ReportsPage />
               </DashboardLayout>
             }
           />
@@ -141,11 +128,7 @@ export default function AppRouter() {
             path="/branches"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Shops &amp; Branch Management"
-                  description="Create and manage physical store branches within subscription plan capacity limits."
-                  specSection="1 &amp; 3"
-                />
+                <BranchesPage />
               </DashboardLayout>
             }
           />
@@ -153,11 +136,7 @@ export default function AppRouter() {
             path="/staff"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Staff Roles &amp; Access Grants"
-                  description="Invite team members, assign granular roles (Owner, Manager, Stockkeeper, Cashier), and configure branch access."
-                  specSection="2 &amp; 3"
-                />
+                <StaffPage />
               </DashboardLayout>
             }
           />
@@ -165,11 +144,7 @@ export default function AppRouter() {
             path="/subscriptions"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Subscription &amp; Plan Entitlements"
-                  description="Manage plan tier (1, 3, or 10 active shops), billing schedule, and feature entitlements."
-                  specSection="1"
-                />
+                <SubscriptionsPage />
               </DashboardLayout>
             }
           />
