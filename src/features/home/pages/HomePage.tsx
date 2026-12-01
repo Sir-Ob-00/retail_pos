@@ -6,7 +6,6 @@ import {
   BoxesIcon,
   CheckCircleIcon,
   RefreshCwIcon,
-  ShieldCheckIcon,
   StoreIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
@@ -50,28 +49,36 @@ export default function HomePage() {
   // Low stock items summary
   const lowStockItems = [
     {
-      name: 'Vegetable Cooking Oil 1L',
-      sku: 'SKU-OIL-001',
+      name: 'Dell OptiPlex 7010 PC',
+      sku: 'SKU-PC-OPT7010',
       branch: 'Osu Flagship',
-      stock: 4,
-      reorder: 15,
-      image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=120&auto=format&fit=crop&q=80',
+      stock: 3,
+      reorder: 8,
+      image: 'https://images.unsplash.com/photo-1587831990711-23ca6441447b?w=160&auto=format&fit=crop&q=80',
     },
     {
-      name: 'Milk Powder 400g',
-      sku: 'SKU-MLK-002',
+      name: 'MacBook Pro 14" M3',
+      sku: 'SKU-LPT-MBP14',
       branch: 'East Legon',
-      stock: 8,
-      reorder: 20,
-      image: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=120&auto=format&fit=crop&q=80',
+      stock: 2,
+      reorder: 6,
+      image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=160&auto=format&fit=crop&q=80',
     },
     {
-      name: 'Brown Sugar 1kg',
-      sku: 'SKU-SGR-004',
+      name: 'RTX 4070 Gaming PC',
+      sku: 'SKU-PC-RTX4070',
       branch: 'Osu Flagship',
-      stock: 6,
-      reorder: 12,
-      image: 'https://images.unsplash.com/photo-1581441363689-1f3c3c414635?w=120&auto=format&fit=crop&q=80',
+      stock: 2,
+      reorder: 5,
+      image: 'https://images.unsplash.com/photo-1593640408182-31c70c8268f5?w=160&auto=format&fit=crop&q=80',
+    },
+    {
+      name: 'Dell 27" 4K Monitor',
+      sku: 'SKU-MON-U2723',
+      branch: 'East Legon',
+      stock: 4,
+      reorder: 10,
+      image: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=160&auto=format&fit=crop&q=80',
     },
   ]
 
@@ -127,25 +134,22 @@ export default function HomePage() {
         selectedBranchId={selectedBranchId}
       />
 
-      {/* Compact Operational Tables: Low Stock Alerts & Till Device Telemetry */}
+      {/* Compact Operational Tables: Low Stock & Tills */}
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        {/* Table Widget 1: Low Stock Attention Required (Dynamic Warm Amber Tint) */}
+        {/* Table Widget 1: Low Stock Alerts */}
         <div className="rounded-xl border border-amber-200/80 bg-surface shadow-2xs overflow-hidden min-w-0">
           <div className="flex items-center justify-between gap-2 px-4 py-3 bg-amber-50/75 border-b border-amber-200/60">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100/90 text-amber-800 border border-amber-200/80">
+              <div className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-amber-100/90 text-amber-800">
                 <BoxesIcon className="h-4 w-4" />
               </div>
-              <div className="min-w-0">
-                <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
-                  Low Stock Alerts
-                </h3>
-                <p className="text-xs text-amber-900/70 truncate">Below reorder threshold</p>
-              </div>
+              <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
+                Low Stock
+              </h3>
             </div>
             <Link
               to="/inventory"
-              className="text-xs sm:text-sm font-semibold text-amber-800 hover:underline shrink-0 whitespace-nowrap"
+              className="text-xs font-semibold text-amber-800 hover:underline shrink-0 whitespace-nowrap"
             >
               Manage &rarr;
             </Link>
@@ -155,54 +159,42 @@ export default function HomePage() {
             {lowStockItems.map((item) => (
               <div
                 key={item.sku}
-                className="px-4 py-3 flex items-center justify-between text-sm gap-3 even:bg-amber-50/30 hover:bg-amber-50/60 transition-colors"
+                className="px-4 py-2.5 flex items-center justify-between text-sm gap-3 even:bg-amber-50/30 hover:bg-amber-50/60 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <ThumbnailImage
                     src={item.image}
                     alt={item.name}
-                    className="h-9 w-9 sm:h-10 sm:w-10 shrink-0"
+                    className="h-9 w-9 shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="font-semibold text-ink text-xs sm:text-sm truncate">{item.name}</div>
-                    <div className="text-[11px] sm:text-xs text-ink-muted flex flex-wrap items-center gap-x-1.5 mt-0.5">
-                      <span className="truncate">{item.branch}</span>
-                      <span className="hidden min-[380px]:inline">&middot;</span>
-                      <span className="font-mono">{item.sku}</span>
-                    </div>
+                    <div className="font-semibold text-ink text-sm truncate">{item.name}</div>
+                    <div className="text-xs text-ink-muted truncate">{item.branch}</div>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <span className="inline-flex items-center rounded-full bg-rose-100/90 px-2.5 py-0.5 text-xs font-bold text-rose-800 whitespace-nowrap tabular-nums">
-                    {item.stock} left
-                  </span>
-                  <div className="text-[11px] text-ink-muted mt-0.5 whitespace-nowrap">
-                    Min: {item.reorder}
-                  </div>
-                </div>
+                <span className="inline-flex items-center rounded-full bg-rose-100/90 px-2.5 py-0.5 text-xs font-bold text-rose-800 whitespace-nowrap tabular-nums shrink-0">
+                  {item.stock} left
+                </span>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Table Widget 2: Till Hardware Telemetry (Dynamic Emerald Tint) */}
+        {/* Table Widget 2: Till Sync */}
         <div className="rounded-xl border border-emerald-200/80 bg-surface shadow-2xs overflow-hidden min-w-0">
           <div className="flex items-center justify-between gap-2 px-4 py-3 bg-emerald-50/75 border-b border-emerald-200/60">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100/90 text-emerald-800 border border-emerald-200/80">
+              <div className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-emerald-100/90 text-emerald-800">
                 <RefreshCwIcon className="h-4 w-4" />
               </div>
-              <div className="min-w-0">
-                <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
-                  Till Hardware &amp; Sync
-                </h3>
-                <p className="text-xs text-emerald-900/70 truncate">Live terminal heartbeat</p>
-              </div>
+              <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
+                Tills &amp; Sync
+              </h3>
             </div>
             <Link
               to="/tills"
-              className="text-xs sm:text-sm font-semibold text-emerald-800 hover:underline shrink-0 whitespace-nowrap"
+              className="text-xs font-semibold text-emerald-800 hover:underline shrink-0 whitespace-nowrap"
             >
               All Tills &rarr;
             </Link>
@@ -212,49 +204,27 @@ export default function HomePage() {
             {tillsList.map((till) => (
               <div
                 key={till.code}
-                className="px-4 py-3 flex items-center justify-between text-sm gap-3 even:bg-emerald-50/30 hover:bg-emerald-50/60 transition-colors"
+                className="px-4 py-2.5 flex items-center justify-between text-sm gap-3 even:bg-emerald-50/30 hover:bg-emerald-50/60 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 shrink-0">
-                    <StoreIcon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 shrink-0">
+                    <StoreIcon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="font-semibold text-ink text-xs sm:text-sm flex flex-wrap items-center gap-1.5">
-                      <span className="truncate">{till.name}</span>
-                      <span className="rounded bg-surface border border-divider/70 px-1.5 py-0.5 font-mono text-[10px] sm:text-xs text-ink-muted shrink-0">
-                        {till.code}
-                      </span>
-                    </div>
-                    <div className="text-[11px] sm:text-xs text-ink-muted mt-0.5 truncate">
+                    <div className="font-semibold text-ink text-sm truncate">{till.name}</div>
+                    <div className="text-xs text-ink-muted truncate">
                       {till.branch} &middot; {till.lastSync}
                     </div>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-emerald-800 whitespace-nowrap">
-                    <CheckCircleIcon className="h-3 w-3 shrink-0" />
-                    <span>{till.status}</span>
-                  </span>
-                  <div className="text-[11px] text-ink-muted mt-0.5 whitespace-nowrap">
-                    {till.queue} queued
-                  </div>
-                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 whitespace-nowrap shrink-0">
+                  <CheckCircleIcon className="h-3 w-3 shrink-0" />
+                  <span>{till.status}</span>
+                </span>
               </div>
             ))}
           </div>
-        </div>
-      </div>
-
-      {/* Compact Security Footer */}
-      <div className="rounded-xl border border-divider bg-surface p-3 text-xs sm:text-sm text-ink-muted flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-        <div className="flex items-start sm:items-center gap-1.5">
-          <StoreIcon className="h-4 w-4 text-primary shrink-0 mt-0.5 sm:mt-0" />
-          <span>Tenant partitioned database &middot; Immutable double-entry stock movement ledgers</span>
-        </div>
-        <div className="flex items-center gap-1 text-emerald-700 font-semibold shrink-0">
-          <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
-          <span>Central Database Reconciled</span>
         </div>
       </div>
     </div>

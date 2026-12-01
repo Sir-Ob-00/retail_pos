@@ -12,6 +12,7 @@ import {
   ReceiptIcon,
   RefreshCwIcon,
   SettingsIcon,
+  ShoppingCartIcon,
   StoreIcon,
   UsersIcon,
   XIcon,
@@ -84,6 +85,12 @@ export function DashboardSidebar({
           name: 'Dashboard',
           href: '/dashboard',
           icon: <LayoutDashboardIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
+          name: 'Make a Sale (POS)',
+          href: '/pos',
+          icon: <ShoppingCartIcon className="h-4.5 w-4.5 shrink-0" />,
+          badge: 'POS',
         },
         {
           name: 'Sales & Receipts',

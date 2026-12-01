@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
   BoxesIcon,
@@ -20,8 +21,10 @@ export function DashboardActivityTables({
 }: DashboardActivityTablesProps) {
   const [activeTab, setActiveTab] = useState<TabType>('sales')
   const [searchQuery, setSearchQuery] = useState('')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(5)
 
-  // 1. Sales Data
+  // 1. Sales Data (Laptops, Desktop PCs, Monitors & Hardware)
   const allSales = [
     {
       id: 'REC-OSU-1049',
@@ -31,11 +34,11 @@ export function DashboardActivityTables({
       till: 'Till 01',
       cashier: 'Kofi Mensah',
       cashierAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-      primaryItem: 'Vegetable Cooking Oil 1L',
-      image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=120&auto=format&fit=crop&q=80',
-      itemsCount: '4 items',
-      tender: 'Cash',
-      amount: '385.00',
+      primaryItem: 'MacBook Pro 14" M3',
+      image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '2 items',
+      tender: 'Card',
+      amount: '19,250.00',
       status: 'Confirmed',
     },
     {
@@ -46,89 +49,134 @@ export function DashboardActivityTables({
       till: 'Till 01',
       cashier: 'Emmanuel Tetteh',
       cashierAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
-      primaryItem: 'Jasmine Fragrant Rice 5kg',
-      image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=120&auto=format&fit=crop&q=80',
-      itemsCount: '7 items',
+      primaryItem: 'Dell OptiPlex 7010 PC',
+      image: 'https://images.unsplash.com/photo-1587831990711-23ca6441447b?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '2 items',
       tender: 'Mobile Money',
-      amount: '750.00',
+      amount: '14,100.00',
       status: 'Confirmed',
     },
     {
       id: 'REC-OSU-1048',
       branchId: 'br_osu',
       branchName: 'Osu Flagship',
-      time: '10:35 AM',
+      time: '10:15 AM',
       till: 'Till 02',
       cashier: 'Abena Osei',
       cashierAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-      primaryItem: 'Whole Milk Powder 400g',
-      image: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=120&auto=format&fit=crop&q=80',
-      itemsCount: '12 items',
+      primaryItem: 'ThinkPad X1 Carbon',
+      image: 'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '2 items',
       tender: 'Cash',
-      amount: '1,240.50',
+      amount: '13,100.00',
       status: 'Confirmed',
     },
     {
       id: 'REC-EL-2033',
       branchId: 'br_east_legon',
       branchName: 'East Legon Branch',
-      time: '10:22 AM',
+      time: '09:58 AM',
       till: 'Till 02',
       cashier: 'Grace Asante',
       cashierAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
-      primaryItem: 'Natural Mineral Water 500ml',
-      image: 'https://images.unsplash.com/photo-1548839140-29a749e1bc4e?w=120&auto=format&fit=crop&q=80',
-      itemsCount: '3 items',
+      primaryItem: 'Samsung 990 Pro 2TB SSD',
+      image: 'https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '2 items',
       tender: 'Cash',
-      amount: '165.00',
+      amount: '2,500.00',
       status: 'Confirmed',
     },
     {
       id: 'REC-OSU-1047',
       branchId: 'br_osu',
       branchName: 'Osu Flagship',
-      time: '10:18 AM',
+      time: '09:44 AM',
       till: 'Till 01',
       cashier: 'Kofi Mensah',
       cashierAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-      primaryItem: 'Golden Brown Sugar 1kg',
-      image: 'https://images.unsplash.com/photo-1581441363689-1f3c3c414635?w=120&auto=format&fit=crop&q=80',
-      itemsCount: '2 items',
-      tender: 'Mobile Money',
-      amount: '95.00',
+      primaryItem: 'RTX 4070 Gaming PC',
+      image: 'https://images.unsplash.com/photo-1593640408182-31c70c8268f5?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '1 item',
+      tender: 'Card',
+      amount: '16,400.00',
       status: 'Confirmed',
     },
     {
       id: 'REC-OSU-1046',
       branchId: 'br_osu',
       branchName: 'Osu Flagship',
-      time: '09:55 AM',
+      time: '09:12 AM',
       till: 'Till 02',
       cashier: 'Abena Osei',
       cashierAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-      primaryItem: 'Table Iodized Salt 500g',
-      image: 'https://images.unsplash.com/photo-1518110903416-d84d720b0806?w=120&auto=format&fit=crop&q=80',
+      primaryItem: 'Keychron K2 Keyboard',
+      image: 'https://images.unsplash.com/photo-1595225476474-87563907a212?w=160&auto=format&fit=crop&q=80',
       itemsCount: '1 item',
       tender: 'Cash',
-      amount: '45.00',
+      amount: '950.00',
       status: 'Refunded',
+    },
+    {
+      id: 'REC-EL-2031',
+      branchId: 'br_east_legon',
+      branchName: 'East Legon Branch',
+      time: '08:55 AM',
+      till: 'Till 01',
+      cashier: 'Emmanuel Tetteh',
+      cashierAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+      primaryItem: 'Dell XPS 15 OLED',
+      image: 'https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '1 item',
+      tender: 'Mobile Money',
+      amount: '15,900.00',
+      status: 'Confirmed',
+    },
+    {
+      id: 'REC-OSU-1044',
+      branchId: 'br_osu',
+      branchName: 'Osu Flagship',
+      time: '08:30 AM',
+      till: 'Till 01',
+      cashier: 'Kofi Mensah',
+      cashierAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+      primaryItem: 'iMac 24" M3 Desktop',
+      image: 'https://images.unsplash.com/photo-1527443154391-507e9dc6c5cc?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '1 item',
+      tender: 'Card',
+      amount: '17,200.00',
+      status: 'Confirmed',
+    },
+    {
+      id: 'REC-EL-2029',
+      branchId: 'br_east_legon',
+      branchName: 'East Legon Branch',
+      time: '08:15 AM',
+      till: 'Till 02',
+      cashier: 'Grace Asante',
+      cashierAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
+      primaryItem: 'Dell 27" 4K Monitor',
+      image: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=160&auto=format&fit=crop&q=80',
+      itemsCount: '2 items',
+      tender: 'Cash',
+      amount: '9,200.00',
+      status: 'Confirmed',
     },
   ]
 
-  // 2. Stock Movements Data
+  // 2. Stock Movements Data (Computing Hardware)
   const allMovements = [
     {
       ref: 'MOV-2026-0891',
       branchId: 'br_osu',
       branchName: 'Osu Flagship',
       time: '10:30 AM',
-      product: 'Jasmine Fragrant Rice 5kg',
-      sku: 'SKU-RIC-005',
-      image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?w=120&auto=format&fit=crop&q=80',
-      type: 'Goods Received',
+      product: 'MacBook Pro 14" M3',
+      sku: 'SKU-LPT-MBP14',
+      image: 'https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=160&auto=format&fit=crop&q=80',
+      type: 'Received',
       typeBadge: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-      qtyChange: '+50',
-      balanceAfter: '142 units',
+      qtyChange: '+12',
+      balanceAfter: '16 units',
       actor: 'Kofi Addo',
     },
     {
@@ -136,13 +184,13 @@ export function DashboardActivityTables({
       branchId: 'br_osu',
       branchName: 'Osu Flagship',
       time: '10:42 AM',
-      product: 'Vegetable Cooking Oil 1L',
-      sku: 'SKU-OIL-001',
-      image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=120&auto=format&fit=crop&q=80',
-      type: 'Till Checkout Sale',
+      product: 'Dell OptiPlex 7010 PC',
+      sku: 'SKU-PC-OPT7010',
+      image: 'https://images.unsplash.com/photo-1587831990711-23ca6441447b?w=160&auto=format&fit=crop&q=80',
+      type: 'Sale',
       typeBadge: 'bg-selected text-primary border-primary/20',
       qtyChange: '-2',
-      balanceAfter: '4 units (Low)',
+      balanceAfter: '3 units (Low)',
       actor: 'Till 01 (Auto)',
     },
     {
@@ -150,13 +198,13 @@ export function DashboardActivityTables({
       branchId: 'br_east_legon',
       branchName: 'East Legon Branch',
       time: '09:45 AM',
-      product: 'Milk Powder 400g',
-      sku: 'SKU-MLK-002',
-      image: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=120&auto=format&fit=crop&q=80',
-      type: 'Intra-Shop Transfer In',
+      product: 'Dell 27" 4K Monitor',
+      sku: 'SKU-MON-U2723',
+      image: 'https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=160&auto=format&fit=crop&q=80',
+      type: 'Transfer In',
       typeBadge: 'bg-purple-50 text-purple-800 border-purple-200',
-      qtyChange: '+20',
-      balanceAfter: '65 units',
+      qtyChange: '+8',
+      balanceAfter: '14 units',
       actor: 'Emmanuel T.',
     },
     {
@@ -164,13 +212,13 @@ export function DashboardActivityTables({
       branchId: 'br_osu',
       branchName: 'Osu Flagship',
       time: '09:15 AM',
-      product: 'Table Salt 500g',
-      sku: 'SKU-SLT-010',
-      image: 'https://images.unsplash.com/photo-1518110903416-d84d720b0806?w=120&auto=format&fit=crop&q=80',
-      type: 'Count Adjustment',
+      product: 'ThinkPad X1 Carbon',
+      sku: 'SKU-LPT-TPX1',
+      image: 'https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=160&auto=format&fit=crop&q=80',
+      type: 'Adjusted',
       typeBadge: 'bg-amber-50 text-amber-900 border-amber-200',
       qtyChange: '-1',
-      balanceAfter: '89 units',
+      balanceAfter: '9 units',
       actor: 'Abena Osei',
     },
     {
@@ -178,14 +226,42 @@ export function DashboardActivityTables({
       branchId: 'br_east_legon',
       branchName: 'East Legon Branch',
       time: '08:50 AM',
-      product: 'Brown Sugar 1kg',
-      sku: 'SKU-SGR-004',
-      image: 'https://images.unsplash.com/photo-1581441363689-1f3c3c414635?w=120&auto=format&fit=crop&q=80',
-      type: 'Damage Write-off',
+      product: 'Keychron K2 Keyboard',
+      sku: 'SKU-KBD-K2PRO',
+      image: 'https://images.unsplash.com/photo-1595225476474-87563907a212?w=160&auto=format&fit=crop&q=80',
+      type: 'Damaged',
       typeBadge: 'bg-rose-50 text-rose-800 border-rose-200',
-      qtyChange: '-2',
-      balanceAfter: '31 units',
+      qtyChange: '-1',
+      balanceAfter: '19 units',
       actor: 'Grace Asante',
+    },
+    {
+      ref: 'MOV-2026-0886',
+      branchId: 'br_osu',
+      branchName: 'Osu Flagship',
+      time: '08:25 AM',
+      product: 'RTX 4070 Gaming PC',
+      sku: 'SKU-PC-RTX4070',
+      image: 'https://images.unsplash.com/photo-1593640408182-31c70c8268f5?w=160&auto=format&fit=crop&q=80',
+      type: 'Sale',
+      typeBadge: 'bg-selected text-primary border-primary/20',
+      qtyChange: '-1',
+      balanceAfter: '2 units (Low)',
+      actor: 'Till 01 (Auto)',
+    },
+    {
+      ref: 'MOV-2026-0885',
+      branchId: 'br_east_legon',
+      branchName: 'East Legon Branch',
+      time: '08:10 AM',
+      product: 'Samsung 990 Pro 2TB SSD',
+      sku: 'SKU-SSD-990P2T',
+      image: 'https://images.unsplash.com/photo-1597872200969-2b65d56bd16b?w=160&auto=format&fit=crop&q=80',
+      type: 'Received',
+      typeBadge: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      qtyChange: '+25',
+      balanceAfter: '31 units',
+      actor: 'Kofi Addo',
     },
   ]
 
@@ -198,11 +274,11 @@ export function DashboardActivityTables({
       till: 'Till 01',
       cashier: 'Kofi Mensah',
       cashierAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-      float: '200.00',
-      cashSales: '4,850.00',
-      cashRefunds: '45.00',
-      expected: '5,005.00',
-      counted: '5,005.00',
+      float: '500.00',
+      cashSales: '19,600.00',
+      cashRefunds: '0.00',
+      expected: '20,100.00',
+      counted: '20,100.00',
       variance: '0.00',
       status: 'Balanced',
     },
@@ -213,11 +289,11 @@ export function DashboardActivityTables({
       till: 'Till 02',
       cashier: 'Abena Osei',
       cashierAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-      float: '200.00',
-      cashSales: '3,420.00',
-      cashRefunds: '0.00',
-      expected: '3,620.00',
-      counted: '3,625.00',
+      float: '500.00',
+      cashSales: '13,100.00',
+      cashRefunds: '950.00',
+      expected: '12,650.00',
+      counted: '12,655.00',
       variance: '+5.00',
       status: 'Over (+5.00)',
     },
@@ -228,11 +304,11 @@ export function DashboardActivityTables({
       till: 'Till 01',
       cashier: 'Emmanuel Tetteh',
       cashierAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
-      float: '150.00',
-      cashSales: '2,940.00',
+      float: '400.00',
+      cashSales: '14,100.00',
       cashRefunds: '0.00',
-      expected: '3,090.00',
-      counted: '3,090.00',
+      expected: '14,500.00',
+      counted: '14,500.00',
       variance: '0.00',
       status: 'Balanced',
     },
@@ -243,11 +319,41 @@ export function DashboardActivityTables({
       till: 'Till 02',
       cashier: 'Grace Asante',
       cashierAvatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
-      float: '150.00',
-      cashSales: '1,890.00',
+      float: '400.00',
+      cashSales: '11,700.00',
       cashRefunds: '0.00',
-      expected: '2,040.00',
-      counted: '2,040.00',
+      expected: '12,100.00',
+      counted: '12,100.00',
+      variance: '0.00',
+      status: 'Balanced',
+    },
+    {
+      id: 'SHF-OSU-040',
+      branchId: 'br_osu',
+      branchName: 'Osu Flagship',
+      till: 'Till 01',
+      cashier: 'Kofi Mensah',
+      cashierAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
+      float: '500.00',
+      cashSales: '17,200.00',
+      cashRefunds: '0.00',
+      expected: '17,700.00',
+      counted: '17,700.00',
+      variance: '0.00',
+      status: 'Balanced',
+    },
+    {
+      id: 'SHF-EL-017',
+      branchId: 'br_east_legon',
+      branchName: 'East Legon Branch',
+      till: 'Till 01',
+      cashier: 'Emmanuel Tetteh',
+      cashierAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80',
+      float: '400.00',
+      cashSales: '15,900.00',
+      cashRefunds: '0.00',
+      expected: '16,300.00',
+      counted: '16,300.00',
       variance: '0.00',
       status: 'Balanced',
     },
@@ -285,6 +391,26 @@ export function DashboardActivityTables({
         sh.branchName.toLowerCase().includes(searchQuery.toLowerCase()),
     )
 
+  const handleTabChange = (tab: TabType) => {
+    setActiveTab(tab)
+    setCurrentPage(1)
+  }
+
+  const activeTotalItems =
+    activeTab === 'sales'
+      ? filteredSales.length
+      : activeTab === 'inventory'
+        ? filteredMovements.length
+        : filteredShifts.length
+
+  const totalPages = Math.max(1, Math.ceil(activeTotalItems / pageSize))
+  const safePage = Math.min(currentPage, totalPages)
+  const sliceStart = (safePage - 1) * pageSize
+
+  const paginatedSales = filteredSales.slice(sliceStart, sliceStart + pageSize)
+  const paginatedMovements = filteredMovements.slice(sliceStart, sliceStart + pageSize)
+  const paginatedShifts = filteredShifts.slice(sliceStart, sliceStart + pageSize)
+
   // Dynamic background & accent palette per active table
   // 'sales' dynamically inherits the user's selected Theme Primary/Selected colors
   const tabTheme: Record<
@@ -308,7 +434,7 @@ export function DashboardActivityTables({
       mobileCard: 'even:bg-selected/25 hover:bg-selected/50',
       activeTab: 'bg-primary text-on-primary shadow-xs',
       countBadge: 'bg-white/20 text-on-primary',
-      placeholder: 'Search receipts, items, cashiers...',
+      placeholder: 'Search sales...',
     },
     inventory: {
       card: 'border-teal-200/80 bg-surface',
@@ -318,7 +444,7 @@ export function DashboardActivityTables({
       mobileCard: 'even:bg-teal-50/35 hover:bg-teal-50/70',
       activeTab: 'bg-teal-600 text-white shadow-xs',
       countBadge: 'bg-white/20 text-white',
-      placeholder: 'Search products, SKUs, refs...',
+      placeholder: 'Search stock...',
     },
     shifts: {
       card: 'border-indigo-200/80 bg-surface',
@@ -328,7 +454,7 @@ export function DashboardActivityTables({
       mobileCard: 'even:bg-indigo-50/35 hover:bg-indigo-50/70',
       activeTab: 'bg-indigo-600 text-white shadow-xs',
       countBadge: 'bg-white/20 text-white',
-      placeholder: 'Search shift ID, cashier, branch...',
+      placeholder: 'Search shifts...',
     },
   }
 
@@ -346,7 +472,7 @@ export function DashboardActivityTables({
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           <button
             type="button"
-            onClick={() => setActiveTab('sales')}
+            onClick={() => handleTabChange('sales')}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'sales'
                 ? tabTheme.sales.activeTab
@@ -354,7 +480,7 @@ export function DashboardActivityTables({
             }`}
           >
             <ReceiptIcon className="h-3.5 w-3.5 shrink-0" />
-            <span>Recent Sales</span>
+            <span>Sales</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                 activeTab === 'sales' ? tabTheme.sales.countBadge : 'bg-app text-ink-muted'
@@ -366,7 +492,7 @@ export function DashboardActivityTables({
 
           <button
             type="button"
-            onClick={() => setActiveTab('inventory')}
+            onClick={() => handleTabChange('inventory')}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'inventory'
                 ? tabTheme.inventory.activeTab
@@ -374,7 +500,7 @@ export function DashboardActivityTables({
             }`}
           >
             <BoxesIcon className="h-3.5 w-3.5 shrink-0" />
-            <span>Stock Ledger</span>
+            <span>Stock</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                 activeTab === 'inventory' ? tabTheme.inventory.countBadge : 'bg-app text-ink-muted'
@@ -386,7 +512,7 @@ export function DashboardActivityTables({
 
           <button
             type="button"
-            onClick={() => setActiveTab('shifts')}
+            onClick={() => handleTabChange('shifts')}
             className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === 'shifts'
                 ? tabTheme.shifts.activeTab
@@ -394,7 +520,7 @@ export function DashboardActivityTables({
             }`}
           >
             <RefreshCwIcon className="h-3.5 w-3.5 shrink-0" />
-            <span>Cash Reconciliation</span>
+            <span>Cash Shifts</span>
             <span
               className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
                 activeTab === 'shifts' ? tabTheme.shifts.countBadge : 'bg-app text-ink-muted'
@@ -423,12 +549,12 @@ export function DashboardActivityTables({
         <>
           {/* Mobile Card List (< md) */}
           <div className="divide-y divide-divider/50 md:hidden">
-            {filteredSales.length === 0 ? (
+            {paginatedSales.length === 0 ? (
               <div className="p-8 text-center text-xs text-ink-muted">
                 No sales match &ldquo;{searchQuery}&rdquo;.
               </div>
             ) : (
-              filteredSales.map((sale) => (
+              paginatedSales.map((sale) => (
                 <div
                   key={sale.id}
                   className={`p-3.5 space-y-2.5 transition-colors ${currentTheme.mobileCard}`}
@@ -504,8 +630,8 @@ export function DashboardActivityTables({
                 <tr
                   className={`border-b uppercase tracking-wider text-[11px] font-bold transition-colors ${currentTheme.thead}`}
                 >
-                  <th className="py-3 px-4 font-bold whitespace-nowrap">Item &amp; Receipt</th>
-                  <th className="py-3 px-3 font-bold whitespace-nowrap">Cashier &amp; Branch</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">Item</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Cashier</th>
                   <th className="py-3 px-3 font-bold whitespace-nowrap">Time</th>
                   <th className="py-3 px-3 font-bold whitespace-nowrap">Payment</th>
                   <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Amount ({currency})</th>
@@ -513,14 +639,14 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/40">
-                {filteredSales.length === 0 ? (
+                {paginatedSales.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-sm text-ink-muted">
-                      No sales match &ldquo;{searchQuery}&rdquo;.
+                      No sales found.
                     </td>
                   </tr>
                 ) : (
-                  filteredSales.map((sale) => (
+                  paginatedSales.map((sale) => (
                     <tr key={sale.id} className={`transition-colors ${currentTheme.row}`}>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
@@ -533,9 +659,8 @@ export function DashboardActivityTables({
                             <div className="font-semibold text-ink text-sm truncate max-w-[200px]">
                               {sale.primaryItem}
                             </div>
-                            <div className="text-xs text-ink-muted mt-0.5">
-                              <span className="font-mono font-medium">{sale.id}</span>
-                              <span> &middot; {sale.itemsCount}</span>
+                            <div className="font-mono text-xs text-ink-muted mt-0.5">
+                              {sale.id}
                             </div>
                           </div>
                         </div>
@@ -549,10 +674,8 @@ export function DashboardActivityTables({
                             isAvatar
                           />
                           <div>
-                            <div className="font-medium text-ink text-xs lg:text-sm">{sale.cashier}</div>
-                            <div className="text-xs text-ink-muted">
-                              {sale.branchName} &middot; {sale.till}
-                            </div>
+                            <div className="font-medium text-ink text-sm">{sale.cashier}</div>
+                            <div className="text-xs text-ink-muted">{sale.branchName}</div>
                           </div>
                         </div>
                       </td>
@@ -597,12 +720,12 @@ export function DashboardActivityTables({
         <>
           {/* Mobile Card List (< md) */}
           <div className="divide-y divide-divider/50 md:hidden">
-            {filteredMovements.length === 0 ? (
+            {paginatedMovements.length === 0 ? (
               <div className="p-8 text-center text-xs text-ink-muted">
                 No stock movements match &ldquo;{searchQuery}&rdquo;.
               </div>
             ) : (
-              filteredMovements.map((mov) => (
+              paginatedMovements.map((mov) => (
                 <div
                   key={mov.ref}
                   className={`p-3.5 space-y-2.5 transition-colors ${currentTheme.mobileCard}`}
@@ -661,22 +784,22 @@ export function DashboardActivityTables({
                 <tr
                   className={`border-b uppercase tracking-wider text-[11px] font-bold transition-colors ${currentTheme.thead}`}
                 >
-                  <th className="py-3 px-4 font-bold whitespace-nowrap">Product &amp; Ref</th>
-                  <th className="py-3 px-3 font-bold whitespace-nowrap">Branch &amp; Actor</th>
-                  <th className="py-3 px-3 font-bold whitespace-nowrap">Movement Type</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">Product</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Branch</th>
+                  <th className="py-3 px-3 font-bold whitespace-nowrap">Type</th>
                   <th className="py-3 px-3 font-bold text-center whitespace-nowrap">Change</th>
-                  <th className="py-3 px-4 font-bold text-right whitespace-nowrap">Balance After</th>
+                  <th className="py-3 px-4 font-bold text-right whitespace-nowrap">Balance</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/40">
-                {filteredMovements.length === 0 ? (
+                {paginatedMovements.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-sm text-ink-muted">
-                      No stock movements match &ldquo;{searchQuery}&rdquo;.
+                      No movements found.
                     </td>
                   </tr>
                 ) : (
-                  filteredMovements.map((mov) => (
+                  paginatedMovements.map((mov) => (
                     <tr key={mov.ref} className={`transition-colors ${currentTheme.row}`}>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3">
@@ -686,20 +809,16 @@ export function DashboardActivityTables({
                             className="h-9 w-9 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="font-semibold text-ink text-sm truncate max-w-[220px]">
+                            <div className="font-semibold text-ink text-sm truncate max-w-[200px]">
                               {mov.product}
                             </div>
-                            <div className="text-xs text-ink-muted font-mono mt-0.5">
-                              {mov.sku} &middot; {mov.ref}
-                            </div>
+                            <div className="text-xs text-ink-muted font-mono mt-0.5">{mov.sku}</div>
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="font-medium text-ink text-xs lg:text-sm">{mov.branchName}</div>
-                        <div className="text-xs text-ink-muted">
-                          {mov.actor} &middot; {mov.time}
-                        </div>
+                        <div className="font-medium text-ink text-sm">{mov.branchName}</div>
+                        <div className="text-xs text-ink-muted">{mov.actor}</div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <span
@@ -734,12 +853,12 @@ export function DashboardActivityTables({
         <>
           {/* Mobile Card List (< md) */}
           <div className="divide-y divide-divider/50 md:hidden">
-            {filteredShifts.length === 0 ? (
+            {paginatedShifts.length === 0 ? (
               <div className="p-8 text-center text-xs text-ink-muted">
                 No shifts match &ldquo;{searchQuery}&rdquo;.
               </div>
             ) : (
-              filteredShifts.map((shift) => (
+              paginatedShifts.map((shift) => (
                 <div
                   key={shift.id}
                   className={`p-3.5 space-y-2.5 transition-colors ${currentTheme.mobileCard}`}
@@ -795,15 +914,14 @@ export function DashboardActivityTables({
             )}
           </div>
 
-          {/* Tablet & Desktop Table (md+) — Simplified to 6 Clean Columns */}
+          {/* Tablet & Desktop Table (md+) — Simplified to 5 Clean Columns */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full min-w-[700px] text-left text-sm">
+            <table className="w-full min-w-[660px] text-left text-sm">
               <thead>
                 <tr
                   className={`border-b uppercase tracking-wider text-[11px] font-bold transition-colors ${currentTheme.thead}`}
                 >
-                  <th className="py-3 px-4 font-bold whitespace-nowrap">Cashier &amp; Shift</th>
-                  <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Float</th>
+                  <th className="py-3 px-4 font-bold whitespace-nowrap">Cashier</th>
                   <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Cash Sales</th>
                   <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Expected</th>
                   <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Counted</th>
@@ -811,14 +929,14 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/40">
-                {filteredShifts.length === 0 ? (
+                {paginatedShifts.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-sm text-ink-muted">
-                      No shifts match &ldquo;{searchQuery}&rdquo;.
+                    <td colSpan={5} className="py-10 text-center text-sm text-ink-muted">
+                      No shifts found.
                     </td>
                   </tr>
                 ) : (
-                  filteredShifts.map((shift) => (
+                  paginatedShifts.map((shift) => (
                     <tr key={shift.id} className={`transition-colors ${currentTheme.row}`}>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2.5">
@@ -831,22 +949,18 @@ export function DashboardActivityTables({
                           <div>
                             <div className="font-semibold text-ink text-sm">{shift.cashier}</div>
                             <div className="text-xs text-ink-muted">
-                              <span className="font-mono font-medium">{shift.id}</span>
-                              <span> &middot; {shift.branchName} ({shift.till})</span>
+                              {shift.branchName} &middot; {shift.till}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-3 text-right text-ink-muted text-xs lg:text-sm tabular-nums whitespace-nowrap">
-                        {currency} {shift.float}
-                      </td>
-                      <td className="py-3 px-3 text-right font-medium text-ink text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-medium text-ink text-sm tabular-nums whitespace-nowrap">
                         {currency} {shift.cashSales}
                       </td>
-                      <td className="py-3 px-3 text-right font-semibold text-ink text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-semibold text-ink text-sm tabular-nums whitespace-nowrap">
                         {currency} {shift.expected}
                       </td>
-                      <td className="py-3 px-3 text-right font-bold text-ink text-xs lg:text-sm tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-bold text-ink text-sm tabular-nums whitespace-nowrap">
                         {currency} {shift.counted}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -868,6 +982,22 @@ export function DashboardActivityTables({
           </div>
         </>
       )}
+
+      {/* Table Pagination Footer */}
+      <TablePagination
+        currentPage={safePage}
+        totalItems={activeTotalItems}
+        pageSize={pageSize}
+        onPageChange={setCurrentPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size)
+          setCurrentPage(1)
+        }}
+        pageSizeOptions={[5, 10]}
+        itemLabel={
+          activeTab === 'sales' ? 'sales' : activeTab === 'inventory' ? 'movements' : 'shifts'
+        }
+      />
     </div>
   )
 }

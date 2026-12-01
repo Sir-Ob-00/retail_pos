@@ -9,6 +9,7 @@ import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
 import TenantSelectPage from '../features/auth/pages/TenantSelectPage'
 import HomePage from '../features/home/pages/HomePage'
+import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
 import AuthLayout from '../layouts/AuthLayout'
 import DashboardLayout from '../layouts/DashboardLayout'
@@ -38,9 +39,10 @@ export default function AppRouter() {
   return (
     <ThemeProvider>
       <SettingsProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
+        <SalesProvider>
+          <AuthProvider>
+            <BrowserRouter>
+              <Routes>
           {/* Index Route: Direct Login Screen */}
           <Route path="/" element={<IndexRoute />} />
 
@@ -56,14 +58,18 @@ export default function AppRouter() {
 
           {/* Operations Modules */}
           <Route
+            path="/pos"
+            element={
+              <DashboardLayout>
+                <PosPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/sales"
             element={
               <DashboardLayout>
-                <ModulePlaceholder
-                  title="Sales &amp; Receipts"
-                  description="Branch-level sales history, line snapshots, returns, and cash tender breakdown."
-                  specSection="3 &amp; 4"
-                />
+                <SalesPage />
               </DashboardLayout>
             }
           />
@@ -233,9 +239,10 @@ export default function AppRouter() {
 
           {/* Catch-all fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-          </BrowserRouter>
-        </AuthProvider>
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </SalesProvider>
       </SettingsProvider>
     </ThemeProvider>
   )

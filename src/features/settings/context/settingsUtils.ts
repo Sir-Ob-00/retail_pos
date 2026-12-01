@@ -11,13 +11,13 @@ import { DEFAULT_THEME } from './themeUtils'
 export const SETTINGS_STORAGE_KEY = 'retail_pos_system_settings'
 
 export const DEFAULT_BUSINESS_SETTINGS: BusinessProfileSettings = {
-  tradingName: 'Apex Retail Supermarket',
-  legalName: 'Apex Retail Enterprises Ghana Ltd',
+  tradingName: 'Apex Tech & Computing',
+  legalName: 'Apex Tech & Computing Ghana Ltd',
   taxId: 'C0012398472-GH',
   registrationNumber: 'CS-2024-89312',
   currency: 'GHS',
   timezone: 'Africa/Accra',
-  contactEmail: 'operations@apexretail.gh',
+  contactEmail: 'operations@apextech.gh',
   contactPhone: '+233 24 555 0192',
   headquartersAddress: '42 Oxford Street, Osu Commercial District',
   city: 'Accra',
@@ -25,9 +25,9 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessProfileSettings = {
 }
 
 export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = {
-  headerTradingName: 'APEX RETAIL SUPERMARKET',
-  headerTagline: 'Fresh Groceries & Seamless Checkout',
-  footerMessage: 'Thank you for shopping with us! Please keep receipt for returns within 7 days. Customer Care: +233 24 555 0192.',
+  headerTradingName: 'APEX TECH & COMPUTING',
+  headerTagline: 'Laptops, Desktop PCs & IT Hardware',
+  footerMessage: 'Thank you for shopping with us! Hardware warranty & returns within 7 days with original receipt. Support: +233 24 555 0192.',
   taxRateLabel: 'GRA Standard VAT + Levies (NHIL/GETFund)',
   taxRatePercent: 15,
   taxIncludedInPrice: true,
