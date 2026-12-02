@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import type { BranchRow } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import {
@@ -9,77 +11,23 @@ import {
   SearchIcon,
   StoreIcon,
   UsersIcon,
-  XIcon,
 } from '../../../shared/ui/icons'
 
-interface BranchRow {
-  id: string
-  name: string
-  code: string
-  city: string
-  address: string
-  manager: string
-  tillsCount: number
-  staffCount: number
-  openShifts: number
-  isHeadquarters: boolean
-  status: 'Active' | 'Archived'
-}
-
-const PLAN_MAX_SHOPS = 3
-
-const INITIAL_BRANCHES: BranchRow[] = [
-  {
-    id: 'br_osu',
-    name: 'Osu Flagship',
-    code: 'OSU-01',
-    city: 'Accra',
-    address: '42 Oxford Street, Osu',
-    manager: 'Ama Boateng',
-    tillsCount: 2,
-    staffCount: 4,
-    openShifts: 1,
-    isHeadquarters: true,
-    status: 'Active',
-  },
-  {
-    id: 'br_east_legon',
-    name: 'East Legon Branch',
-    code: 'ELG-02',
-    city: 'Accra',
-    address: '18 Lagos Avenue, East Legon',
-    manager: 'Emmanuel Tetteh',
-    tillsCount: 2,
-    staffCount: 3,
-    openShifts: 0,
-    isHeadquarters: false,
-    status: 'Active',
-  },
-]
-
-let brSeq = 3
-
 export function BranchesPage() {
-  const [branches, setBranches] = useState<BranchRow[]>(INITIAL_BRANCHES)
+  const location = useLocation()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
+
+  const { branches, planMaxShops, toggleArchiveBranch } = useWorkspaceData()
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'warning' | 'info'
     message: string
-  } | null>(null)
-
-  // Create / Edit Modal
-  const [modalOpen, setModalOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [formName, setFormName] = useState('')
-  const [formCode, setFormCode] = useState('')
-  const [formCity, setFormCity] = useState('Accra')
-  const [formAddress, setFormAddress] = useState('')
-  const [formManager, setFormManager] = useState('')
+  } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
   const activeCount = branches.filter((b) => b.status === 'Active').length
-  const atCap = activeCount >= PLAN_MAX_SHOPS
+  const atCap = activeCount >= planMaxShops
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -99,94 +47,11 @@ export function BranchesPage() {
   const totalTills = branches.reduce((s, b) => s + b.tillsCount, 0)
   const totalStaff = branches.reduce((s, b) => s + b.staffCount, 0)
 
-  const openCreate = () => {
-    if (atCap) {
-      setFeedback({
-        variant: 'warning',
-        message: `Active shop cap reached (${activeCount}/${PLAN_MAX_SHOPS}). Upgrade your subscription plan to add more shops.`,
-      })
-      return
-    }
-    setEditingId(null)
-    setFormName('')
-    setFormCode('')
-    setFormCity('Accra')
-    setFormAddress('')
-    setFormManager('')
-    setModalOpen(true)
-  }
-
-  const openEdit = (br: BranchRow) => {
-    setEditingId(br.id)
-    setFormName(br.name)
-    setFormCode(br.code)
-    setFormCity(br.city)
-    setFormAddress(br.address)
-    setFormManager(br.manager)
-    setModalOpen(true)
-  }
-
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!formName.trim()) return
-
-    if (editingId) {
-      setBranches((prev) =>
-        prev.map((b) =>
-          b.id === editingId
-            ? {
-                ...b,
-                name: formName.trim(),
-                code: formCode.trim().toUpperCase(),
-                city: formCity.trim(),
-                address: formAddress.trim(),
-                manager: formManager.trim() || 'Unassigned',
-              }
-            : b,
-        ),
-      )
-      setFeedback({ variant: 'success', message: `Updated ${formName.trim()}.` })
-    } else {
-      brSeq += 1
-      const created: BranchRow = {
-        id: `br_${brSeq}`,
-        name: formName.trim(),
-        code: formCode.trim().toUpperCase() || `BR-0${brSeq}`,
-        city: formCity.trim() || 'Accra',
-        address: formAddress.trim() || 'Accra Commercial Area',
-        manager: formManager.trim() || 'Unassigned',
-        tillsCount: 0,
-        staffCount: 1,
-        openShifts: 0,
-        isHeadquarters: false,
-        status: 'Active',
-      }
-      setBranches((prev) => [...prev, created])
-      setFeedback({ variant: 'success', message: `Branch ${created.name} created.` })
-    }
-    setModalOpen(false)
-  }
-
   const handleToggleArchive = (br: BranchRow) => {
-    if (br.status === 'Active' && br.openShifts > 0) {
-      setFeedback({
-        variant: 'warning',
-        message: `Cannot archive ${br.name}: close ${br.openShifts} open shift first.`,
-      })
-      return
-    }
-    if (br.status === 'Archived' && atCap) {
-      setFeedback({
-        variant: 'warning',
-        message: `Cannot reactivate ${br.name}: plan limit (${PLAN_MAX_SHOPS} active shops) reached.`,
-      })
-      return
-    }
-    const next = br.status === 'Active' ? 'Archived' : 'Active'
-    setBranches((prev) => prev.map((b) => (b.id === br.id ? { ...b, status: next } : b)))
+    const res = toggleArchiveBranch(br.id)
     setFeedback({
-      variant: 'info',
-      message: `${br.name} ${next === 'Archived' ? 'archived (history preserved)' : 'reactivated'}.`,
+      variant: res.ok ? 'info' : 'warning',
+      message: res.message,
     })
   }
 
@@ -207,7 +72,7 @@ export function BranchesPage() {
         <div className="inline-flex items-center gap-2 rounded-lg border border-divider/80 bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted shadow-2xs">
           <span>Plan Capacity:</span>
           <strong className="text-ink tabular-nums">
-            {activeCount} / {PLAN_MAX_SHOPS} shops
+            {activeCount} / {planMaxShops} shops
           </strong>
           {atCap && (
             <Link to="/subscriptions" className="font-semibold text-primary hover:underline">
@@ -216,14 +81,13 @@ export function BranchesPage() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer"
+        <Link
+          to="/branches/new"
+          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition"
         >
           <PlusIcon className="h-4 w-4" />
           <span>Add Shop</span>
-        </button>
+        </Link>
       </div>
 
       {/* 4 KPI Cards */}
@@ -236,7 +100,7 @@ export function BranchesPage() {
             </span>
           </div>
           <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink tabular-nums">
-            {activeCount} / {PLAN_MAX_SHOPS}
+            {activeCount} / {planMaxShops}
           </span>
         </div>
 
@@ -326,13 +190,12 @@ export function BranchesPage() {
                   {br.manager} &middot; {br.tillsCount} tills
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(br)}
-                    className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink cursor-pointer"
+                  <Link
+                    to={`/branches/${br.id}/edit`}
+                    className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink"
                   >
                     Edit
-                  </button>
+                  </Link>
                   <button
                     type="button"
                     onClick={() => handleToggleArchive(br)}
@@ -391,13 +254,12 @@ export function BranchesPage() {
                   </td>
                   <td className="py-3 px-4 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(br)}
-                        className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition cursor-pointer"
+                      <Link
+                        to={`/branches/${br.id}/edit`}
+                        className="inline-flex h-8 items-center rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
                       >
                         Edit
-                      </button>
+                      </Link>
                       <button
                         type="button"
                         onClick={() => handleToggleArchive(br)}
@@ -425,101 +287,6 @@ export function BranchesPage() {
           itemLabel="branches"
         />
       </div>
-
-      {/* Add / Edit Branch Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setModalOpen(false)} />
-          <form
-            onSubmit={handleSave}
-            className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">
-                {editingId ? 'Edit Branch' : 'Add New Shop'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
-              >
-                <XIcon className="h-4.5 w-4.5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Shop Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Kumasi Adum Branch"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Branch Code</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="KUM-03"
-                    value={formCode}
-                    onChange={(e) => setFormCode(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 font-mono text-xs text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">City</label>
-                  <input
-                    type="text"
-                    value={formCity}
-                    onChange={(e) => setFormCity(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Street Address</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Prempeh II Street, Adum"
-                  value={formAddress}
-                  onChange={(e) => setFormAddress(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Branch Manager</label>
-                <input
-                  type="text"
-                  placeholder="Manager name"
-                  value={formManager}
-                  onChange={(e) => setFormManager(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                >
-                  {editingId ? 'Save' : 'Create Shop'}
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   )
 }

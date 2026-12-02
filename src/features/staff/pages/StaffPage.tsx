@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { STAFF_AVATARS } from '../../../shared/lib/productImages'
+import { Link, useLocation } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import type { StaffMember, StaffRole } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -10,54 +12,20 @@ import {
   SearchIcon,
   ShieldCheckIcon,
   UsersIcon,
-  XIcon,
 } from '../../../shared/ui/icons'
-import { useAuth } from '../../auth/context/useAuth'
-
-type StaffRole = 'Owner' | 'Branch Manager' | 'Stockkeeper' | 'Cashier'
-type StaffStatus = 'Active' | 'Invited' | 'Revoked'
-
-interface StaffMember {
-  id: string
-  name: string
-  email: string
-  avatar?: string
-  role: StaffRole
-  branches: string[]
-  mfaEnabled: boolean
-  status: StaffStatus
-}
-
-const INITIAL_STAFF: StaffMember[] = [
-  { id: 'stf_1', name: 'Kwame Mensah', email: 'kwame@apextech.gh', avatar: STAFF_AVATARS.kofi, role: 'Owner', branches: ['All Branches'], mfaEnabled: true, status: 'Active' },
-  { id: 'stf_2', name: 'Ama Boateng', email: 'ama@apextech.gh', avatar: STAFF_AVATARS.abena, role: 'Branch Manager', branches: ['Osu Flagship'], mfaEnabled: true, status: 'Active' },
-  { id: 'stf_3', name: 'Emmanuel Tetteh', email: 'emmanuel@apextech.gh', avatar: STAFF_AVATARS.emmanuel, role: 'Branch Manager', branches: ['East Legon Branch'], mfaEnabled: true, status: 'Active' },
-  { id: 'stf_4', name: 'Kofi Addo', email: 'kofi.addo@apextech.gh', avatar: STAFF_AVATARS.kofi, role: 'Stockkeeper', branches: ['Osu Flagship', 'East Legon Branch'], mfaEnabled: false, status: 'Active' },
-  { id: 'stf_5', name: 'Grace Asante', email: 'grace@apextech.gh', avatar: STAFF_AVATARS.grace, role: 'Cashier', branches: ['East Legon Branch'], mfaEnabled: false, status: 'Active' },
-  { id: 'stf_6', name: 'Yaw Owusu', email: 'yaw.owusu@apextech.gh', role: 'Cashier', branches: ['Osu Flagship'], mfaEnabled: false, status: 'Invited' },
-]
-
-let stfSeq = 6
 
 export function StaffPage() {
-  const { session } = useAuth()
-  const branchList = session?.activeBusiness.branches || []
+  const location = useLocation()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-  const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF)
+  const { staff, toggleRevokeStaff } = useWorkspaceData()
   const [roleFilter, setRoleFilter] = useState<'all' | StaffRole>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
-    null,
+    navNotice ? { variant: 'success', message: navNotice } : null,
   )
-
-  // Invite Modal
-  const [showInvite, setShowInvite] = useState(false)
-  const [inviteName, setInviteName] = useState('')
-  const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState<StaffRole>('Cashier')
-  const [inviteBranch, setInviteBranch] = useState(branchList[0]?.name || 'Osu Flagship')
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -86,30 +54,9 @@ export function StaffPage() {
     [staff],
   )
 
-  const handleInviteSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!inviteName.trim() || !inviteEmail.trim()) return
-    stfSeq += 1
-    const created: StaffMember = {
-      id: `stf_${stfSeq}`,
-      name: inviteName.trim(),
-      email: inviteEmail.trim().toLowerCase(),
-      role: inviteRole,
-      branches: inviteRole === 'Owner' ? ['All Branches'] : [inviteBranch],
-      mfaEnabled: false,
-      status: 'Invited',
-    }
-    setStaff((prev) => [created, ...prev])
-    setShowInvite(false)
-    setInviteName('')
-    setInviteEmail('')
-    setFeedback({ variant: 'success', message: `Invitation sent to ${created.email} (${created.role}).` })
-  }
-
   const handleToggleRevoke = (member: StaffMember) => {
-    if (member.role === 'Owner') return
-    const next: StaffStatus = member.status === 'Revoked' ? 'Active' : 'Revoked'
-    setStaff((prev) => prev.map((m) => (m.id === member.id ? { ...m, status: next } : m)))
+    const next = toggleRevokeStaff(member.id)
+    if (!next) return
     setFeedback({
       variant: 'info',
       message: `${member.name} access ${next === 'Revoked' ? 'revoked' : 'restored'}.`,
@@ -158,14 +105,13 @@ export function StaffPage() {
           </svg>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowInvite(true)}
-          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer"
+        <Link
+          to="/staff/invite"
+          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition"
         >
           <PlusIcon className="h-4 w-4" />
           <span>Invite Staff</span>
-        </button>
+        </Link>
       </div>
 
       {/* 4 KPI Cards */}
@@ -349,95 +295,6 @@ export function StaffPage() {
           itemLabel="members"
         />
       </div>
-
-      {/* Invite Staff Modal */}
-      {showInvite && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setShowInvite(false)} />
-          <form
-            onSubmit={handleInviteSubmit}
-            className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">Invite Team Member</h2>
-              <button
-                type="button"
-                onClick={() => setShowInvite(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
-              >
-                <XIcon className="h-4.5 w-4.5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Full Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Akosua Mensah"
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Work Email</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="akosua@apextech.gh"
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Role</label>
-                  <select
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as StaffRole)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-                  >
-                    <option value="Branch Manager">Branch Manager</option>
-                    <option value="Stockkeeper">Stockkeeper</option>
-                    <option value="Cashier">Cashier</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Branch</label>
-                  <select
-                    value={inviteBranch}
-                    onChange={(e) => setInviteBranch(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-2.5 text-sm text-ink focus:border-primary focus:outline-none"
-                  >
-                    {branchList.map((b) => (
-                      <option key={b.id} value={b.name}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowInvite(false)}
-                  className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                >
-                  Send Invite
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   )
 }

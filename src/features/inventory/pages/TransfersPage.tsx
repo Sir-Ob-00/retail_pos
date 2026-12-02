@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useDemo } from '../../demo/context/useDemo'
-import { createTransfer, advanceTransfer } from '../../demo/lib/operations'
-import type { StockTransfer } from '../../demo/types'
-import { canEditStock } from '../context/stockLedger'
+import { Link, useLocation } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import type { StockTransfer, TransferStatus } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -15,41 +14,24 @@ import {
   SearchIcon,
   XIcon,
 } from '../../../shared/ui/icons'
-import { useAuth } from '../../auth/context/useAuth'
 
-type TransferStatus = StockTransfer['status']
 type TransferTab = 'all' | 'transit' | 'completed' | 'shortfall'
 
 export function TransfersPage() {
-  const { session } = useAuth()
-  return <TransfersWorkspace key={session?.activeBusiness.businessId} />
-}
+  const location = useLocation()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-function TransfersWorkspace() {
-  const { session } = useAuth()
-  const branches = session?.activeBusiness.branches || []
+  const { transfers, dispatchTransfer, receiveTransfer, resolveShortfall } = useWorkspaceData()
 
-  const { state, mutate } = useDemo()
-  const transfers = state.transfers
-  const productOptions = state.products.filter((p) => p.status === 'Active' && p.trackStock)
-  const canEdit = Boolean(session && canEditStock(session.activeBusiness.role))
-  const [transferError, setTransferError] = useState('')
   const [activeTab, setActiveTab] = useState<TransferTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'danger'; message: string } | null>(
-    null,
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+    navNotice ? { variant: 'success', message: navNotice } : null,
   )
 
-  // New Transfer Modal
-  const [showNewModal, setShowNewModal] = useState(false)
-  const [fromBranch, setFromBranch] = useState(session?.activeBranch?.id || branches[0]?.id || '')
-  const [toBranch, setToBranch] = useState(branches.find((b) => b.id !== (session?.activeBranch?.id || branches[0]?.id))?.id || '')
-  const [productSku, setProductSku] = useState(productOptions[0]?.id || '')
-  const [qty, setQty] = useState('3')
-
-  // Receive Modal
+  // Quick Receive confirmation
   const [receivingTransfer, setReceivingTransfer] = useState<StockTransfer | null>(null)
   const [acceptedQty, setAcceptedQty] = useState('')
 
@@ -89,26 +71,15 @@ function TransfersWorkspace() {
   const safePage = Math.min(currentPage, totalPages)
   const paginated = visibleTransfers.slice((safePage - 1) * pageSize, safePage * pageSize)
 
-  const handleCreateTransfer = (e: React.FormEvent) => {
-    e.preventDefault()
-    setTransferError('')
-    const id = `TRF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
-    try {
-      mutate((current, actor) => createTransfer(current, { id, productId: productSku, fromBranchId: fromBranch, toBranchId: toBranch, quantity: Number(qty) }, actor, new Date().toISOString()))
-      setShowNewModal(false)
-      setFeedback({ variant: 'success', message: `Transfer ${id} created as Draft. Dispatch will remove stock from the source shop.` })
-    } catch (err) { setTransferError(err instanceof Error ? err.message : 'Could not create transfer.') }
-  }
-
   const handleDispatch = (trf: StockTransfer) => {
-    try {
-      mutate((current, actor) => advanceTransfer(current, trf.id, 'dispatch', actor, new Date().toISOString()))
-      setFeedback({ variant: 'info', message: `${trf.id} dispatched: ${trf.dispatchedQty} units removed from ${trf.fromBranch} and held in transit.` })
-    } catch (err) { setFeedback({ variant: 'danger', message: err instanceof Error ? err.message : 'Could not dispatch transfer.' }) }
+    dispatchTransfer(trf.id)
+    setFeedback({
+      variant: 'info',
+      message: `${trf.id} dispatched (${trf.dispatchedQty} units in transit to ${trf.toBranch}).`,
+    })
   }
 
   const handleOpenReceive = (trf: StockTransfer) => {
-    setTransferError('')
     setReceivingTransfer(trf)
     setAcceptedQty(String(trf.dispatchedQty))
   }
@@ -116,21 +87,23 @@ function TransfersWorkspace() {
   const handleConfirmReceive = (e: React.FormEvent) => {
     e.preventDefault()
     if (!receivingTransfer) return
-    setTransferError('')
-    try {
-      if (!acceptedQty.trim()) throw new Error('Enter the accepted quantity, including 0 if none arrived.')
-      const accepted = Number(acceptedQty)
-      mutate((current, actor) => advanceTransfer(current, receivingTransfer.id, 'receive', actor, new Date().toISOString(), accepted))
-      setReceivingTransfer(null)
-      setFeedback({ variant: 'success', message: `${receivingTransfer.id}: ${accepted} units added to ${receivingTransfer.toBranch}.${accepted < receivingTransfer.dispatchedQty ? ' Remaining units are held as a shortfall for review.' : ''}` })
-    } catch (err) { setTransferError(err instanceof Error ? err.message : 'Could not receive transfer.') }
+    const accepted = Number.parseInt(acceptedQty, 10) || 0
+    const { isShortfall, shortfall } = receiveTransfer(receivingTransfer.id, accepted)
+    setFeedback({
+      variant: isShortfall ? 'info' : 'success',
+      message: isShortfall
+        ? `${receivingTransfer.id} received with shortfall of ${shortfall} unit(s).`
+        : `${receivingTransfer.id} received in full.`,
+    })
+    setReceivingTransfer(null)
   }
 
   const handleResolveShortfall = (trf: StockTransfer) => {
-    try {
-      mutate((current, actor) => advanceTransfer(current, trf.id, 'writeoff', actor, new Date().toISOString()))
-      setFeedback({ variant: 'success', message: `${trf.id}: shortfall written off. No additional stock was added to either shop.` })
-    } catch (err) { setFeedback({ variant: 'danger', message: err instanceof Error ? err.message : 'Could not write off shortfall.' }) }
+    resolveShortfall(trf.id)
+    setFeedback({
+      variant: 'success',
+      message: `Shortfall on ${trf.id} resolved and written off.`,
+    })
   }
 
   const tabTheme: Record<
@@ -182,8 +155,6 @@ function TransfersWorkspace() {
 
   return (
     <div className="space-y-4 pb-8">
-      <p className="text-sm text-ink-muted">Dispatch removes source stock. Receiving adds only accepted quantities to the destination. Shortfalls remain in transit until an authorised write-off.</p>
-      {branches.length < 2 && <Alert variant="info">Transfers require access to two shops in this business.</Alert>}
       {feedback && (
         <Alert
           variant={feedback.variant}
@@ -196,15 +167,13 @@ function TransfersWorkspace() {
 
       {/* Simple Toolbar */}
       <div className="flex justify-end">
-        <button
-          type="button"
-          disabled={!canEdit || branches.length < 2}
-          onClick={() => { setTransferError(''); setShowNewModal(true) }}
-          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer"
+        <Link
+          to="/inventory/transfers/new"
+          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition"
         >
           <PlusIcon className="h-4 w-4" />
           <span>New Transfer</span>
-        </button>
+        </Link>
       </div>
 
       {/* 4 KPI Cards */}
@@ -326,13 +295,11 @@ function TransfersWorkspace() {
               <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
                 <span className="text-ink-muted truncate">
                   {trf.fromBranch} &rarr; {trf.toBranch} ({trf.dispatchedQty})
-                  {trf.writtenOffQty > 0 && <span className="block text-xs text-amber-800">{trf.writtenOffQty} units written off</span>}
                 </span>
                 <div className="shrink-0">
                   {trf.status === 'Draft' && (
                     <button
                       type="button"
-                      disabled={!canEdit}
                       onClick={() => handleDispatch(trf)}
                       className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary cursor-pointer"
                     >
@@ -342,7 +309,6 @@ function TransfersWorkspace() {
                   {trf.status === 'Dispatched' && (
                     <button
                       type="button"
-                      disabled={!canEdit}
                       onClick={() => handleOpenReceive(trf)}
                       className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white cursor-pointer"
                     >
@@ -352,11 +318,10 @@ function TransfersWorkspace() {
                   {trf.status === 'Shortfall' && (
                     <button
                       type="button"
-                      disabled={!canEdit}
                       onClick={() => handleResolveShortfall(trf)}
                       className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white cursor-pointer"
                     >
-                      Write off shortfall
+                      Resolve
                     </button>
                   )}
                 </div>
@@ -397,11 +362,8 @@ function TransfersWorkspace() {
                   </td>
                   <td className="py-3 px-3 text-center font-bold text-ink tabular-nums whitespace-nowrap">
                     {trf.receivedQty !== null ? `${trf.receivedQty} / ${trf.dispatchedQty}` : trf.dispatchedQty}
-                    {trf.writtenOffQty > 0 && <div className="text-xs font-normal text-amber-800">{trf.writtenOffQty} written off</div>}
                   </td>
-                  <td className="py-3 px-3 text-xs text-ink-muted whitespace-nowrap">
-                    {new Date(trf.updatedAt).toLocaleString('en-GB', { timeZone: session?.activeBusiness.timezone })}
-                  </td>
+                  <td className="py-3 px-3 text-xs text-ink-muted whitespace-nowrap">{trf.updatedAt}</td>
                   <td className="py-3 px-3 text-right whitespace-nowrap">
                     <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusBadge(trf.status)}`}>
                       {trf.status}
@@ -411,8 +373,7 @@ function TransfersWorkspace() {
                     {trf.status === 'Draft' && (
                       <button
                         type="button"
-                        disabled={!canEdit}
-                      onClick={() => handleDispatch(trf)}
+                        onClick={() => handleDispatch(trf)}
                         className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
                       >
                         Dispatch
@@ -421,8 +382,7 @@ function TransfersWorkspace() {
                     {trf.status === 'Dispatched' && (
                       <button
                         type="button"
-                        disabled={!canEdit}
-                      onClick={() => handleOpenReceive(trf)}
+                        onClick={() => handleOpenReceive(trf)}
                         className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
                       >
                         Receive
@@ -431,16 +391,13 @@ function TransfersWorkspace() {
                     {trf.status === 'Shortfall' && (
                       <button
                         type="button"
-                        disabled={!canEdit}
-                      onClick={() => handleResolveShortfall(trf)}
+                        onClick={() => handleResolveShortfall(trf)}
                         className="h-8 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-700 transition cursor-pointer"
                       >
-                        Write off shortfall
+                        Resolve
                       </button>
                     )}
-                    {trf.status === 'Received' && (
-                      <span className="text-xs text-ink-muted">Settled</span>
-                    )}
+                    {trf.status === 'Received' && <span className="text-xs text-ink-muted">Settled</span>}
                   </td>
                 </tr>
               ))}
@@ -461,105 +418,7 @@ function TransfersWorkspace() {
         />
       </div>
 
-      {/* New Transfer Modal */}
-      {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setShowNewModal(false)} />
-          <form
-            onSubmit={handleCreateTransfer}
-            className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">New Stock Transfer</h2>
-              <button
-                type="button"
-                onClick={() => setShowNewModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
-              >
-                <XIcon className="h-4.5 w-4.5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              {transferError && <p role="alert" className="text-sm text-rose-700">{transferError}</p>}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">From Branch</label>
-                  <select
-                    value={fromBranch}
-                    onChange={(e) => setFromBranch(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">To Branch</label>
-                  <select
-                    value={toBranch}
-                    onChange={(e) => setToBranch(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Product</label>
-                <select
-                  value={productSku}
-                  onChange={(e) => setProductSku(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                >
-                  {productOptions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Quantity</label>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={qty}
-                  onChange={(e) => setQty(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-bold text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowNewModal(false)}
-                  className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                >
-                  Create Draft
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Receive Transfer Modal */}
+      {/* Receive Transfer Confirmation */}
       {receivingTransfer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setReceivingTransfer(null)} />
@@ -578,7 +437,6 @@ function TransfersWorkspace() {
               </button>
             </div>
             <div className="p-5 space-y-4">
-              {transferError && <p role="alert" className="text-sm text-rose-700">{transferError}</p>}
               <div className="text-sm font-semibold text-ink">{receivingTransfer.productName}</div>
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1">
@@ -593,9 +451,6 @@ function TransfersWorkspace() {
                   onChange={(e) => setAcceptedQty(e.target.value)}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-bold text-ink focus:border-primary focus:outline-none"
                 />
-                <p className="text-[11px] text-ink-muted mt-1">
-                  Entering less than dispatched automatically flags a shortfall exception.
-                </p>
               </div>
               <div className="flex justify-end gap-2">
                 <button

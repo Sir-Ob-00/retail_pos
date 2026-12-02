@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import type { StockBalanceRow } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -11,40 +13,25 @@ import {
   PlusIcon,
   SearchIcon,
   StoreIcon,
-  XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { useInventory } from '../context/useInventory'
-import type { StockBalanceRow } from '../types'
-import { ApprovalPrompt } from '../../demo/components/ApprovalPrompt'
 
 type InventoryTab = 'balances' | 'ledger' | 'alerts'
 
 export function InventoryPage() {
-  const { session } = useAuth()
-  return <InventoryWorkspace key={session?.activeBusiness.businessId} />
-}
+  const location = useLocation()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-function InventoryWorkspace() {
   const { session } = useAuth()
+  const { balances, movements } = useWorkspaceData()
   const branches = session?.activeBusiness.branches || []
 
-  const { balances, movements, postMovement, canEdit, canApprove } = useInventory()
   const [branchFilter, setBranchFilter] = useState('all')
   const [activeTab, setActiveTab] = useState<InventoryTab>('balances')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'danger'; message: string } | null>(
-    null,
-  )
-
-  // Modal: Receive or Adjust
-  const [modalMode, setModalMode] = useState<'receive' | 'adjust' | null>(null)
-  const [selectedBalanceId, setSelectedBalanceId] = useState('')
-  const [movementError, setMovementError] = useState('')
-  const [qtyInput, setQtyInput] = useState('5')
-  const [reasonInput, setReasonInput] = useState('Supplier delivery')
+  const [feedback, setFeedback] = useState<string | null>(navNotice)
 
   const filteredBalances = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -56,7 +43,7 @@ function InventoryWorkspace() {
   }, [balances, branchFilter, searchQuery])
 
   const filteredAlerts = useMemo(
-    () => filteredBalances.filter((b) => b.initialized && b.onHand <= b.reorder),
+    () => filteredBalances.filter((b) => b.onHand <= b.reorder),
     [filteredBalances],
   )
 
@@ -90,39 +77,10 @@ function InventoryWorkspace() {
 
   const kpis = useMemo(() => {
     const totalUnits = filteredBalances.reduce((s, b) => s + Math.max(0, b.onHand), 0)
-    const lowCount = filteredBalances.filter((b) => b.initialized && b.onHand >= 0 && b.onHand <= b.reorder).length
+    const lowCount = filteredBalances.filter((b) => b.onHand >= 0 && b.onHand <= b.reorder).length
     const negCount = filteredBalances.filter((b) => b.onHand < 0).length
     return { totalUnits, lowCount, negCount, movCount: filteredMovements.length }
   }, [filteredBalances, filteredMovements])
-
-  const handleOpenModal = (mode: 'receive' | 'adjust', rowId?: string) => {
-    if (!canEdit) return
-    setMovementError('')
-    setModalMode(mode)
-    setSelectedBalanceId(rowId || filteredBalances[0]?.id || balances[0]?.id || '')
-    setQtyInput(mode === 'receive' ? '5' : '-1')
-    setReasonInput(mode === 'receive' ? 'Supplier Delivery' : 'Count Variance')
-  }
-
-  const handleSubmitMovement = (e: React.FormEvent) => {
-    e.preventDefault()
-    const target = balances.find((b) => b.id === selectedBalanceId)
-    if (!target || !modalMode) return
-
-    const delta = Number(qtyInput)
-    let ref: string
-    try {
-      ref = postMovement(target.id, delta, modalMode === 'receive' ? 'Received' : reasonInput === 'Damaged Stock' ? 'Damaged' : 'Adjusted', reasonInput)
-    } catch (err) {
-      setMovementError(err instanceof Error ? err.message : 'Could not post stock movement.')
-      return
-    }
-    setModalMode(null)
-    setFeedback({
-      variant: 'success',
-      message: `${ref} posted: ${delta > 0 ? `+${delta}` : delta} ${target.productName} (${target.branchName}). New balance: ${target.onHand + delta}.`,
-    })
-  }
 
   const tabTheme: Record<
     InventoryTab,
@@ -171,37 +129,31 @@ function InventoryWorkspace() {
               </div>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums shrink-0 ${
-                  !row.initialized
-                    ? 'bg-app text-ink-muted'
-                    : row.onHand < 0
+                  row.onHand < 0
                     ? 'bg-rose-600 text-white'
                     : row.onHand <= row.reorder
                       ? 'bg-amber-100 text-amber-900'
                       : 'bg-emerald-100 text-emerald-800'
                 }`}
               >
-                {row.initialized ? `${row.onHand} units` : 'Awaiting opening'}
+                {row.onHand} units
               </span>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
               <span className="text-ink-muted">Min: {row.reorder}</span>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('receive', row.id)}
-                  disabled={!canEdit}
-                  className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink cursor-pointer"
+                <Link
+                  to={`/inventory/receive?item=${row.id}`}
+                  className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink"
                 >
                   Receive
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenModal('adjust', row.id)}
-                  disabled={!canEdit}
-                  className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted cursor-pointer"
+                </Link>
+                <Link
+                  to={`/inventory/adjust?item=${row.id}`}
+                  className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted"
                 >
                   Adjust
-                </button>
+                </Link>
               </div>
             </div>
           </div>
@@ -244,36 +196,30 @@ function InventoryWorkspace() {
                 <td className="py-3 px-3 text-right whitespace-nowrap">
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      !row.initialized
-                        ? 'bg-app text-ink-muted'
-                        : row.onHand < 0
+                      row.onHand < 0
                         ? 'bg-rose-100 text-rose-800'
                         : row.onHand <= row.reorder
                           ? 'bg-amber-100 text-amber-900'
                           : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {!row.initialized ? 'Awaiting opening' : row.onHand < 0 ? 'Negative' : row.onHand <= row.reorder ? 'Low Stock' : 'Healthy'}
+                    {row.onHand < 0 ? 'Negative' : row.onHand <= row.reorder ? 'Low Stock' : 'Healthy'}
                   </span>
                 </td>
                 <td className="py-3 px-4 text-right whitespace-nowrap">
                   <div className="inline-flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenModal('receive', row.id)}
-                      disabled={!canEdit}
-                      className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition cursor-pointer"
+                    <Link
+                      to={`/inventory/receive?item=${row.id}`}
+                      className="inline-flex h-8 items-center rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
                     >
                       Receive
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenModal('adjust', row.id)}
-                      disabled={!canEdit}
-                      className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-ink transition cursor-pointer"
+                    </Link>
+                    <Link
+                      to={`/inventory/adjust?item=${row.id}`}
+                      className="inline-flex h-8 items-center rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-ink transition"
                     >
                       Adjust
-                    </button>
+                    </Link>
                   </div>
                 </td>
               </tr>
@@ -286,20 +232,9 @@ function InventoryWorkspace() {
 
   return (
     <div className="space-y-4 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="font-heading text-lg font-bold text-ink">Stock balances</h1><p className="text-xs text-ink-muted mt-1">Review on-hand stock and its movement history.</p></div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/inventory/opening-stock" className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-semibold text-primary">Opening stock</Link>
-          <Link to="/inventory/counts" className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-semibold text-primary">Stock counts</Link>
-        </div>
-      </div>
       {feedback && (
-        <Alert
-          variant={feedback.variant}
-          onDismiss={() => setFeedback(null)}
-          className="shadow-2xs py-2.5 text-sm"
-        >
-          {feedback.message}
+        <Alert variant="success" onDismiss={() => setFeedback(null)} className="shadow-2xs py-2.5 text-sm">
+          {feedback}
         </Alert>
       )}
 
@@ -329,25 +264,21 @@ function InventoryWorkspace() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleOpenModal('adjust')}
-            disabled={!canEdit || balances.length === 0}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition cursor-pointer whitespace-nowrap"
+          <Link
+            to="/inventory/adjust"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition whitespace-nowrap"
           >
             <ArrowRightLeftIcon className="h-4 w-4 text-ink-muted" />
             <span>Adjust Stock</span>
-          </button>
+          </Link>
 
-          <button
-            type="button"
-            onClick={() => handleOpenModal('receive')}
-            disabled={!canEdit || balances.length === 0}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer whitespace-nowrap"
+          <Link
+            to="/inventory/receive"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition whitespace-nowrap"
           >
             <PlusIcon className="h-4 w-4" />
             <span>Receive Goods</span>
-          </button>
+          </Link>
         </div>
       </div>
 
@@ -465,8 +396,6 @@ function InventoryWorkspace() {
                       <div className="text-xs text-ink-muted truncate">
                         {mov.type} &middot; {mov.branchName}
                       </div>
-                      {mov.sourceRef && <div className="text-xs text-ink-muted break-words">{mov.sourceRef}</div>}
-                      {mov.reason && <div className="text-xs text-ink-muted break-words">{mov.reason}</div>}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -505,8 +434,6 @@ function InventoryWorkspace() {
                               {mov.productName}
                             </div>
                             <div className="font-mono text-xs text-ink-muted">{mov.ref}</div>
-                            {mov.sourceRef && <div className="text-xs text-ink-muted break-words">{mov.sourceRef}</div>}
-                            {mov.reason && <div className="text-xs text-ink-muted break-words">{mov.reason}</div>}
                           </div>
                         </div>
                       </td>
@@ -547,106 +474,6 @@ function InventoryWorkspace() {
           itemLabel={activeTab === 'ledger' ? 'movements' : 'items'}
         />
       </div>
-
-      {/* Receive / Adjust Stock Modal */}
-      {modalMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={modalMode === 'receive' ? 'Receive delivery' : 'Stock adjustment'}>
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setModalMode(null)} />
-          <form
-            onSubmit={handleSubmitMovement}
-            className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">
-                {modalMode === 'receive' ? 'Receive Delivery' : 'Stock Adjustment'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalMode(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
-              >
-                <XIcon className="h-4.5 w-4.5" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              {movementError && <p role="alert" className="text-sm text-rose-700">{movementError}</p>}
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Product &amp; Branch</label>
-                <select
-                  value={selectedBalanceId}
-                  onChange={(e) => setSelectedBalanceId(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                >
-                  {balances.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.productName} ({b.branchName} Â· {b.onHand})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  {modalMode === 'receive' ? 'Quantity Received' : 'Signed Adjustment (+/-)'}
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={modalMode === 'receive' ? 1 : undefined}
-                  max="999999999"
-                  step="1"
-                  value={qtyInput}
-                  onChange={(e) => setQtyInput(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-bold text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Reason / Reference</label>
-                {modalMode === 'adjust' ? (
-                  <select
-                    value={reasonInput}
-                    onChange={(e) => setReasonInput(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  >
-                    <option value="Count Variance">Count Variance</option>
-                    <option value="Damaged Stock">Damaged Stock</option>
-                    <option value="Loss / Shrinkage">Loss / Shrinkage</option>
-                    <option value="Correction">Correction</option>
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    required
-                    value={reasonInput}
-                    onChange={(e) => setReasonInput(e.target.value)}
-                    placeholder="Supplier invoice or delivery note"
-                    className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  />
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalMode(null)}
-                  className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                >
-                  Cancel
-                </button>
-                {(modalMode === 'receive' || canApprove) && <button
-                  type="submit"
-                  className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                >
-                  Post Entry
-                </button>}
-              </div>
-              {modalMode === 'adjust' && !canApprove && balances.find((b) => b.id === selectedBalanceId) && <ApprovalPrompt branchId={balances.find((b) => b.id === selectedBalanceId)!.branchId} payload={{ kind: 'stock_adjustment', balanceId: selectedBalanceId, delta: Number(qtyInput), revision: balances.find((b) => b.id === selectedBalanceId)!.revision, movementType: reasonInput === 'Damaged Stock' ? 'Damaged' : 'Adjusted' }} summary={`${reasonInput}: ${qtyInput} units · ${balances.find((b) => b.id === selectedBalanceId)!.productName}`} />}
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   )
 }

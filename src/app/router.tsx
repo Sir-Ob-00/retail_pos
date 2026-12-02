@@ -13,9 +13,14 @@ import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
 import TenantSelectPage from '../features/auth/pages/TenantSelectPage'
 import BranchesPage from '../features/branches/pages/BranchesPage'
+import BranchFormPage from '../features/branches/pages/BranchFormPage'
+import CatalogueImportPage from '../features/catalogue/pages/CatalogueImportPage'
 import CataloguePage from '../features/catalogue/pages/CataloguePage'
+import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
 import HomePage from '../features/home/pages/HomePage'
 import InventoryPage from '../features/inventory/pages/InventoryPage'
+import NewTransferPage from '../features/inventory/pages/NewTransferPage'
+import StockEntryPage from '../features/inventory/pages/StockEntryPage'
 import { InventoryProvider } from '../features/inventory/context/InventoryProvider'
 import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
@@ -23,11 +28,14 @@ import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPa
 import ReportsPage from '../features/reports/pages/ReportsPage'
 import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
+import InviteStaffPage from '../features/staff/pages/InviteStaffPage'
 import StaffPage from '../features/staff/pages/StaffPage'
 import SubscriptionsPage from '../features/subscriptions/pages/SubscriptionsPage'
+import EnrolTillPage from '../features/tills/pages/EnrolTillPage'
 import TillsPage from '../features/tills/pages/TillsPage'
 import AuthLayout from '../layouts/AuthLayout'
 import DashboardLayout from '../layouts/DashboardLayout'
+import { WorkspaceDataProvider } from './context/WorkspaceDataProvider'
 
 /**
  * Root index route component:
@@ -56,6 +64,7 @@ export default function AppRouter() {
         <AuthProvider>
           <DemoProvider>
           <InventoryProvider>
+          <WorkspaceDataProvider>
           <SalesProvider>
             <BrowserRouter>
               <Routes>
@@ -97,6 +106,14 @@ export default function AppRouter() {
               </DashboardLayout>
             }
           />
+          <Route
+            path="/tills/new"
+            element={
+              <DashboardLayout>
+                <EnrolTillPage />
+              </DashboardLayout>
+            }
+          />
 
           {/* Catalogue & Stock Modules */}
           <Route
@@ -104,6 +121,30 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <CataloguePage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/catalogue/new"
+            element={
+              <DashboardLayout>
+                <ProductFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/catalogue/:id/edit"
+            element={
+              <DashboardLayout>
+                <ProductFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/catalogue/import"
+            element={
+              <DashboardLayout>
+                <CatalogueImportPage />
               </DashboardLayout>
             }
           />
@@ -116,10 +157,34 @@ export default function AppRouter() {
             }
           />
           <Route
+            path="/inventory/receive"
+            element={
+              <DashboardLayout>
+                <StockEntryPage mode="receive" />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/inventory/adjust"
+            element={
+              <DashboardLayout>
+                <StockEntryPage mode="adjust" />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/inventory/transfers"
             element={
               <DashboardLayout>
                 <TransfersPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/inventory/transfers/new"
+            element={
+              <DashboardLayout>
+                <NewTransferPage />
               </DashboardLayout>
             }
           />
@@ -147,10 +212,34 @@ export default function AppRouter() {
             }
           />
           <Route
+            path="/branches/new"
+            element={
+              <DashboardLayout>
+                <BranchFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/branches/:id/edit"
+            element={
+              <DashboardLayout>
+                <BranchFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/staff"
             element={
               <DashboardLayout>
                 <StaffPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/staff/invite"
+            element={
+              <DashboardLayout>
+                <InviteStaffPage />
               </DashboardLayout>
             }
           />
@@ -231,6 +320,7 @@ export default function AppRouter() {
               </Routes>
             </BrowserRouter>
           </SalesProvider>
+          </WorkspaceDataProvider>
           </InventoryProvider>
           </DemoProvider>
         </AuthProvider>

@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import type { TillDevice, TillStatus } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import {
@@ -7,69 +10,26 @@ import {
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
-  ShieldCheckIcon,
   StoreIcon,
-  XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { can } from '../../auth/lib/permissions'
-import { Link } from 'react-router'
-import { useDemo } from '../../demo/context/useDemo'
-import { enrolDemoTill, pendingEvent, requestSync, setTillRevoked } from '../../demo/sync/engine'
 
-type TillStatus = 'Online' | 'Offline' | 'Revoked'
 type TillTab = 'all' | 'online' | 'exceptions'
-
-interface TillDevice {
-  id: string
-  name: string
-  code: string
-  receiptPrefix: string
-  branchId: string
-  branchName: string
-  status: TillStatus
-  lastSync: string
-  queuedEvents: number
-  ackedToday: number
-  authExpiry: string
-  appVersion: string
-  exceptionNote?: string
-}
 
 export function TillsPage() {
   const { session } = useAuth()
-  return <TillsWorkspace key={`${session?.user.id}-${session?.activeBusiness.businessId}`} />
-}
-
-function TillsWorkspace() {
-  const { session } = useAuth()
+  const { tills, syncTill, toggleRevokeTill } = useWorkspaceData()
   const branches = session?.activeBusiness.branches || []
-  const canManage = can(session?.activeBusiness.role, 'tills.manage')
 
-  const { state, mutate } = useDemo()
-  const tills: TillDevice[] = state.tills.map((t) => ({
-    ...t, status: t.revoked ? 'Revoked' : t.connection === 'online' ? 'Online' : 'Offline',
-    lastSync: t.lastSyncAt ? new Date(t.lastSyncAt).toLocaleString() : 'Never',
-    queuedEvents: state.outbox.filter((e) => e.tillCode === t.code && pendingEvent(e)).length,
-    ackedToday: state.outbox.filter((e) => e.tillCode === t.code && e.status === 'accepted' && e.acknowledgedAt?.slice(0, 10) === new Date().toISOString().slice(0, 10)).length,
-    authExpiry: t.revoked ? 'Revoked' : Object.values(t.permits).length ? 'Per cashier — see sync' : 'No cashier permit',
-    appVersion: 'Browser demo', exceptionNote: t.lastError || (state.outbox.some((e) => e.tillCode === t.code && e.status === 'review') ? 'Transactions need manager review.' : undefined),
-  }))
-  const syncingId = state.tills.find((t) => ['reconnecting', 'syncing'].includes(t.connection))?.id
   const [branchFilter, setBranchFilter] = useState('all')
   const [activeTab, setActiveTab] = useState<TillTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
+  const [syncingId, setSyncingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
     null,
   )
-
-  // Enrol Till Modal
-  const [showEnrolModal, setShowEnrolModal] = useState(false)
-  const [newName, setNewName] = useState('')
-  const [newBranchId, setNewBranchId] = useState(branches[0]?.id || 'br_osu')
-  const [generatedToken, setGeneratedToken] = useState<string | null>(null)
 
   const baseFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -87,7 +47,7 @@ function TillsWorkspace() {
   const counts = useMemo(() => {
     const online = baseFiltered.filter((t) => t.status === 'Online').length
     const exceptions = baseFiltered.filter(
-      (t) => t.status !== 'Online' || t.queuedEvents > 0 || Boolean(t.exceptionNote),
+      (t) => t.status !== 'Online' || t.queuedEvents > 0,
     ).length
     return { all: baseFiltered.length, online, exceptions }
   }, [baseFiltered])
@@ -95,7 +55,7 @@ function TillsWorkspace() {
   const visibleTills = useMemo(() => {
     if (activeTab === 'online') return baseFiltered.filter((t) => t.status === 'Online')
     if (activeTab === 'exceptions') {
-      return baseFiltered.filter((t) => t.status !== 'Online' || t.queuedEvents > 0 || Boolean(t.exceptionNote))
+      return baseFiltered.filter((t) => t.status !== 'Online' || t.queuedEvents > 0)
     }
     return baseFiltered
   }, [baseFiltered, activeTab])
@@ -113,30 +73,26 @@ function TillsWorkspace() {
   }, [baseFiltered])
 
   const handleForceSync = (till: TillDevice) => {
-    try {
-      mutate((s, a) => requestSync(s, till.code, a, new Date().toISOString()))
-      setFeedback({ variant: 'info', message: 'Sync requested. Follow actual acknowledgements and review outcomes in Offline & Sync.' })
-    } catch (e) { setFeedback({ variant: 'info', message: e instanceof Error ? e.message : 'Could not request sync.' }) }
-  }
-  const handleToggleRevoke = (till: TillDevice) => {
-    try {
-      mutate((s, a) => setTillRevoked(s, till.code, till.status !== 'Revoked', a))
-      setFeedback({ variant: 'info', message: till.status === 'Revoked' ? 'Till re-authorised. Each cashier must renew their own offline permit online.' : 'Till revoked. New checkout blocked; saved records remain available to sync.' })
-    } catch (e) { setFeedback({ variant: 'info', message: e instanceof Error ? e.message : 'Could not change authorisation.' }) }
-  }
-  const handleEnrolSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    try {
-      let code = ''
-      mutate((s, a) => {
-        const next = enrolDemoTill(s, newBranchId, newName, a, new Date().toISOString())
-        code = next.tills[next.tills.length - 1].code
-        return next
+    setSyncingId(till.id)
+    setTimeout(() => {
+      syncTill(till.id)
+      setSyncingId(null)
+      setFeedback({
+        variant: 'success',
+        message: `${till.code} synchronised cleanly. All queued events acknowledged.`,
       })
-      setGeneratedToken('DEMO-ONLY-' + code)
-      setNewName('')
-      setFeedback({ variant: 'success', message: code + ' enrolled in shared demo records. No production credential was issued.' })
-    } catch (error) { setFeedback({ variant: 'info', message: error instanceof Error ? error.message : 'Could not enrol till.' }) }
+    }, 400)
+  }
+
+  const handleToggleRevoke = (till: TillDevice) => {
+    const nextStatus = toggleRevokeTill(till.id)
+    setFeedback({
+      variant: 'info',
+      message:
+        nextStatus === 'Revoked'
+          ? `${till.code} revoked. New offline checkouts blocked on reconnect.`
+          : `${till.code} re-authorised with fresh offline token.`,
+    })
   }
 
   const tabTheme: Record<
@@ -179,7 +135,6 @@ function TillsWorkspace() {
 
   return (
     <div className="space-y-4 pb-8">
-      <Link to="/sync" className="text-primary underline">Open offline scenarios, saved event queue & manager review</Link>
       {feedback && (
         <Alert
           variant={feedback.variant}
@@ -189,61 +144,51 @@ function TillsWorkspace() {
           {feedback.message}
         </Alert>
       )}
-      {!canManage && <Alert variant="info">You can review and retry sync for assigned-shop tills. Only the owner can enrol, revoke or re-authorise a till.</Alert>}
 
       {/* Simple Filter Toolbar */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="relative flex items-center flex-1 sm:flex-none sm:w-48">
-            <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
-            <select
-              aria-label="Filter tills by branch"
-              value={branchFilter}
-              onChange={(e) => {
-                setBranchFilter(e.target.value)
-                setCurrentPage(1)
-              }}
-              className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs focus:border-primary focus:outline-none cursor-pointer truncate"
-            >
-              <option value="all">All Branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <svg
-              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
+        <div className="relative flex items-center sm:w-48">
+          <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
+          <select
+            aria-label="Filter tills by branch"
+            value={branchFilter}
+            onChange={(e) => {
+              setBranchFilter(e.target.value)
+              setCurrentPage(1)
+            }}
+            className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs focus:border-primary focus:outline-none cursor-pointer truncate"
+          >
+            <option value="all">All Branches</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <svg
+            className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+          </svg>
         </div>
 
-        <button
-          type="button"
-          disabled={!canManage}
-          onClick={() => {
-            setGeneratedToken(null)
-            setShowEnrolModal(true)
-          }}
-          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer whitespace-nowrap"
+        <Link
+          to="/tills/new"
+          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition whitespace-nowrap"
         >
           <PlusIcon className="h-4 w-4 shrink-0" />
           <span>Enrol Till</span>
-        </button>
+        </Link>
       </div>
 
       {/* 4 Dynamic KPI Cards */}
       <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
         <div className="rounded-xl border border-divider/90 border-l-4 border-l-primary bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
           <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Registered Tills
-            </span>
+            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Registered Tills</span>
             <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-selected border border-primary/25 text-primary">
               <StoreIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
             </span>
@@ -255,9 +200,7 @@ function TillsWorkspace() {
 
         <div className="rounded-xl border border-divider/90 border-l-4 border-l-emerald-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
           <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Online
-            </span>
+            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Online</span>
             <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700">
               <CheckCircleIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
             </span>
@@ -269,9 +212,7 @@ function TillsWorkspace() {
 
         <div className="rounded-xl border border-divider/90 border-l-4 border-l-amber-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
           <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Offline Queue
-            </span>
+            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Offline Queue</span>
             <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 border border-amber-200/80 text-amber-700">
               <AlertTriangleIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
             </span>
@@ -283,9 +224,7 @@ function TillsWorkspace() {
 
         <div className="rounded-xl border border-divider/90 border-l-4 border-l-indigo-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
           <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Synced Today
-            </span>
+            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Synced Today</span>
             <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-700">
               <RefreshCwIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
             </span>
@@ -362,13 +301,6 @@ function TillsWorkspace() {
                     {till.status}
                   </span>
                 </div>
-
-                {till.exceptionNote && (
-                  <p className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-xs text-amber-900">
-                    {till.exceptionNote}
-                  </p>
-                )}
-
                 <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
                   <span className="text-ink-muted">
                     Sync: <strong className="text-ink">{till.lastSync}</strong> &middot; Queue:{' '}
@@ -379,7 +311,7 @@ function TillsWorkspace() {
                       <button
                         type="button"
                         onClick={() => handleForceSync(till)}
-                        className="rounded-lg border border-divider bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:border-primary/40 cursor-pointer"
+                        className="rounded-lg border border-divider bg-surface px-2.5 py-1 text-xs font-semibold text-ink cursor-pointer"
                       >
                         Sync
                       </button>
@@ -387,8 +319,7 @@ function TillsWorkspace() {
                     <button
                       type="button"
                       onClick={() => handleToggleRevoke(till)}
-                            disabled={!canManage}
-                      className="rounded-lg border border-divider bg-surface px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-rose-700 cursor-pointer"
+                      className="rounded-lg border border-divider bg-surface px-2.5 py-1 text-xs font-semibold text-ink-muted cursor-pointer"
                     >
                       {till.status === 'Revoked' ? 'Restore' : 'Revoke'}
                     </button>
@@ -424,12 +355,8 @@ function TillsWorkspace() {
                         {till.code} &middot; {till.appVersion}
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-sm text-ink whitespace-nowrap">
-                      {till.branchName}
-                    </td>
-                    <td className="py-3 px-3 text-sm text-ink-muted whitespace-nowrap">
-                      {till.lastSync}
-                    </td>
+                    <td className="py-3 px-3 text-sm text-ink whitespace-nowrap">{till.branchName}</td>
+                    <td className="py-3 px-3 text-sm text-ink-muted whitespace-nowrap">{till.lastSync}</td>
                     <td className="py-3 px-3 text-center whitespace-nowrap">
                       <span
                         className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
@@ -441,9 +368,7 @@ function TillsWorkspace() {
                         {till.queuedEvents}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-xs text-ink-muted whitespace-nowrap">
-                      {till.authExpiry}
-                    </td>
+                    <td className="py-3 px-3 text-xs text-ink-muted whitespace-nowrap">{till.authExpiry}</td>
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.pill}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} />
@@ -467,7 +392,6 @@ function TillsWorkspace() {
                         <button
                           type="button"
                           onClick={() => handleToggleRevoke(till)}
-                          disabled={!canManage}
                           className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
                             till.status === 'Revoked'
                               ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
@@ -497,90 +421,6 @@ function TillsWorkspace() {
           itemLabel="tills"
         />
       </div>
-
-      {/* Enrol Till Modal */}
-      {showEnrolModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setShowEnrolModal(false)} />
-          <div className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">Enrol New Till</h2>
-              <button
-                type="button"
-                onClick={() => setShowEnrolModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
-              >
-                <XIcon className="h-4.5 w-4.5" />
-              </button>
-            </div>
-
-            {generatedToken ? (
-              <div className="p-5 space-y-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center space-y-2">
-                  <ShieldCheckIcon className="h-8 w-8 text-emerald-700 mx-auto" />
-                  <div className="text-xs font-semibold text-emerald-900">Device Enrolment Code</div>
-                  <div className="font-mono text-lg font-extrabold tracking-wider text-ink bg-white rounded-lg py-2 border border-emerald-200">
-                    {generatedToken}
-                  </div>
-                  <p className="text-xs text-emerald-800/80">
-                    Demo reference only. Production device credentials will be issued by the backend.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowEnrolModal(false)}
-                  className="h-10 w-full rounded-lg bg-primary text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            ) : (
-              <form onSubmit={handleEnrolSubmit} className="p-5 space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1.5">Till Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Osu Showroom Desk"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1.5">Assign Branch</label>
-                  <select
-                    value={newBranchId}
-                    onChange={(e) => setNewBranchId(e.target.value)}
-                    className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name} ({b.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowEnrolModal(false)}
-                    className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                  >
-                    Enrol Demo Till
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   )
 }
