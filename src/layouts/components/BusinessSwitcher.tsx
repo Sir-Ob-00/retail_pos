@@ -71,7 +71,7 @@ export function BusinessSwitcher() {
 
       {/* Multiple Organizations Dropdown */}
       {isOpen && (
-        <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-divider bg-surface p-2 shadow-lg ring-1 ring-black/5 z-50">
+        <div className="absolute left-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-divider bg-surface p-2 shadow-lg ring-1 ring-black/5 z-50">
           <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
             Retail Organizations
           </div>

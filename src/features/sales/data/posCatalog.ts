@@ -1,0 +1,165 @@
+import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
+import type { PosProduct } from '../context/salesContextDef'
+
+let receiptSequence = 1050
+
+export function createNextReceiptMeta(prefix: string) {
+  receiptSequence += 1
+  const now = new Date()
+  return {
+    receiptId: `REC-${prefix}-${receiptSequence}`,
+    saleUuid:
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `sale-${prefix.toLowerCase()}-${receiptSequence}`,
+    date: now.toISOString().slice(0, 10),
+    time: now.toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+    seq: receiptSequence,
+  }
+}
+
+export const INITIAL_POS_PRODUCTS: PosProduct[] = [
+  {
+    id: 'prod_mbp_14',
+    name: 'MacBook Pro 14" M3',
+    sku: 'SKU-LPT-MBP14',
+    barcode: '8901001001',
+    category: 'Laptops',
+    price: 18500,
+    stock: 6,
+    image: PRODUCT_IMAGES.macbook,
+  },
+  {
+    id: 'prod_xps_15',
+    name: 'Dell XPS 15 OLED',
+    sku: 'SKU-LPT-XPS15',
+    barcode: '8901001002',
+    category: 'Laptops',
+    price: 15900,
+    stock: 8,
+    image: PRODUCT_IMAGES.dellXps,
+  },
+  {
+    id: 'prod_thinkpad_x1',
+    name: 'ThinkPad X1 Carbon',
+    sku: 'SKU-LPT-TPX1',
+    barcode: '8901001003',
+    category: 'Laptops',
+    price: 12150,
+    stock: 9,
+    image: PRODUCT_IMAGES.thinkpad,
+  },
+  {
+    id: 'prod_elitebook_840',
+    name: 'HP EliteBook 840 G10',
+    sku: 'SKU-LPT-EB840',
+    barcode: '8901001004',
+    category: 'Laptops',
+    price: 10800,
+    stock: 11,
+    image: PRODUCT_IMAGES.hpElitebook,
+  },
+  {
+    id: 'prod_optiplex_7010',
+    name: 'Dell OptiPlex 7010 PC',
+    sku: 'SKU-PC-OPT7010',
+    barcode: '8901002001',
+    category: 'Desktops',
+    price: 9800,
+    stock: 5,
+    image: PRODUCT_IMAGES.dellOptiplex,
+  },
+  {
+    id: 'prod_gaming_pc',
+    name: 'RTX 4070 Gaming PC',
+    sku: 'SKU-PC-RTX4070',
+    barcode: '8901002002',
+    category: 'Desktops',
+    price: 16400,
+    stock: 3,
+    image: PRODUCT_IMAGES.gamingPc,
+  },
+  {
+    id: 'prod_imac_24',
+    name: 'iMac 24" M3 Desktop',
+    sku: 'SKU-AIO-IMAC24',
+    barcode: '8901002003',
+    category: 'Desktops',
+    price: 17500,
+    stock: 4,
+    image: PRODUCT_IMAGES.imac,
+  },
+  {
+    id: 'prod_prodesk_mini',
+    name: 'HP ProDesk Mini PC',
+    sku: 'SKU-PC-PD400',
+    barcode: '8901002004',
+    category: 'Desktops',
+    price: 6400,
+    stock: 10,
+    image: PRODUCT_IMAGES.miniPc,
+  },
+  {
+    id: 'prod_dell_27_4k',
+    name: 'Dell 27" 4K Monitor',
+    sku: 'SKU-MON-U2723',
+    barcode: '8901003001',
+    category: 'Monitors',
+    price: 4600,
+    stock: 7,
+    image: PRODUCT_IMAGES.monitor4k,
+  },
+  {
+    id: 'prod_lg_34_uw',
+    name: 'LG 34" UltraWide',
+    sku: 'SKU-MON-LG34',
+    barcode: '8901003002',
+    category: 'Monitors',
+    price: 5800,
+    stock: 5,
+    image: PRODUCT_IMAGES.monitorUltrawide,
+  },
+  {
+    id: 'prod_ssd_990',
+    name: 'Samsung 990 Pro 2TB SSD',
+    sku: 'SKU-SSD-990P2T',
+    barcode: '8901004001',
+    category: 'Accessories',
+    price: 1750,
+    stock: 18,
+    image: PRODUCT_IMAGES.nvmeSsd,
+  },
+  {
+    id: 'prod_keychron_k2',
+    name: 'Keychron K2 Keyboard',
+    sku: 'SKU-KBD-K2PRO',
+    barcode: '8901004002',
+    category: 'Accessories',
+    price: 950,
+    stock: 14,
+    image: PRODUCT_IMAGES.keyboard,
+  },
+  {
+    id: 'prod_mx_mouse',
+    name: 'Logitech MX Master 3S',
+    sku: 'SKU-ACC-MX3S',
+    barcode: '8901004003',
+    category: 'Accessories',
+    price: 750,
+    stock: 22,
+    image: PRODUCT_IMAGES.mouse,
+  },
+  {
+    id: 'prod_wifi_router',
+    name: 'TP-Link Wi-Fi 6 Router',
+    sku: 'SKU-NET-AX5400',
+    barcode: '8901004004',
+    category: 'Accessories',
+    price: 1200,
+    stock: 9,
+    image: PRODUCT_IMAGES.wifiRouter,
+  },
+]

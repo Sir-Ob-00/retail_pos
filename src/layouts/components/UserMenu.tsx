@@ -76,7 +76,7 @@ export function UserMenu() {
 
       {/* User Popover Menu */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-divider bg-surface p-2 shadow-xl ring-1 ring-black/5 z-50 animate-in fade-in-50 zoom-in-95 duration-100">
+        <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-divider bg-surface p-2 shadow-xl ring-1 ring-black/5 z-50 animate-in fade-in-50 zoom-in-95 duration-100">
           {/* User Details Header */}
           <div className="border-b border-divider/70 px-3 py-2.5">
             <p className="text-xs font-bold text-ink truncate">{displayName}</p>
@@ -114,7 +114,7 @@ export function UserMenu() {
             </Link>
 
             <Link
-              to="/dashboard"
+              to="/settings"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app transition font-medium"
             >

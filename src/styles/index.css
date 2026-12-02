@@ -3,7 +3,7 @@
 @import "@fontsource-variable/manrope";
 
 @theme {
-  --color-app: #F8F5F0;
+  --color-app: #F1F2F5;
   --color-surface: #FFFFFF;
   --color-sidebar: #2B1734;
   --color-primary: #6B336F;
@@ -12,7 +12,7 @@
   --color-selected: #F2E8F3;
   --color-ink: #251D29;
   --color-ink-muted: #655A63;
-  --color-divider: #E3DCE0;
+  --color-divider: #E2E4E8;
   --color-warning-surface: #FFF0D1;
   --color-warning-ink: #754000;
   --color-danger-surface: #FCE8EB;
@@ -41,6 +41,14 @@
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-heading);
     font-weight: 700;
+  }
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
