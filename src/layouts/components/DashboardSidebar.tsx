@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { canVisit } from '../../features/auth/lib/permissions'
 import {
@@ -13,6 +14,7 @@ import {
   ReceiptIcon,
   RefreshCwIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   ShoppingCartIcon,
   StoreIcon,
   UsersIcon,
@@ -47,10 +49,14 @@ export function DashboardSidebar({
   const location = useLocation()
   const navigate = useNavigate()
   const { session, logout } = useAuth()
+  const { branches: wsBranches, planMaxShops, exceptions, resetDemoData } = useWorkspaceData()
 
   const currentRole = session?.activeBusiness.role
-  const activeBranchCount = session?.activeBusiness.branches.length || 1
-  const maxShopsLimit = 3
+  const activeBranchCount = wsBranches.filter((b) => b.status === 'Active').length || 1
+  const maxShopsLimit = planMaxShops
+  const openExceptionsCount = exceptions.filter(
+    (e) => e.status === 'Open' || e.status === 'Under Review',
+  ).length
 
   // Close mobile/tablet drawer on Escape key
   useEffect(() => {
@@ -149,6 +155,13 @@ export function DashboardSidebar({
           roles: ['business_owner', 'branch_manager', 'platform_operator'],
         },
         {
+          name: 'Audit & Exceptions',
+          href: '/audit',
+          icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'branch_manager', 'platform_operator'],
+          badge: openExceptionsCount > 0 ? String(openExceptionsCount) : undefined,
+        },
+        {
           name: 'Shops & Branches',
           href: '/branches',
           icon: <StoreIcon className="h-4.5 w-4.5 shrink-0" />,
@@ -165,6 +178,12 @@ export function DashboardSidebar({
           name: 'Subscriptions',
           href: '/subscriptions',
           icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'platform_operator'],
+        },
+        {
+          name: 'Platform Console',
+          href: '/platform',
+          icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
           roles: ['business_owner', 'platform_operator'],
         },
         {
@@ -316,6 +335,16 @@ export function DashboardSidebar({
             </div>
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={resetDemoData}
+          title="Reset all demo data to initial state"
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold text-amber-200/90 hover:bg-amber-500/15 hover:text-amber-100 transition cursor-pointer"
+        >
+          <RefreshCwIcon className="h-4 w-4 shrink-0" />
+          {!isCollapsed && <span>Reset Demo Data</span>}
+        </button>
 
         <button
           type="button"

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { STAFF_AVATARS } from '../../../shared/lib/productImages'
+import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
   CheckCircleIcon,
@@ -28,6 +30,7 @@ import type { PosProduct } from '../context/salesContextDef'
 import { useSales } from '../context/useSales'
 import { formatMoney } from '../data/mockSales'
 import { createNextReceiptMeta } from '../data/posCatalog'
+import { printSaleReceipt } from '../lib/printReceipt'
 import type { PaymentTender, SaleRecord } from '../types'
 
 type ProductCategory = 'All' | PosProduct['category']
@@ -43,6 +46,7 @@ function PosWorkspace() {
   const { session, user } = useAuth()
   const { settings } = useSettings()
   const { products, addSale, reprintSale, activeShift } = useSales()
+  const { subscription, isCheckoutBlocked } = useWorkspaceData()
   const [checkoutError, setCheckoutError] = useState('')
 
   const activeBusiness = session?.activeBusiness
@@ -244,8 +248,10 @@ function PosWorkspace() {
   const handlePrintCompleted = () => {
     if (!completedSale) return
     const nextCount = reprintSale(completedSale.id)
-    setCompletedSale((prev) => (prev ? { ...prev, reprintCount: nextCount } : null))
+    const updated = { ...completedSale, reprintCount: nextCount }
+    setCompletedSale(updated)
     setReprintNotice(true)
+    printSaleReceipt(updated, currency)
   }
 
   // Reusable Checkout Panel Content (Desktop right column + Mobile drawer)
@@ -479,6 +485,30 @@ function PosWorkspace() {
 
   return (
     <div className="pb-24 lg:pb-6">
+      {isCheckoutBlocked && (
+        <Alert variant="danger" className="mb-3.5 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Checkout suspended:</strong> Your subscription is currently <strong>{subscription.status}</strong>. Sales cannot be completed until billing is restored.
+            </span>
+            <Link to="/subscriptions" className="font-bold underline shrink-0">
+              Manage subscription →
+            </Link>
+          </div>
+        </Alert>
+      )}
+      {!isCheckoutBlocked && (subscription.status === 'Past Due' || subscription.status === 'Grace Period') && (
+        <Alert variant="warning" className="mb-3.5 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Subscription {subscription.status}:</strong> Checkout remains active during the grace window (until {subscription.graceEndsAt}), after which till checkout will lock.
+            </span>
+            <Link to="/subscriptions" className="font-bold underline shrink-0">
+              Review billing →
+            </Link>
+          </div>
+        </Alert>
+      )}
       <SyncScenarioPanel />
       <CashierShiftPanel key={`${activeBusiness?.businessId}-${activeBranch?.id}-${user?.id}`} hasBasket={cart.length > 0} />
       {checkoutError && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{checkoutError}</p>}

@@ -35,6 +35,7 @@ export interface CatalogueItem {
 
 export interface StockBalanceRow {
   id: string
+  productId?: string
   productName: string
   sku: string
   image: string
@@ -52,11 +53,37 @@ export interface StockMovementRow {
   image: string
   branchId: string
   branchName: string
-  type: 'Received' | 'Sale' | 'Transfer' | 'Adjusted' | 'Damaged'
+  type: 'Received' | 'Sale' | 'Refund' | 'Transfer' | 'Adjusted' | 'Damaged' | 'Opening Stock' | 'Stock Count'
   qtyChange: number
   balanceAfter: number
   actor: string
   time: string
+  note?: string
+}
+
+export interface DeliveryLine {
+  productId: string
+  productName: string
+  sku: string
+  image: string
+  quantity: number
+  unitCost: number
+  lineTotal: number
+}
+
+export interface StockDelivery {
+  id: string
+  supplier: string
+  deliveryReference: string
+  branchId: string
+  branchName: string
+  receivedBy: string
+  receivedAt: string
+  notes: string
+  lines: DeliveryLine[]
+  totalUnits: number
+  totalCost: number
+  status: 'Posted'
 }
 
 export type TransferStatus = 'Draft' | 'Dispatched' | 'Received' | 'Shortfall'
@@ -88,8 +115,15 @@ export interface BranchRow {
   status: 'Active' | 'Archived'
 }
 
+export interface BranchArchiveBlocker {
+  kind: 'open_shift' | 'unresolved_transfer' | 'pending_till_sync'
+  label: string
+  detail: string
+  resolveHref: string
+}
+
 export type StaffRole = 'Owner' | 'Branch Manager' | 'Stockkeeper' | 'Cashier'
-export type StaffStatus = 'Active' | 'Invited' | 'Revoked'
+export type StaffStatus = 'Active' | 'Invited' | 'Expired' | 'Revoked'
 export interface StaffMember {
   id: string
   name: string
@@ -99,6 +133,128 @@ export interface StaffMember {
   branches: string[]
   mfaEnabled: boolean
   status: StaffStatus
+  invitedAt?: string
+  expiresAt?: string
+  acceptedAt?: string
+}
+
+export type SubscriptionPlanId = 'starter' | 'growth' | 'enterprise'
+export type SubscriptionStatus =
+  | 'Trial'
+  | 'Active'
+  | 'Past Due'
+  | 'Grace Period'
+  | 'Suspended'
+  | 'Cancelled'
+
+export interface SubscriptionPlan {
+  id: SubscriptionPlanId
+  name: string
+  monthlyPrice: number
+  maxShops: number
+  maxTills: number
+  maxStaff: number
+  features: string[]
+}
+
+export interface BillingInvoice {
+  id: string
+  date: string
+  plan: string
+  amount: number
+  status: 'Paid' | 'Past Due' | 'Void'
+}
+
+export interface SubscriptionState {
+  planId: SubscriptionPlanId
+  billingCycle: 'monthly' | 'annual'
+  status: SubscriptionStatus
+  trialEndsAt: string
+  graceEndsAt: string
+  nextBillingDate: string
+  statusReason?: string
+  invoices: BillingInvoice[]
+}
+
+export type AuditCategory =
+  | 'Catalogue'
+  | 'Stock'
+  | 'Sales'
+  | 'Shifts'
+  | 'Staff'
+  | 'Branches'
+  | 'Subscription'
+  | 'Exceptions'
+  | 'Platform'
+
+export interface AuditEntry {
+  id: string
+  timestamp: string
+  category: AuditCategory
+  action: string
+  summary: string
+  actor: string
+  role: string
+  branchName: string
+  entityRef: string
+  details?: string
+}
+
+export type ExceptionType =
+  | 'Disputed Sale'
+  | 'Negative Stock'
+  | 'Manual Adjustment'
+  | 'Sync Failure'
+
+export type ExceptionStatus = 'Open' | 'Under Review' | 'Resolved' | 'Dismissed'
+
+export interface ExceptionItem {
+  id: string
+  type: ExceptionType
+  severity: 'High' | 'Medium' | 'Low'
+  status: ExceptionStatus
+  branchName: string
+  referenceId: string
+  summary: string
+  details: string
+  createdAt: string
+  reportedBy: string
+  decisionNote?: string
+  resolvedBy?: string
+  resolvedAt?: string
+}
+
+export interface PlatformBusinessAccount {
+  id: string
+  name: string
+  slug: string
+  ownerName: string
+  ownerEmail: string
+  country: string
+  currency: string
+  planId: SubscriptionPlanId
+  status: SubscriptionStatus
+  activeShops: number
+  maxShops: number
+  activeTills: number
+  onlineTills: number
+  pendingSyncEvents: number
+  mrr: number
+  createdAt: string
+  lastActivityAt: string
+  healthStatus: 'Healthy' | 'Degraded' | 'Critical'
+}
+
+export interface SupportAccessSession {
+  id: string
+  businessId: string
+  businessName: string
+  grantedBy: string
+  reason: string
+  startedAt: string
+  expiresAt: string
+  durationMinutes: number
+  status: 'Active' | 'Expired' | 'Revoked'
 }
 
 export interface WorkspaceDataContextValue {
@@ -114,10 +270,21 @@ export interface WorkspaceDataContextValue {
   updateProduct: (id: string, input: Partial<CatalogueItem>) => void
   toggleProductStatus: (id: string) => 'Active' | 'Retired'
   importSampleCsv: () => void
+  importProductsBatch: (items: Omit<CatalogueItem, 'id' | 'status'>[]) => CatalogueItem[]
 
-  // Inventory
+  // Inventory & Deliveries
   balances: StockBalanceRow[]
   movements: StockMovementRow[]
+  deliveries: StockDelivery[]
+  receiveDelivery: (input: {
+    supplier: string
+    deliveryReference: string
+    branchId: string
+    branchName: string
+    notes: string
+    actor: string
+    lines: { productId: string; quantity: number; unitCost: number }[]
+  }) => StockDelivery
   postStockMovement: (input: {
     balanceId: string
     mode: 'receive' | 'adjust'
@@ -144,14 +311,51 @@ export interface WorkspaceDataContextValue {
   // Branches
   branches: BranchRow[]
   planMaxShops: number
+  planMaxTills: number
+  planMaxStaff: number
+  getBranchArchiveBlockers: (branchId: string) => BranchArchiveBlocker[]
   addBranch: (input: { name: string; code: string; city: string; address: string; manager: string }) => BranchRow
   updateBranch: (id: string, input: Partial<BranchRow>) => void
-  toggleArchiveBranch: (id: string) => { ok: boolean; message: string }
+  toggleArchiveBranch: (id: string) => { ok: boolean; message: string; blockers?: BranchArchiveBlocker[] }
 
   // Staff
   staff: StaffMember[]
   inviteStaff: (input: { name: string; email: string; role: StaffRole; branches: string[] }) => StaffMember
+  updateStaff: (id: string, input: { name: string; role: StaffRole; branches: string[]; mfaEnabled: boolean }) => void
+  resendStaffInvite: (id: string) => void
+  acceptStaffInvite: (id: string) => void
   toggleRevokeStaff: (id: string) => StaffStatus | null
+
+  // Subscription Lifecycle
+  plans: SubscriptionPlan[]
+  subscription: SubscriptionState
+  currentPlan: SubscriptionPlan
+  isCheckoutBlocked: boolean
+  isCreationBlocked: boolean
+  setSubscriptionPlan: (planId: SubscriptionPlanId) => { ok: boolean; message: string }
+  setSubscriptionBillingCycle: (cycle: 'monthly' | 'annual') => void
+  setSubscriptionStatus: (status: SubscriptionStatus, reason?: string) => void
+
+  // Audit & Exceptions
+  auditLogs: AuditEntry[]
+  logAudit: (entry: Omit<AuditEntry, 'id' | 'timestamp' | 'actor' | 'role'> & { actor?: string; role?: string }) => void
+  exceptions: ExceptionItem[]
+  addException: (item: Omit<ExceptionItem, 'id' | 'createdAt' | 'status'>) => ExceptionItem
+  resolveException: (id: string, decision: ExceptionStatus, note: string) => void
+
+  // Platform Operator Console
+  platformBusinesses: PlatformBusinessAccount[]
+  supportSessions: SupportAccessSession[]
+  updatePlatformBusiness: (
+    id: string,
+    patch: Partial<Pick<PlatformBusinessAccount, 'planId' | 'status' | 'healthStatus'>>,
+    reason: string,
+  ) => void
+  startSupportAccess: (businessId: string, durationMinutes: number, reason: string) => SupportAccessSession
+  revokeSupportAccess: (sessionId: string) => void
+
+  // Demo Persistence
+  resetDemoData: () => void
 }
 
 export const WorkspaceDataContext = createContext<WorkspaceDataContextValue | null>(null)

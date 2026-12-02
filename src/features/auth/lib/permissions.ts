@@ -24,14 +24,32 @@ export const landingPath = (role?: UserRole) => role === 'cashier' ? '/pos' : ro
 
 const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/dashboard': 'all', '/pos': 'checkout', '/sales': 'sales.view', '/catalogue': 'stock.read',
-  '/inventory': 'stock.read', '/inventory/opening-stock': 'stock.prepare', '/inventory/counts': 'stock.prepare',
-  '/inventory/transfers': 'transfer', '/reports': 'reports', '/tills': 'tills.view',
-  '/branches': 'business.admin', '/staff': 'business.admin', '/subscriptions': 'business.admin', '/settings': 'business.admin',
-  '/approvals': 'all', '/demo/roles': 'all', '/sync': 'sync.view',
+  '/catalogue/new': 'catalogue.write', '/catalogue/import': 'catalogue.write',
+  '/inventory': 'stock.read', '/inventory/receive': 'stock.receive', '/inventory/adjust': 'stock.adjust',
+  '/inventory/opening-stock': 'stock.prepare', '/inventory/counts': 'stock.prepare',
+  '/inventory/transfers': 'transfer', '/inventory/transfers/new': 'transfer',
+  '/reports': 'reports', '/tills': 'tills.view', '/tills/new': 'tills.manage',
+  '/branches': 'business.admin', '/branches/new': 'business.admin',
+  '/staff': 'business.admin', '/staff/invite': 'business.admin',
+  '/subscriptions': 'business.admin', '/settings': 'business.admin',
+  '/approvals': 'all', '/audit': 'reports', '/demo/roles': 'all', '/sync': 'sync.view',
+  '/platform': 'business.admin',
 }
+
+function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 'stock.read' | undefined {
+  if (routeCapabilities[normalizedPath]) return routeCapabilities[normalizedPath]
+  if (/^\/catalogue\/[^/]+\/edit$/.test(normalizedPath)) return 'catalogue.write'
+  if (/^\/inventory\/deliveries\/[^/]+$/.test(normalizedPath)) return 'stock.read'
+  if (/^\/branches\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
+  if (/^\/staff\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
+  if (/^\/platform\/businesses\/[^/]+$/.test(normalizedPath)) return 'business.admin'
+  return undefined
+}
+
 export function canVisit(role: UserRole | undefined, path: string) {
   if (!role || !permissions[role]) return false
-  const capability = routeCapabilities[path.replace(/\/$/, '') || '/']
+  const normalized = path.replace(/\/$/, '') || '/'
+  const capability = resolveRouteCapability(normalized)
   if (capability === 'all') return true
   if (capability === 'stock.read') return role !== 'cashier'
   return capability ? can(role, capability) : false

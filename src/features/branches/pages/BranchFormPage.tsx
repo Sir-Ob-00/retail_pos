@@ -7,12 +7,13 @@ import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 export function BranchFormPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { branches, planMaxShops, addBranch, updateBranch } = useWorkspaceData()
+  const { branches, planMaxShops, addBranch, updateBranch, isCreationBlocked, subscription } =
+    useWorkspaceData()
 
   const existing = id ? branches.find((b) => b.id === id) : undefined
   const isEditing = Boolean(existing)
   const activeCount = branches.filter((b) => b.status === 'Active').length
-  const atCap = !isEditing && activeCount >= planMaxShops
+  const atCap = !isEditing && (activeCount >= planMaxShops || isCreationBlocked)
 
   const [name, setName] = useState(existing?.name || '')
   const [code, setCode] = useState(existing?.code || '')
@@ -65,7 +66,16 @@ export function BranchFormPage() {
         </div>
       </div>
 
-      {atCap && (
+      {!isEditing && isCreationBlocked && (
+        <Alert variant="danger" className="text-sm">
+          Subscription is <strong>{subscription.status}</strong>. New shops cannot be created until
+          your subscription is restored.{' '}
+          <Link to="/subscriptions" className="font-bold underline">
+            Manage subscription &rarr;
+          </Link>
+        </Alert>
+      )}
+      {!isEditing && !isCreationBlocked && activeCount >= planMaxShops && (
         <Alert variant="warning" className="text-sm">
           Active shop limit ({planMaxShops}) reached.{' '}
           <Link to="/subscriptions" className="font-bold underline">

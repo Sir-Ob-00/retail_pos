@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type { BranchRow } from '../../../app/context/workspaceDataDef'
+import type { BranchArchiveBlocker, BranchRow } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import {
@@ -17,13 +17,15 @@ export function BranchesPage() {
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-  const { branches, planMaxShops, toggleArchiveBranch } = useWorkspaceData()
+  const { branches, planMaxShops, toggleArchiveBranch, getBranchArchiveBlockers, subscription, isCreationBlocked } =
+    useWorkspaceData()
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'warning' | 'info'
     message: string
+    blockers?: BranchArchiveBlocker[]
   } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
   const activeCount = branches.filter((b) => b.status === 'Active').length
@@ -52,18 +54,45 @@ export function BranchesPage() {
     setFeedback({
       variant: res.ok ? 'info' : 'warning',
       message: res.message,
+      blockers: res.blockers,
     })
   }
 
   return (
     <div className="space-y-4 pb-8">
+      {isCreationBlocked && (
+        <Alert variant="danger" className="text-sm">
+          Subscription is <strong>{subscription.status}</strong>. Creating or reactivating shops is paused until billing is restored.{' '}
+          <Link to="/subscriptions" className="font-bold underline">Manage subscription →</Link>
+        </Alert>
+      )}
       {feedback && (
         <Alert
           variant={feedback.variant}
           onDismiss={() => setFeedback(null)}
           className="shadow-2xs py-2.5 text-sm"
         >
-          {feedback.message}
+          <div className="space-y-2">
+            <p className="font-medium">{feedback.message}</p>
+            {feedback.blockers && feedback.blockers.length > 0 && (
+              <ul className="space-y-1.5 pt-1">
+                {feedback.blockers.map((blk) => (
+                  <li
+                    key={blk.kind}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface/80 border border-amber-200 px-3 py-2 text-xs text-ink"
+                  >
+                    <div>
+                      <strong className="text-amber-900">{blk.label}:</strong>{' '}
+                      <span className="text-ink-muted">{blk.detail}</span>
+                    </div>
+                    <Link to={blk.resolveHref} className="font-bold text-primary underline shrink-0">
+                      Resolve →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </Alert>
       )}
 
@@ -223,7 +252,9 @@ export function BranchesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-divider/40">
-              {paginated.map((br) => (
+              {paginated.map((br) => {
+                const blockers = br.status === 'Active' ? getBranchArchiveBlockers(br.id) : []
+                return (
                 <tr key={br.id} className="even:bg-selected/25 hover:bg-selected/55 transition-colors">
                   <td className="py-3 px-4">
                     <div className="font-semibold text-ink text-sm flex items-center gap-1.5">
@@ -234,7 +265,14 @@ export function BranchesPage() {
                         </span>
                       )}
                     </div>
-                    <div className="font-mono text-xs text-ink-muted">{br.code}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="font-mono text-xs text-ink-muted">{br.code}</span>
+                      {blockers.length > 0 && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                          {blockers.length} archive blocker{blockers.length > 1 ? 's' : ''}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3 px-3 text-sm text-ink-muted">{br.address}</td>
                   <td className="py-3 px-3 text-sm font-medium text-ink whitespace-nowrap">{br.manager}</td>
@@ -265,12 +303,13 @@ export function BranchesPage() {
                         onClick={() => handleToggleArchive(br)}
                         className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-rose-700 transition cursor-pointer"
                       >
-                        {br.status === 'Active' ? 'Archive' : 'Restore'}
+                        {br.status === 'Active' ? 'Archive' : 'Reactivate'}
                       </button>
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

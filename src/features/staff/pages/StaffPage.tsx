@@ -18,7 +18,8 @@ export function StaffPage() {
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-  const { staff, toggleRevokeStaff } = useWorkspaceData()
+  const { staff, planMaxStaff, toggleRevokeStaff, resendStaffInvite, acceptStaffInvite } =
+    useWorkspaceData()
   const [roleFilter, setRoleFilter] = useState<'all' | StaffRole>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -49,7 +50,7 @@ export function StaffPage() {
       total: staff.length,
       active: staff.filter((s) => s.status === 'Active').length,
       mfa: staff.filter((s) => s.mfaEnabled).length,
-      invited: staff.filter((s) => s.status === 'Invited').length,
+      invited: staff.filter((s) => s.status === 'Invited' || s.status === 'Expired').length,
     }),
     [staff],
   )
@@ -60,6 +61,22 @@ export function StaffPage() {
     setFeedback({
       variant: 'info',
       message: `${member.name} access ${next === 'Revoked' ? 'revoked' : 'restored'}.`,
+    })
+  }
+
+  const handleResendInvite = (member: StaffMember) => {
+    resendStaffInvite(member.id)
+    setFeedback({
+      variant: 'success',
+      message: `Invitation resent to ${member.email}. Link valid for 7 days.`,
+    })
+  }
+
+  const handleAcceptInvite = (member: StaffMember) => {
+    acceptStaffInvite(member.id)
+    setFeedback({
+      variant: 'success',
+      message: `${member.name} accepted invitation and is now Active.`,
     })
   }
 
@@ -105,13 +122,22 @@ export function StaffPage() {
           </svg>
         </div>
 
-        <Link
-          to="/staff/invite"
-          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition"
-        >
-          <PlusIcon className="h-4 w-4" />
-          <span>Invite Staff</span>
-        </Link>
+        <div className="flex items-center gap-2">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-divider/80 bg-surface px-3 py-1.5 text-xs font-medium text-ink-muted shadow-2xs">
+            Plan Seats:{' '}
+            <strong className="text-ink tabular-nums">
+              {staff.filter((s) => s.status === 'Active' || s.status === 'Invited').length} /{' '}
+              {planMaxStaff}
+            </strong>
+          </span>
+          <Link
+            to="/staff/invite"
+            className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition"
+          >
+            <PlusIcon className="h-4 w-4" />
+            <span>Invite Staff</span>
+          </Link>
+        </div>
       </div>
 
       {/* 4 KPI Cards */}
@@ -199,17 +225,43 @@ export function StaffPage() {
                   {m.role}
                 </span>
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-divider/40 text-xs">
                 <span className="text-ink-muted truncate">{m.branches.join(', ')}</span>
-                {m.role !== 'Owner' && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggleRevoke(m)}
-                    className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted cursor-pointer shrink-0"
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Link
+                    to={`/staff/${m.id}/edit`}
+                    className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink"
                   >
-                    {m.status === 'Revoked' ? 'Restore' : 'Revoke'}
-                  </button>
-                )}
+                    Edit
+                  </Link>
+                  {(m.status === 'Invited' || m.status === 'Expired') && (
+                    <button
+                      type="button"
+                      onClick={() => handleResendInvite(m)}
+                      className="rounded-lg border border-primary/40 bg-selected/50 px-2.5 py-1 font-semibold text-primary cursor-pointer"
+                    >
+                      Resend
+                    </button>
+                  )}
+                  {m.status === 'Invited' && (
+                    <button
+                      type="button"
+                      onClick={() => handleAcceptInvite(m)}
+                      className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 cursor-pointer"
+                    >
+                      Accept
+                    </button>
+                  )}
+                  {m.role !== 'Owner' && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleRevoke(m)}
+                      className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted cursor-pointer"
+                    >
+                      {m.status === 'Revoked' ? 'Restore' : 'Revoke'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -245,7 +297,18 @@ export function StaffPage() {
                       {m.role}
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-sm text-ink">{m.branches.join(', ')}</td>
+                  <td className="py-3 px-3">
+                    <div className="flex flex-wrap gap-1">
+                      {m.branches.map((br) => (
+                        <span
+                          key={br}
+                          className="inline-flex rounded-md bg-app border border-divider/70 px-2 py-0.5 text-[11px] font-medium text-ink"
+                        >
+                          {br}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
                   <td className="py-3 px-3 text-center whitespace-nowrap">
                     <span className={`text-xs font-semibold ${m.mfaEnabled ? 'text-emerald-700' : 'text-ink-muted'}`}>
                       {m.mfaEnabled ? 'Enabled' : 'Off'}
@@ -258,24 +321,50 @@ export function StaffPage() {
                           ? 'bg-emerald-100 text-emerald-800'
                           : m.status === 'Invited'
                             ? 'bg-amber-100 text-amber-900'
-                            : 'bg-rose-100 text-rose-800'
+                            : m.status === 'Expired'
+                              ? 'bg-orange-100 text-orange-900'
+                              : 'bg-rose-100 text-rose-800'
                       }`}
                     >
-                      {m.status}
+                      {m.status === 'Invited' ? 'Pending Invite' : m.status}
                     </span>
                   </td>
                   <td className="py-3 px-4 text-right whitespace-nowrap">
-                    {m.role === 'Owner' ? (
-                      <span className="text-xs text-ink-muted">Primary</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleRevoke(m)}
-                        className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:border-rose-300 hover:text-rose-700 transition cursor-pointer"
+                    <div className="inline-flex items-center gap-1.5">
+                      <Link
+                        to={`/staff/${m.id}/edit`}
+                        className="inline-flex h-8 items-center rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
                       >
-                        {m.status === 'Revoked' ? 'Restore' : 'Revoke'}
-                      </button>
-                    )}
+                        Edit
+                      </Link>
+                      {(m.status === 'Invited' || m.status === 'Expired') && (
+                        <button
+                          type="button"
+                          onClick={() => handleResendInvite(m)}
+                          className="h-8 rounded-lg border border-primary/35 bg-selected/45 px-2.5 text-xs font-semibold text-primary hover:bg-selected transition cursor-pointer"
+                        >
+                          Resend
+                        </button>
+                      )}
+                      {m.status === 'Invited' && (
+                        <button
+                          type="button"
+                          onClick={() => handleAcceptInvite(m)}
+                          className="h-8 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+                        >
+                          Accept
+                        </button>
+                      )}
+                      {m.role !== 'Owner' && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleRevoke(m)}
+                          className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:border-rose-300 hover:text-rose-700 transition cursor-pointer"
+                        >
+                          {m.status === 'Revoked' ? 'Restore' : 'Revoke'}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

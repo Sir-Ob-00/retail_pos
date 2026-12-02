@@ -11,6 +11,7 @@ import {
   XIcon,
 } from '../../../shared/ui/icons'
 import { formatMoney } from '../data/mockSales'
+import { printSaleReceipt } from '../lib/printReceipt'
 import type { SaleRecord } from '../types'
 import { ThermalReceiptView } from './ThermalReceiptView'
 
@@ -395,11 +396,14 @@ export function SaleDetailDrawer({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface px-5 py-3.5">
           <button
             type="button"
-            onClick={() => onReprint(sale)}
+            onClick={() => {
+              onReprint(sale)
+              printSaleReceipt(sale, currency)
+            }}
             className="inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg border border-divider bg-surface px-4 text-xs sm:text-sm font-semibold text-ink hover:bg-app hover:border-primary/40 transition cursor-pointer"
           >
             <PrinterIcon className="h-4 w-4 text-primary" />
-            <span>Reprint Receipt</span>
+            <span>Print Receipt</span>
           </button>
 
           {(canRefund || canRequestRefund) && totalRemainingQty > 0 && (

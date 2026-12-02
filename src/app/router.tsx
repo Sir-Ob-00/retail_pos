@@ -12,22 +12,28 @@ import MfaChallengePage from '../features/auth/pages/MfaChallengePage'
 import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
 import TenantSelectPage from '../features/auth/pages/TenantSelectPage'
+import AuditHistoryPage from '../features/audit/pages/AuditHistoryPage'
 import BranchesPage from '../features/branches/pages/BranchesPage'
 import BranchFormPage from '../features/branches/pages/BranchFormPage'
 import CatalogueImportPage from '../features/catalogue/pages/CatalogueImportPage'
 import CataloguePage from '../features/catalogue/pages/CataloguePage'
 import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
 import HomePage from '../features/home/pages/HomePage'
+import DeliveryDetailPage from '../features/inventory/pages/DeliveryDetailPage'
 import InventoryPage from '../features/inventory/pages/InventoryPage'
 import NewTransferPage from '../features/inventory/pages/NewTransferPage'
+import ReceiveDeliveryPage from '../features/inventory/pages/ReceiveDeliveryPage'
 import StockEntryPage from '../features/inventory/pages/StockEntryPage'
 import { InventoryProvider } from '../features/inventory/context/InventoryProvider'
 import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
+import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
+import PlatformConsolePage from '../features/platform/pages/PlatformConsolePage'
 import ReportsPage from '../features/reports/pages/ReportsPage'
 import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
+import EditStaffPage from '../features/staff/pages/EditStaffPage'
 import InviteStaffPage from '../features/staff/pages/InviteStaffPage'
 import StaffPage from '../features/staff/pages/StaffPage'
 import SubscriptionsPage from '../features/subscriptions/pages/SubscriptionsPage'
@@ -160,7 +166,15 @@ export default function AppRouter() {
             path="/inventory/receive"
             element={
               <DashboardLayout>
-                <StockEntryPage mode="receive" />
+                <ReceiveDeliveryPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/inventory/deliveries/:id"
+            element={
+              <DashboardLayout>
+                <DeliveryDetailPage />
               </DashboardLayout>
             }
           />
@@ -240,6 +254,38 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <InviteStaffPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/staff/:id/edit"
+            element={
+              <DashboardLayout>
+                <EditStaffPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/audit"
+            element={
+              <DashboardLayout>
+                <AuditHistoryPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform"
+            element={
+              <DashboardLayout>
+                <PlatformConsolePage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/businesses/:id"
+            element={
+              <DashboardLayout>
+                <PlatformBusinessDetailPage />
               </DashboardLayout>
             }
           />

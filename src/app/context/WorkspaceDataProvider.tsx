@@ -1,132 +1,816 @@
-import { useCallback, useMemo, useState } from 'react'
-import { INITIAL_POS_PRODUCTS } from '../../features/sales/data/posCatalog'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useAuth } from '../../features/auth/context/useAuth'
+import { ROLE_LABELS } from '../../features/auth/lib/permissions'
+import { useDemo } from '../../features/demo/context/useDemo'
+import { DEMO_STORAGE_KEY } from '../../features/demo/sync/persistence'
 import { PRODUCT_IMAGES, STAFF_AVATARS } from '../../shared/lib/productImages'
 import {
   WorkspaceDataContext,
+  type AuditEntry,
+  type BranchArchiveBlocker,
   type BranchRow,
   type CatalogueItem,
+  type DeliveryLine,
+  type ExceptionItem,
+  type ExceptionStatus,
+  type PlatformBusinessAccount,
   type StaffMember,
   type StaffStatus,
   type StockBalanceRow,
+  type StockDelivery,
   type StockMovementRow,
   type StockTransfer,
+  type SubscriptionPlan,
+  type SubscriptionState,
+  type SubscriptionStatus,
+  type SupportAccessSession,
   type TillDevice,
   type TillStatus,
+  type WorkspaceDataContextValue,
 } from './workspaceDataDef'
 
-const PLAN_MAX_SHOPS = 3
+const WORKSPACE_STORAGE_KEY = 'retail_pos.workspace.v1'
+
+const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    monthlyPrice: 450,
+    maxShops: 1,
+    maxTills: 2,
+    maxStaff: 5,
+    features: ['1 active shop', 'Up to 2 offline tills', 'Up to 5 staff accounts', 'Daily CSV exports'],
+  },
+  {
+    id: 'growth',
+    name: 'Growth',
+    monthlyPrice: 1150,
+    maxShops: 3,
+    maxTills: 8,
+    maxStaff: 15,
+    features: ['Up to 3 active shops', 'Up to 8 offline tills', 'Inter-branch transfers', 'Consolidated reports'],
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise',
+    monthlyPrice: 2800,
+    maxShops: 10,
+    maxTills: 30,
+    maxStaff: 60,
+    features: ['Up to 10 active shops', 'Up to 30 offline tills', 'Priority support', 'Custom audit retention'],
+  },
+]
 
 const INITIAL_TILLS: TillDevice[] = [
-  { id: 'till_1', name: 'Osu Main Counter', code: 'OSU-TILL-01', receiptPrefix: 'REC-OSU-1', branchId: 'br_osu', branchName: 'Osu Flagship', status: 'Online', lastSync: '30s ago', queuedEvents: 0, ackedToday: 42, authExpiry: '14 Dec 2026', appVersion: 'v1.4.2' },
-  { id: 'till_2', name: 'Osu Express Desk', code: 'OSU-TILL-02', receiptPrefix: 'REC-OSU-2', branchId: 'br_osu', branchName: 'Osu Flagship', status: 'Online', lastSync: '1m ago', queuedEvents: 0, ackedToday: 29, authExpiry: '14 Dec 2026', appVersion: 'v1.4.2' },
-  { id: 'till_3', name: 'East Legon Checkout 1', code: 'EL-TILL-01', receiptPrefix: 'REC-EL-1', branchId: 'br_east_legon', branchName: 'East Legon Branch', status: 'Online', lastSync: '45s ago', queuedEvents: 0, ackedToday: 31, authExpiry: '14 Dec 2026', appVersion: 'v1.4.2' },
-  { id: 'till_4', name: 'East Legon Checkout 2', code: 'EL-TILL-02', receiptPrefix: 'REC-EL-2', branchId: 'br_east_legon', branchName: 'East Legon Branch', status: 'Offline', lastSync: '18m ago', queuedEvents: 3, ackedToday: 14, authExpiry: '10 Dec 2026', appVersion: 'v1.4.1', exceptionNote: '3 offline cash sales queued locally while fibre router reconnects.' },
-  { id: 'till_5', name: 'Osu Repairs Counter', code: 'OSU-TILL-03', receiptPrefix: 'REC-OSU-3', branchId: 'br_osu', branchName: 'Osu Flagship', status: 'Revoked', lastSync: '25 Nov', queuedEvents: 0, ackedToday: 0, authExpiry: 'Revoked', appVersion: 'v1.3.9' },
+  {
+    id: 'till_01',
+    name: 'Front Counter 1',
+    code: 'OSU-TILL-01',
+    receiptPrefix: 'OSU01',
+    branchId: 'br_osu_01',
+    branchName: 'Osu Flagship Store',
+    status: 'Online',
+    lastSync: '2 mins ago',
+    queuedEvents: 0,
+    ackedToday: 42,
+    authExpiry: '2027-04-12',
+    appVersion: 'v2.4.1',
+  },
+  {
+    id: 'till_02',
+    name: 'Front Counter 2',
+    code: 'OSU-TILL-02',
+    receiptPrefix: 'OSU02',
+    branchId: 'br_osu_01',
+    branchName: 'Osu Flagship Store',
+    status: 'Online',
+    lastSync: '5 mins ago',
+    queuedEvents: 0,
+    ackedToday: 31,
+    authExpiry: '2027-04-12',
+    appVersion: 'v2.4.1',
+  },
+  {
+    id: 'till_03',
+    name: 'Airport Kiosk 1',
+    code: 'AIR-TILL-01',
+    receiptPrefix: 'AIR01',
+    branchId: 'br_airport_02',
+    branchName: 'Airport City Mall',
+    status: 'Offline',
+    lastSync: '48 mins ago',
+    queuedEvents: 6,
+    ackedToday: 18,
+    authExpiry: '2027-02-28',
+    appVersion: 'v2.4.0',
+    exceptionNote: '6 offline receipts queued — reconnect till to sync.',
+  },
+  {
+    id: 'till_04',
+    name: 'Service Desk Till',
+    code: 'OSU-TILL-03',
+    receiptPrefix: 'OSU03',
+    branchId: 'br_osu_01',
+    branchName: 'Osu Flagship Store',
+    status: 'Revoked',
+    lastSync: '14 days ago',
+    queuedEvents: 0,
+    ackedToday: 0,
+    authExpiry: 'Revoked',
+    appVersion: 'v2.3.8',
+  },
 ]
 
-const INITIAL_CATALOGUE: CatalogueItem[] = INITIAL_POS_PRODUCTS.map((p, idx) => ({
-  id: p.id,
-  name: p.name,
-  sku: p.sku,
-  barcode: p.barcode,
-  category: p.category,
-  price: p.price,
-  branchOverridePrice: idx === 0 ? 18900 : idx === 4 ? 10100 : undefined,
-  stock: p.stock,
-  reorderThreshold: p.category === 'Accessories' ? 10 : 5,
-  trackStock: true,
-  status: 'Active',
-  image: p.image,
-}))
-
-const INITIAL_BALANCES: StockBalanceRow[] = [
-  { id: 'bal_1', productName: 'MacBook Pro 14" M3', sku: 'SKU-LPT-MBP14', image: PRODUCT_IMAGES.macbook, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 6, reorder: 5, revision: 14 },
-  { id: 'bal_2', productName: 'Dell OptiPlex 7010 PC', sku: 'SKU-PC-OPT7010', image: PRODUCT_IMAGES.dellOptiplex, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 3, reorder: 6, revision: 11 },
-  { id: 'bal_3', productName: 'RTX 4070 Gaming PC', sku: 'SKU-PC-RTX4070', image: PRODUCT_IMAGES.gamingPc, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: -1, reorder: 4, revision: 9 },
-  { id: 'bal_4', productName: 'Dell XPS 15 OLED', sku: 'SKU-LPT-XPS15', image: PRODUCT_IMAGES.dellXps, branchId: 'br_east_legon', branchName: 'East Legon Branch', onHand: 8, reorder: 5, revision: 7 },
-  { id: 'bal_5', productName: 'ThinkPad X1 Carbon', sku: 'SKU-LPT-TPX1', image: PRODUCT_IMAGES.thinkpad, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 9, reorder: 5, revision: 12 },
-  { id: 'bal_6', productName: 'Dell 27" 4K Monitor', sku: 'SKU-MON-U2723', image: PRODUCT_IMAGES.monitor4k, branchId: 'br_east_legon', branchName: 'East Legon Branch', onHand: 4, reorder: 8, revision: 6 },
-  { id: 'bal_7', productName: 'Samsung 990 Pro 2TB SSD', sku: 'SKU-SSD-990P2T', image: PRODUCT_IMAGES.nvmeSsd, branchId: 'br_east_legon', branchName: 'East Legon Branch', onHand: 18, reorder: 10, revision: 19 },
-  { id: 'bal_8', productName: 'Keychron K2 Keyboard', sku: 'SKU-KBD-K2PRO', image: PRODUCT_IMAGES.keyboard, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 14, reorder: 8, revision: 8 },
-]
-
-const INITIAL_MOVEMENTS: StockMovementRow[] = [
-  { ref: 'MOV-0891', productName: 'MacBook Pro 14" M3', sku: 'SKU-LPT-MBP14', image: PRODUCT_IMAGES.macbook, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Received', qtyChange: 12, balanceAfter: 6, actor: 'Kofi Addo', time: '10:30 AM' },
-  { ref: 'MOV-0890', productName: 'Dell OptiPlex 7010 PC', sku: 'SKU-PC-OPT7010', image: PRODUCT_IMAGES.dellOptiplex, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Sale', qtyChange: -2, balanceAfter: 3, actor: 'Till 01', time: '10:15 AM' },
-  { ref: 'MOV-0889', productName: 'RTX 4070 Gaming PC', sku: 'SKU-PC-RTX4070', image: PRODUCT_IMAGES.gamingPc, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Sale', qtyChange: -1, balanceAfter: -1, actor: 'Till 01', time: '09:44 AM' },
-  { ref: 'MOV-0888', productName: 'Dell 27" 4K Monitor', sku: 'SKU-MON-U2723', image: PRODUCT_IMAGES.monitor4k, branchId: 'br_east_legon', branchName: 'East Legon Branch', type: 'Transfer', qtyChange: 6, balanceAfter: 4, actor: 'Emmanuel T.', time: '09:20 AM' },
-  { ref: 'MOV-0887', productName: 'Keychron K2 Keyboard', sku: 'SKU-KBD-K2PRO', image: PRODUCT_IMAGES.keyboard, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Damaged', qtyChange: -1, balanceAfter: 14, actor: 'Abena Osei', time: '08:50 AM' },
-  { ref: 'MOV-0886', productName: 'Samsung 990 Pro 2TB SSD', sku: 'SKU-SSD-990P2T', image: PRODUCT_IMAGES.nvmeSsd, branchId: 'br_east_legon', branchName: 'East Legon Branch', type: 'Received', qtyChange: 20, balanceAfter: 18, actor: 'Kofi Addo', time: '08:10 AM' },
+const INITIAL_DELIVERIES: StockDelivery[] = [
+  {
+    id: 'GRN-2026-0040',
+    supplier: 'Accra Tech Distributors Ltd',
+    deliveryReference: 'DN-ATD-8821',
+    branchId: 'br_osu_01',
+    branchName: 'Osu Flagship Store',
+    receivedBy: 'Yaw Boateng',
+    receivedAt: '2026-12-01T10:15:00Z',
+    notes: 'Q4 laptop and monitor replenishment — all seals intact.',
+    lines: [
+      {
+        productId: 'p1',
+        productName: 'MacBook Pro 14" M3 (16GB / 512GB)',
+        sku: 'LPT-MBP14-M3',
+        image: PRODUCT_IMAGES.macbook,
+        quantity: 6,
+        unitCost: 14800,
+        lineTotal: 88800,
+      },
+      {
+        productId: 'p9',
+        productName: 'Dell UltraSharp 27" 4K USB-C Hub',
+        sku: 'MON-DL27-4K',
+        image: PRODUCT_IMAGES.monitor4k,
+        quantity: 8,
+        unitCost: 5400,
+        lineTotal: 43200,
+      },
+    ],
+    totalUnits: 14,
+    totalCost: 132000,
+    status: 'Posted',
+  },
+  {
+    id: 'GRN-2026-0039',
+    supplier: 'West Africa IT Supply Co.',
+    deliveryReference: 'DN-WAIS-4409',
+    branchId: 'br_airport_02',
+    branchName: 'Airport City Mall',
+    receivedBy: 'Ama Osei',
+    receivedAt: '2026-11-30T14:40:00Z',
+    notes: 'Accessories restock for Airport City showroom.',
+    lines: [
+      {
+        productId: 'p12',
+        productName: 'Logitech MX Master 3S Wireless Mouse',
+        sku: 'ACC-MX3S-MS',
+        image: PRODUCT_IMAGES.mouse,
+        quantity: 20,
+        unitCost: 1120,
+        lineTotal: 22400,
+      },
+      {
+        productId: 'p13',
+        productName: 'Samsung 990 PRO 2TB NVMe M.2 SSD',
+        sku: 'ACC-990P-2TB',
+        image: PRODUCT_IMAGES.nvmeSsd,
+        quantity: 12,
+        unitCost: 2250,
+        lineTotal: 27000,
+      },
+    ],
+    totalUnits: 32,
+    totalCost: 49400,
+    status: 'Posted',
+  },
 ]
 
 const INITIAL_TRANSFERS: StockTransfer[] = [
-  { id: 'TRF-2026-041', productName: 'MacBook Pro 14" M3', sku: 'SKU-LPT-MBP14', image: PRODUCT_IMAGES.macbook, fromBranch: 'Osu Flagship', toBranch: 'East Legon Branch', dispatchedQty: 4, receivedQty: null, status: 'Dispatched', updatedAt: 'Today, 09:40 AM', actor: 'Kofi Addo' },
-  { id: 'TRF-2026-040', productName: 'Dell 27" 4K Monitor', sku: 'SKU-MON-U2723', image: PRODUCT_IMAGES.monitor4k, fromBranch: 'Osu Flagship', toBranch: 'East Legon Branch', dispatchedQty: 6, receivedQty: 6, status: 'Received', updatedAt: 'Today, 08:25 AM', actor: 'Emmanuel Tetteh' },
-  { id: 'TRF-2026-039', productName: 'Keychron K2 Keyboard', sku: 'SKU-KBD-K2PRO', image: PRODUCT_IMAGES.keyboard, fromBranch: 'East Legon Branch', toBranch: 'Osu Flagship', dispatchedQty: 10, receivedQty: 9, status: 'Shortfall', updatedAt: 'Yesterday', actor: 'Abena Osei' },
-  { id: 'TRF-2026-038', productName: 'Dell OptiPlex 7010 PC', sku: 'SKU-PC-OPT7010', image: PRODUCT_IMAGES.dellOptiplex, fromBranch: 'Osu Flagship', toBranch: 'East Legon Branch', dispatchedQty: 3, receivedQty: null, status: 'Draft', updatedAt: 'Yesterday', actor: 'Ama Boateng' },
-  { id: 'TRF-2026-037', productName: 'Samsung 990 Pro 2TB SSD', sku: 'SKU-SSD-990P2T', image: PRODUCT_IMAGES.nvmeSsd, fromBranch: 'Osu Flagship', toBranch: 'East Legon Branch', dispatchedQty: 15, receivedQty: 15, status: 'Received', updatedAt: '28 Nov', actor: 'Kofi Addo' },
+  {
+    id: 'TRF-2026-089',
+    productName: 'MacBook Pro 14" M3 (16GB / 512GB)',
+    sku: 'LPT-MBP14-M3',
+    image: PRODUCT_IMAGES.macbook,
+    fromBranch: 'Osu Flagship Store',
+    toBranch: 'Airport City Mall',
+    dispatchedQty: 4,
+    receivedQty: null,
+    status: 'Dispatched',
+    updatedAt: 'Today, 09:40',
+    actor: 'Yaw Boateng',
+  },
+  {
+    id: 'TRF-2026-088',
+    productName: 'Logitech MX Master 3S Wireless Mouse',
+    sku: 'ACC-MX3S-MS',
+    image: PRODUCT_IMAGES.mouse,
+    fromBranch: 'Osu Flagship Store',
+    toBranch: 'Airport City Mall',
+    dispatchedQty: 10,
+    receivedQty: 8,
+    status: 'Shortfall',
+    updatedAt: 'Yesterday, 17:15',
+    actor: 'Ama Osei',
+  },
+  {
+    id: 'TRF-2026-087',
+    productName: 'Dell UltraSharp 27" 4K USB-C Hub',
+    sku: 'MON-DL27-4K',
+    image: PRODUCT_IMAGES.monitor4k,
+    fromBranch: 'Osu Flagship Store',
+    toBranch: 'Airport City Mall',
+    dispatchedQty: 6,
+    receivedQty: 6,
+    status: 'Received',
+    updatedAt: '29 Nov, 14:10',
+    actor: 'Kwame Asante',
+  },
 ]
 
 const INITIAL_BRANCHES: BranchRow[] = [
-  { id: 'br_osu', name: 'Osu Flagship', code: 'OSU-01', city: 'Accra', address: '42 Oxford Street, Osu', manager: 'Ama Boateng', tillsCount: 2, staffCount: 4, openShifts: 1, isHeadquarters: true, status: 'Active' },
-  { id: 'br_east_legon', name: 'East Legon Branch', code: 'ELG-02', city: 'Accra', address: '18 Lagos Avenue, East Legon', manager: 'Emmanuel Tetteh', tillsCount: 2, staffCount: 3, openShifts: 0, isHeadquarters: false, status: 'Active' },
+  {
+    id: 'br_osu_01',
+    name: 'Osu Flagship Store',
+    code: 'OSU-01',
+    city: 'Accra',
+    address: '14 Oxford Street, Osu',
+    manager: 'Ama Osei',
+    tillsCount: 2,
+    staffCount: 4,
+    openShifts: 1,
+    isHeadquarters: true,
+    status: 'Active',
+  },
+  {
+    id: 'br_airport_02',
+    name: 'Airport City Mall',
+    code: 'AIR-02',
+    city: 'Accra',
+    address: 'Unit 12, Marina Mall, Airport City',
+    manager: 'Kwame Asante',
+    tillsCount: 1,
+    staffCount: 3,
+    openShifts: 0,
+    isHeadquarters: false,
+    status: 'Active',
+  },
+  {
+    id: 'br_eastlegon_03',
+    name: 'East Legon Pop-Up',
+    code: 'ELG-03',
+    city: 'Accra',
+    address: 'Boundary Road, East Legon',
+    manager: 'Unassigned',
+    tillsCount: 0,
+    staffCount: 0,
+    openShifts: 0,
+    isHeadquarters: false,
+    status: 'Archived',
+  },
 ]
 
 const INITIAL_STAFF: StaffMember[] = [
-  { id: 'stf_1', name: 'Kwame Mensah', email: 'kwame@apextech.gh', avatar: STAFF_AVATARS.kofi, role: 'Owner', branches: ['All Branches'], mfaEnabled: true, status: 'Active' },
-  { id: 'stf_2', name: 'Ama Boateng', email: 'ama@apextech.gh', avatar: STAFF_AVATARS.abena, role: 'Branch Manager', branches: ['Osu Flagship'], mfaEnabled: true, status: 'Active' },
-  { id: 'stf_3', name: 'Emmanuel Tetteh', email: 'emmanuel@apextech.gh', avatar: STAFF_AVATARS.emmanuel, role: 'Branch Manager', branches: ['East Legon Branch'], mfaEnabled: true, status: 'Active' },
-  { id: 'stf_4', name: 'Kofi Addo', email: 'kofi.addo@apextech.gh', avatar: STAFF_AVATARS.kofi, role: 'Stockkeeper', branches: ['Osu Flagship', 'East Legon Branch'], mfaEnabled: false, status: 'Active' },
-  { id: 'stf_5', name: 'Grace Asante', email: 'grace@apextech.gh', avatar: STAFF_AVATARS.grace, role: 'Cashier', branches: ['East Legon Branch'], mfaEnabled: false, status: 'Active' },
-  { id: 'stf_6', name: 'Yaw Owusu', email: 'yaw.owusu@apextech.gh', role: 'Cashier', branches: ['Osu Flagship'], mfaEnabled: false, status: 'Invited' },
+  {
+    id: 'stf_01',
+    name: 'Kwame Asante',
+    email: 'owner@apexretail.example',
+    avatar: STAFF_AVATARS.emmanuel,
+    role: 'Owner',
+    branches: ['Osu Flagship Store', 'Airport City Mall'],
+    mfaEnabled: true,
+    status: 'Active',
+    acceptedAt: '2026-01-12T09:00:00Z',
+  },
+  {
+    id: 'stf_02',
+    name: 'Ama Osei',
+    email: 'ama.osei@apexretail.example',
+    avatar: STAFF_AVATARS.abena,
+    role: 'Branch Manager',
+    branches: ['Osu Flagship Store', 'Airport City Mall'],
+    mfaEnabled: true,
+    status: 'Active',
+    acceptedAt: '2026-02-04T11:30:00Z',
+  },
+  {
+    id: 'stf_03',
+    name: 'Kofi Mensah',
+    email: 'kofi.mensah@apexretail.example',
+    avatar: STAFF_AVATARS.kofi,
+    role: 'Cashier',
+    branches: ['Osu Flagship Store'],
+    mfaEnabled: false,
+    status: 'Active',
+    acceptedAt: '2026-03-18T08:15:00Z',
+  },
+  {
+    id: 'stf_04',
+    name: 'Yaw Boateng',
+    email: 'yaw.boateng@apexretail.example',
+    avatar: STAFF_AVATARS.kofi,
+    role: 'Stockkeeper',
+    branches: ['Osu Flagship Store', 'Airport City Mall'],
+    mfaEnabled: false,
+    status: 'Active',
+    acceptedAt: '2026-04-02T10:00:00Z',
+  },
+  {
+    id: 'stf_05',
+    name: 'Esi Tetteh',
+    email: 'esi.tetteh@apexretail.example',
+    avatar: STAFF_AVATARS.grace,
+    role: 'Cashier',
+    branches: ['Airport City Mall'],
+    mfaEnabled: false,
+    status: 'Invited',
+    invitedAt: '2026-12-01T14:00:00Z',
+    expiresAt: '2026-12-08T14:00:00Z',
+  },
+  {
+    id: 'stf_06',
+    name: 'Nii Armah',
+    email: 'nii.armah@apexretail.example',
+    avatar: STAFF_AVATARS.kofi,
+    role: 'Stockkeeper',
+    branches: ['Airport City Mall'],
+    mfaEnabled: false,
+    status: 'Expired',
+    invitedAt: '2026-11-10T09:00:00Z',
+    expiresAt: '2026-11-17T09:00:00Z',
+  },
 ]
 
-let seqTill = 5
-let seqProd = 100
-let seqMov = 891
-let seqTrf = 41
-let seqBranch = 3
-let seqStaff = 6
+const INITIAL_SUBSCRIPTION: SubscriptionState = {
+  planId: 'growth',
+  billingCycle: 'monthly',
+  status: 'Active',
+  trialEndsAt: '2026-12-16',
+  graceEndsAt: '2026-12-09',
+  nextBillingDate: '01 Jan 2027',
+  invoices: [
+    { id: 'INV-2026-11', date: '01 Nov 2026', plan: 'Growth (Monthly)', amount: 1150, status: 'Paid' },
+    { id: 'INV-2026-10', date: '01 Oct 2026', plan: 'Growth (Monthly)', amount: 1150, status: 'Paid' },
+    { id: 'INV-2026-09', date: '01 Sep 2026', plan: 'Growth (Monthly)', amount: 1150, status: 'Paid' },
+    { id: 'INV-2026-08', date: '01 Aug 2026', plan: 'Starter (Monthly)', amount: 450, status: 'Paid' },
+    { id: 'INV-2026-07', date: '01 Jul 2026', plan: 'Starter (Monthly)', amount: 450, status: 'Paid' },
+  ],
+}
 
-export function WorkspaceDataProvider({ children }: { children: React.ReactNode }) {
-  const [tills, setTills] = useState<TillDevice[]>(INITIAL_TILLS)
-  const [catalogue, setCatalogue] = useState<CatalogueItem[]>(INITIAL_CATALOGUE)
-  const [balances, setBalances] = useState<StockBalanceRow[]>(INITIAL_BALANCES)
-  const [movements, setMovements] = useState<StockMovementRow[]>(INITIAL_MOVEMENTS)
-  const [transfers, setTransfers] = useState<StockTransfer[]>(INITIAL_TRANSFERS)
-  const [branches, setBranches] = useState<BranchRow[]>(INITIAL_BRANCHES)
-  const [staff, setStaff] = useState<StaffMember[]>(INITIAL_STAFF)
+const INITIAL_AUDIT_LOGS: AuditEntry[] = [
+  {
+    id: 'AUD-1006',
+    timestamp: '2026-12-02T09:40:00Z',
+    category: 'Stock',
+    action: 'Transfer Dispatched',
+    summary: 'Dispatched 4 × MacBook Pro 14" M3 from Osu Flagship Store to Airport City Mall',
+    actor: 'Yaw Boateng',
+    role: 'Stockkeeper',
+    branchName: 'Osu Flagship Store',
+    entityRef: 'TRF-2026-089',
+  },
+  {
+    id: 'AUD-1005',
+    timestamp: '2026-12-01T14:00:00Z',
+    category: 'Staff',
+    action: 'Staff Invited',
+    summary: 'Invited Esi Tetteh (Cashier) to Airport City Mall',
+    actor: 'Kwame Asante',
+    role: 'Business owner',
+    branchName: 'Airport City Mall',
+    entityRef: 'stf_05',
+  },
+  {
+    id: 'AUD-1004',
+    timestamp: '2026-12-01T10:15:00Z',
+    category: 'Stock',
+    action: 'Delivery Posted',
+    summary: 'Posted GRN-2026-0040 from Accra Tech Distributors Ltd (14 units · GHS 132,000)',
+    actor: 'Yaw Boateng',
+    role: 'Stockkeeper',
+    branchName: 'Osu Flagship Store',
+    entityRef: 'GRN-2026-0040',
+  },
+  {
+    id: 'AUD-1003',
+    timestamp: '2026-11-30T17:15:00Z',
+    category: 'Exceptions',
+    action: 'Transfer Shortfall Flagged',
+    summary: '2 units missing on TRF-2026-088 (Logitech MX Master 3S Wireless Mouse)',
+    actor: 'Ama Osei',
+    role: 'Branch manager',
+    branchName: 'Airport City Mall',
+    entityRef: 'TRF-2026-088',
+  },
+  {
+    id: 'AUD-1002',
+    timestamp: '2026-11-30T14:40:00Z',
+    category: 'Stock',
+    action: 'Delivery Posted',
+    summary: 'Posted GRN-2026-0039 from West Africa IT Supply Co. (32 units · GHS 49,400)',
+    actor: 'Ama Osei',
+    role: 'Branch manager',
+    branchName: 'Airport City Mall',
+    entityRef: 'GRN-2026-0039',
+  },
+  {
+    id: 'AUD-1001',
+    timestamp: '2026-11-01T08:00:00Z',
+    category: 'Subscription',
+    action: 'Invoice Paid',
+    summary: 'Growth (Monthly) subscription renewed — INV-2026-11 (GHS 1,150)',
+    actor: 'Billing System',
+    role: 'Platform',
+    branchName: 'All Branches',
+    entityRef: 'INV-2026-11',
+  },
+]
 
-  // Tills
-  const enrolTill = useCallback(
-    (input: { name: string; branchId: string; branchName: string; branchCode: string }) => {
-      seqTill += 1
-      const prefix = input.branchCode.split('-')[0] || 'OSU'
-      const code = `${prefix}-TILL-0${seqTill}`
-      const token = `POS-${prefix}-${seqTill}9X4-AUTH`
-      const till: TillDevice = {
-        id: `till_${seqTill}`,
-        name: input.name,
-        code,
-        receiptPrefix: `REC-${prefix}-${seqTill}`,
-        branchId: input.branchId,
-        branchName: input.branchName,
-        status: 'Online',
-        lastSync: 'Just now',
-        queuedEvents: 0,
-        ackedToday: 0,
-        authExpiry: '15 Dec 2026',
-        appVersion: 'v1.4.2',
+const INITIAL_EXCEPTIONS: ExceptionItem[] = [
+  {
+    id: 'EXC-401',
+    type: 'Sync Failure',
+    severity: 'High',
+    status: 'Open',
+    branchName: 'Airport City Mall',
+    referenceId: 'AIR-TILL-01',
+    summary: '6 offline receipts queued for >45 mins on Airport Kiosk 1',
+    details: 'Till lost network connectivity during peak lunch checkout. Receipts are safely stored locally and require sync verification.',
+    createdAt: '2026-12-02T09:50:00Z',
+    reportedBy: 'Sync Monitor',
+  },
+  {
+    id: 'EXC-402',
+    type: 'Disputed Sale',
+    severity: 'Medium',
+    status: 'Under Review',
+    branchName: 'Osu Flagship Store',
+    referenceId: 'OSU01-00412',
+    summary: 'Customer reported double MoMo charge on ThinkPad X1 Carbon purchase',
+    details: 'Cashier Kofi Mensah verified single POS receipt issued; awaiting MoMo settlement statement check before refund decision.',
+    createdAt: '2026-12-01T16:20:00Z',
+    reportedBy: 'Ama Osei',
+  },
+  {
+    id: 'EXC-403',
+    type: 'Negative Stock',
+    severity: 'High',
+    status: 'Open',
+    branchName: 'Airport City Mall',
+    referenceId: 'ACC-MX3S-MS',
+    summary: 'Transfer shortfall pushed MX Master 3S count below safety threshold',
+    details: 'TRF-2026-088 arrived with 8 instead of 10 units while 2 units were sold offline prior to receiving.',
+    createdAt: '2026-12-01T17:30:00Z',
+    reportedBy: 'Inventory Guard',
+  },
+  {
+    id: 'EXC-404',
+    type: 'Manual Adjustment',
+    severity: 'Low',
+    status: 'Resolved',
+    branchName: 'Osu Flagship Store',
+    referenceId: 'ADJ-2026-118',
+    summary: 'Damaged monitor stand write-off (-1 unit)',
+    details: 'Display unit sustained transit scratch during showroom rearrangement.',
+    createdAt: '2026-11-29T11:10:00Z',
+    reportedBy: 'Yaw Boateng',
+    decisionNote: 'Verified against incident photo and approved write-off.',
+    resolvedBy: 'Kwame Asante',
+    resolvedAt: '2026-11-29T13:05:00Z',
+  },
+]
+
+const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
+  {
+    id: 'biz_apex_01',
+    name: 'Apex Computers & IT Retail',
+    slug: 'apex-computers',
+    ownerName: 'Kwame Asante',
+    ownerEmail: 'owner@apexretail.example',
+    country: 'Ghana',
+    currency: 'GHS',
+    planId: 'growth',
+    status: 'Active',
+    activeShops: 2,
+    maxShops: 3,
+    activeTills: 3,
+    onlineTills: 2,
+    pendingSyncEvents: 6,
+    mrr: 1150,
+    createdAt: '2026-01-12',
+    lastActivityAt: '2 mins ago',
+    healthStatus: 'Degraded',
+  },
+  {
+    id: 'biz_kumasi_02',
+    name: 'Ashanti Workstation Hub',
+    slug: 'ashanti-workstations',
+    ownerName: 'Akosua Mensah',
+    ownerEmail: 'akosua@ashantiworkstations.example',
+    country: 'Ghana',
+    currency: 'GHS',
+    planId: 'enterprise',
+    status: 'Active',
+    activeShops: 6,
+    maxShops: 10,
+    activeTills: 14,
+    onlineTills: 14,
+    pendingSyncEvents: 0,
+    mrr: 2800,
+    createdAt: '2025-09-03',
+    lastActivityAt: '1 min ago',
+    healthStatus: 'Healthy',
+  },
+  {
+    id: 'biz_tema_03',
+    name: 'Harbour Tech Gadgets',
+    slug: 'harbour-tech',
+    ownerName: 'Daniel Ofori',
+    ownerEmail: 'daniel@harbourtech.example',
+    country: 'Ghana',
+    currency: 'GHS',
+    planId: 'starter',
+    status: 'Past Due',
+    activeShops: 1,
+    maxShops: 1,
+    activeTills: 2,
+    onlineTills: 1,
+    pendingSyncEvents: 12,
+    mrr: 450,
+    createdAt: '2026-05-19',
+    lastActivityAt: '3 hours ago',
+    healthStatus: 'Degraded',
+  },
+  {
+    id: 'biz_takoradi_04',
+    name: 'Western Digital Mart',
+    slug: 'western-digital-mart',
+    ownerName: 'Grace Appiah',
+    ownerEmail: 'grace@wdmart.example',
+    country: 'Ghana',
+    currency: 'GHS',
+    planId: 'growth',
+    status: 'Trial',
+    activeShops: 2,
+    maxShops: 3,
+    activeTills: 2,
+    onlineTills: 2,
+    pendingSyncEvents: 0,
+    mrr: 0,
+    createdAt: '2026-11-26',
+    lastActivityAt: '18 mins ago',
+    healthStatus: 'Healthy',
+  },
+  {
+    id: 'biz_tamale_05',
+    name: 'Northern Compute Solutions',
+    slug: 'northern-compute',
+    ownerName: 'Ibrahim Fuseini',
+    ownerEmail: 'ibrahim@northerncompute.example',
+    country: 'Ghana',
+    currency: 'GHS',
+    planId: 'starter',
+    status: 'Suspended',
+    activeShops: 1,
+    maxShops: 1,
+    activeTills: 1,
+    onlineTills: 0,
+    pendingSyncEvents: 0,
+    mrr: 0,
+    createdAt: '2026-03-08',
+    lastActivityAt: '9 days ago',
+    healthStatus: 'Critical',
+  },
+]
+
+interface PersistedWorkspace {
+  tills: TillDevice[]
+  deliveries: StockDelivery[]
+  transfers: StockTransfer[]
+  branches: BranchRow[]
+  staff: StaffMember[]
+  subscription: SubscriptionState
+  auditLogs: AuditEntry[]
+  exceptions: ExceptionItem[]
+  platformBusinesses: PlatformBusinessAccount[]
+  supportSessions: SupportAccessSession[]
+}
+
+function defaultWorkspace(): PersistedWorkspace {
+  return {
+    tills: INITIAL_TILLS,
+    deliveries: INITIAL_DELIVERIES,
+    transfers: INITIAL_TRANSFERS,
+    branches: INITIAL_BRANCHES,
+    staff: INITIAL_STAFF,
+    subscription: INITIAL_SUBSCRIPTION,
+    auditLogs: INITIAL_AUDIT_LOGS,
+    exceptions: INITIAL_EXCEPTIONS,
+    platformBusinesses: INITIAL_PLATFORM_BUSINESSES,
+    supportSessions: [],
+  }
+}
+
+function loadWorkspace(): PersistedWorkspace {
+  if (typeof window === 'undefined') return defaultWorkspace()
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_STORAGE_KEY)
+    if (!raw) return defaultWorkspace()
+    const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>
+    const base = defaultWorkspace()
+    return {
+      tills: parsed.tills ?? base.tills,
+      deliveries: parsed.deliveries ?? base.deliveries,
+      transfers: parsed.transfers ?? base.transfers,
+      branches: parsed.branches ?? base.branches,
+      staff: parsed.staff ?? base.staff,
+      subscription: parsed.subscription ?? base.subscription,
+      auditLogs: parsed.auditLogs ?? base.auditLogs,
+      exceptions: parsed.exceptions ?? base.exceptions,
+      platformBusinesses: parsed.platformBusinesses ?? base.platformBusinesses,
+      supportSessions: parsed.supportSessions ?? base.supportSessions,
+    }
+  } catch {
+    return defaultWorkspace()
+  }
+}
+
+function mapDemoMovementType(
+  type: string,
+): StockMovementRow['type'] {
+  if (type === 'Opening Stock') return 'Opening Stock'
+  if (type === 'Stock Count') return 'Stock Count'
+  if (type === 'Refund') return 'Refund'
+  if (type === 'Sale') return 'Sale'
+  if (type === 'Transfer') return 'Transfer'
+  if (type === 'Damaged') return 'Damaged'
+  if (type === 'Adjusted') return 'Adjusted'
+  return 'Received'
+}
+
+export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
+  const { session, user } = useAuth()
+  const { state: demoState, mutate: demoMutate } = useDemo()
+  const [ws, setWs] = useState<PersistedWorkspace>(loadWorkspace)
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(ws))
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [ws])
+
+  const currentActor = user?.fullName || 'Kwame Asante'
+  const currentRole = session?.activeBusiness.role
+    ? ROLE_LABELS[session.activeBusiness.role]
+    : 'Business owner'
+
+  const logAudit = useCallback(
+    (
+      entry: Omit<AuditEntry, 'id' | 'timestamp' | 'actor' | 'role'> & {
+        actor?: string
+        role?: string
+      },
+    ) => {
+      const nextEntry: AuditEntry = {
+        id: `AUD-${Date.now().toString().slice(-6)}`,
+        timestamp: new Date().toISOString(),
+        category: entry.category,
+        action: entry.action,
+        summary: entry.summary,
+        actor: entry.actor || currentActor,
+        role: entry.role || currentRole,
+        branchName: entry.branchName,
+        entityRef: entry.entityRef,
+        details: entry.details,
       }
-      setTills((prev) => [till, ...prev])
-      return { till, token }
+      setWs((prev) => ({ ...prev, auditLogs: [nextEntry, ...prev.auditLogs].slice(0, 250) }))
     },
-    [],
+    [currentActor, currentRole],
   )
 
-  const syncTill = useCallback((tillId: string) => {
-    setTills((prev) =>
-      prev.map((t) =>
+  const currentPlan = useMemo(
+    () => SUBSCRIPTION_PLANS.find((p) => p.id === ws.subscription.planId) || SUBSCRIPTION_PLANS[1],
+    [ws.subscription.planId],
+  )
+  const isCheckoutBlocked =
+    ws.subscription.status === 'Suspended' || ws.subscription.status === 'Cancelled'
+  const isCreationBlocked =
+    ws.subscription.status === 'Suspended' || ws.subscription.status === 'Cancelled'
+
+  // Live catalogue bridged from DemoProvider (includes newly created products + live stock totals)
+  const catalogue: CatalogueItem[] = useMemo(() => {
+    return demoState.products.map((p) => {
+      const totalStock = demoState.balances
+        .filter((b) => b.productId === p.id)
+        .reduce((sum, b) => sum + b.onHand, 0)
+      return {
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        barcode: p.barcode,
+        category: p.category,
+        price: p.price,
+        stock: totalStock,
+        reorderThreshold: p.reorderThreshold,
+        trackStock: p.trackStock,
+        status: p.status,
+        image: p.image,
+      }
+    })
+  }, [demoState.products, demoState.balances])
+
+  // Live stock balances bridged from DemoProvider
+  const balances: StockBalanceRow[] = useMemo(() => {
+    return demoState.balances.map((b) => ({
+      id: b.id,
+      productId: b.productId,
+      productName: b.productName,
+      sku: b.sku,
+      image: b.image,
+      branchId: b.branchId,
+      branchName: b.branchName,
+      onHand: b.onHand,
+      reorder: b.reorder,
+      revision: b.revision,
+    }))
+  }, [demoState.balances])
+
+  // Live stock movements bridged from DemoProvider
+  const movements: StockMovementRow[] = useMemo(() => {
+    return demoState.movements.map((m) => ({
+      ref: m.ref,
+      productName: m.productName,
+      sku: m.sku,
+      image: m.image,
+      branchId: m.branchId,
+      branchName: m.branchName,
+      type: mapDemoMovementType(m.type),
+      qtyChange: m.qtyChange,
+      balanceAfter: m.balanceAfter,
+      actor: m.actor,
+      time: m.time,
+      note: m.reason,
+    }))
+  }, [demoState.movements])
+
+  // Live branch open shift counts derived from DemoProvider shifts
+  const branches: BranchRow[] = useMemo(() => {
+    return ws.branches.map((b) => {
+      const openShiftsCount = demoState.shifts.filter((s) => !s.closedAt && s.branchId === b.id).length
+      const activeTillsCount = ws.tills.filter((t) => t.branchId === b.id && t.status !== 'Revoked').length
+      const assignedStaffCount = ws.staff.filter(
+        (s) => s.status === 'Active' && s.branches.includes(b.name),
+      ).length
+      return {
+        ...b,
+        openShifts: openShiftsCount,
+        tillsCount: activeTillsCount,
+        staffCount: assignedStaffCount,
+      }
+    })
+  }, [ws.branches, ws.tills, ws.staff, demoState.shifts])
+
+  // --- Tills ---
+  const enrolTill: WorkspaceDataContextValue['enrolTill'] = (input) => {
+    const num = String(ws.tills.length + 1).padStart(2, '0')
+    const shortPrefix = input.branchCode.split('-')[0] || 'POS'
+    const newTill: TillDevice = {
+      id: `till_${Date.now()}`,
+      name: input.name,
+      code: `${shortPrefix}-TILL-${num}`,
+      receiptPrefix: `${shortPrefix}${num}`,
+      branchId: input.branchId,
+      branchName: input.branchName,
+      status: 'Online',
+      lastSync: 'Just now',
+      queuedEvents: 0,
+      ackedToday: 0,
+      authExpiry: '2027-12-01',
+      appVersion: 'v2.4.1',
+    }
+    const token = `POS-ENROL-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`
+    setWs((prev) => ({ ...prev, tills: [newTill, ...prev.tills] }))
+    logAudit({
+      category: 'Branches',
+      action: 'Till Enrolled',
+      summary: `Enrolled till "${newTill.name}" (${newTill.code}) at ${newTill.branchName}`,
+      branchName: newTill.branchName,
+      entityRef: newTill.code,
+    })
+    return { till: newTill, token }
+  }
+
+  const syncTill = (tillId: string) => {
+    const target = ws.tills.find((t) => t.id === tillId)
+    setWs((prev) => ({
+      ...prev,
+      tills: prev.tills.map((t) =>
         t.id === tillId
           ? {
               ...t,
@@ -138,328 +822,1077 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
             }
           : t,
       ),
-    )
-  }, [])
+    }))
+    if (target) {
+      logAudit({
+        category: 'Sales',
+        action: 'Till Synced',
+        summary: `Synced ${target.queuedEvents} queued events from ${target.code} (${target.branchName})`,
+        branchName: target.branchName,
+        entityRef: target.code,
+      })
+    }
+  }
 
-  const toggleRevokeTill = useCallback((tillId: string) => {
+  const toggleRevokeTill = (tillId: string): TillStatus => {
     let nextStatus: TillStatus = 'Revoked'
-    setTills((prev) =>
-      prev.map((t) => {
+    const target = ws.tills.find((t) => t.id === tillId)
+    setWs((prev) => ({
+      ...prev,
+      tills: prev.tills.map((t) => {
         if (t.id !== tillId) return t
         nextStatus = t.status === 'Revoked' ? 'Online' : 'Revoked'
         return {
           ...t,
           status: nextStatus,
-          lastSync: nextStatus === 'Online' ? 'Just now' : t.lastSync,
-          authExpiry: nextStatus === 'Online' ? '15 Dec 2026' : 'Revoked',
+          authExpiry: nextStatus === 'Revoked' ? 'Revoked' : '2027-12-01',
         }
       }),
-    )
-    return nextStatus
-  }, [])
-
-  // Catalogue
-  const addProduct = useCallback((input: Omit<CatalogueItem, 'id' | 'status'>) => {
-    seqProd += 1
-    const created: CatalogueItem = {
-      ...input,
-      id: `prod_custom_${seqProd}`,
-      status: 'Active',
-    }
-    setCatalogue((prev) => [created, ...prev])
-    return created
-  }, [])
-
-  const updateProduct = useCallback((id: string, input: Partial<CatalogueItem>) => {
-    setCatalogue((prev) => prev.map((i) => (i.id === id ? { ...i, ...input } : i)))
-  }, [])
-
-  const toggleProductStatus = useCallback((id: string) => {
-    let next: 'Active' | 'Retired' = 'Retired'
-    setCatalogue((prev) =>
-      prev.map((i) => {
-        if (i.id !== id) return i
-        next = i.status === 'Active' ? 'Retired' : 'Active'
-        return { ...i, status: next }
-      }),
-    )
-    return next
-  }, [])
-
-  const importSampleCsv = useCallback(() => {
-    seqProd += 1
-    const imported: CatalogueItem = {
-      id: `prod_csv_${seqProd}`,
-      name: 'ASUS ROG Zephyrus G14',
-      sku: 'SKU-LPT-ASUSG14',
-      barcode: '8901001009',
-      category: 'Laptops',
-      price: 16800,
-      stock: 4,
-      reorderThreshold: 5,
-      trackStock: true,
-      status: 'Active',
-      image: PRODUCT_IMAGES.dellXps,
-    }
-    setCatalogue((prev) => (prev.some((p) => p.sku === imported.sku) ? prev : [imported, ...prev]))
-  }, [])
-
-  // Inventory
-  const postStockMovement = useCallback(
-    (input: {
-      balanceId: string
-      mode: 'receive' | 'adjust'
-      qty: number
-      reason: string
-      actor: string
-    }) => {
-      const target = balances.find((b) => b.id === input.balanceId)
-      if (!target) return null
-
-      const delta = input.mode === 'receive' ? Math.abs(input.qty) : input.qty
-      const newBalance = target.onHand + delta
-      seqMov += 1
-      const ref = `MOV-0${seqMov}`
-
-      setBalances((prev) =>
-        prev.map((b) =>
-          b.id === target.id ? { ...b, onHand: newBalance, revision: b.revision + 1 } : b,
-        ),
-      )
-
-      const row: StockMovementRow = {
-        ref,
-        productName: target.productName,
-        sku: target.sku,
-        image: target.image,
-        branchId: target.branchId,
+    }))
+    if (target) {
+      logAudit({
+        category: 'Branches',
+        action: nextStatus === 'Revoked' ? 'Till Revoked' : 'Till Re-authorised',
+        summary: `${nextStatus === 'Revoked' ? 'Revoked' : 'Re-authorised'} till ${target.code} (${target.branchName})`,
         branchName: target.branchName,
-        type:
-          input.mode === 'receive'
-            ? 'Received'
-            : input.reason === 'Damaged Stock'
-              ? 'Damaged'
-              : 'Adjusted',
-        qtyChange: delta,
-        balanceAfter: newBalance,
-        actor: input.actor,
-        time: 'Just now',
-      }
-      setMovements((prev) => [row, ...prev])
-      return { ref, productName: target.productName, branchName: target.branchName, newBalance, delta }
-    },
-    [balances],
-  )
+        entityRef: target.code,
+      })
+    }
+    return nextStatus
+  }
 
-  // Transfers
-  const createTransfer = useCallback(
-    (input: {
-      productName: string
-      sku: string
-      image: string
-      fromBranch: string
-      toBranch: string
-      qty: number
-      actor: string
-    }) => {
-      seqTrf += 1
-      const created: StockTransfer = {
-        id: `TRF-2026-0${seqTrf}`,
-        productName: input.productName,
-        sku: input.sku,
-        image: input.image,
-        fromBranch: input.fromBranch,
-        toBranch: input.toBranch,
-        dispatchedQty: input.qty,
-        receivedQty: null,
-        status: 'Draft',
-        updatedAt: 'Just now',
-        actor: input.actor,
-      }
-      setTransfers((prev) => [created, ...prev])
-      return created
-    },
-    [],
-  )
+  // --- Catalogue (writes straight into DemoProvider so POS & Inventory see it immediately!) ---
+  const addProduct: WorkspaceDataContextValue['addProduct'] = (input) => {
+    const id = `p_${Date.now()}`
+    const newItem: CatalogueItem = { ...input, id, status: 'Active' }
+    const sessionBranches = session?.activeBusiness.branches ?? []
+    const primaryBranchId = session?.activeBranch?.id || sessionBranches[0]?.id || 'br_osu_01'
 
-  const dispatchTransfer = useCallback((id: string) => {
-    setTransfers((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, status: 'Dispatched', updatedAt: 'Just now' } : t)),
-    )
-  }, [])
-
-  const receiveTransfer = useCallback(
-    (id: string, acceptedQty: number) => {
-      const target = transfers.find((t) => t.id === id)
-      const dispatched = target?.dispatchedQty ?? acceptedQty
-      const clamped = Math.max(0, Math.min(dispatched, acceptedQty))
-      const isShortfall = clamped < dispatched
-
-      setTransfers((prev) =>
-        prev.map((t) =>
-          t.id === id
-            ? {
-                ...t,
-                receivedQty: clamped,
-                status: isShortfall ? 'Shortfall' : 'Received',
-                updatedAt: 'Just now',
-              }
-            : t,
-        ),
-      )
-      return { isShortfall, shortfall: dispatched - clamped }
-    },
-    [transfers],
-  )
-
-  const resolveShortfall = useCallback((id: string) => {
-    setTransfers((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, status: 'Received', updatedAt: 'Just now' } : t)),
-    )
-  }, [])
-
-  // Branches
-  const addBranch = useCallback(
-    (input: { name: string; code: string; city: string; address: string; manager: string }) => {
-      seqBranch += 1
-      const created: BranchRow = {
-        id: `br_${seqBranch}`,
-        name: input.name,
-        code: input.code || `BR-0${seqBranch}`,
-        city: input.city || 'Accra',
-        address: input.address,
-        manager: input.manager || 'Unassigned',
-        tillsCount: 0,
-        staffCount: 1,
-        openShifts: 0,
-        isHeadquarters: false,
-        status: 'Active',
-      }
-      setBranches((prev) => [...prev, created])
-      return created
-    },
-    [],
-  )
-
-  const updateBranch = useCallback((id: string, input: Partial<BranchRow>) => {
-    setBranches((prev) => prev.map((b) => (b.id === id ? { ...b, ...input } : b)))
-  }, [])
-
-  const toggleArchiveBranch = useCallback(
-    (id: string) => {
-      const br = branches.find((b) => b.id === id)
-      if (!br) return { ok: false, message: 'Branch not found.' }
-      const activeCount = branches.filter((b) => b.status === 'Active').length
-      if (br.status === 'Active' && br.openShifts > 0) {
+    demoMutate((current) => {
+      const nextProducts = [
+        {
+          id,
+          name: input.name,
+          sku: input.sku,
+          barcode: input.barcode,
+          category: input.category,
+          price: input.price,
+          image: input.image,
+          reorderThreshold: input.reorderThreshold,
+          trackStock: input.trackStock,
+          status: 'Active' as const,
+        },
+        ...current.products,
+      ]
+      const newBalances = sessionBranches.map((br) => {
+        const initialQty = br.id === primaryBranchId ? Math.max(0, input.stock) : 0
         return {
-          ok: false,
-          message: `Cannot archive ${br.name}: close ${br.openShifts} open shift first.`,
+          id: `bal_${id}_${br.id}`,
+          branchId: br.id,
+          branchName: br.name,
+          productId: id,
+          productName: input.name,
+          sku: input.sku,
+          image: input.image,
+          onHand: initialQty,
+          reorder: input.reorderThreshold,
+          revision: 1,
+          initialized: initialQty > 0,
         }
-      }
-      if (br.status === 'Archived' && activeCount >= PLAN_MAX_SHOPS) {
-        return {
-          ok: false,
-          message: `Cannot reactivate ${br.name}: plan limit (${PLAN_MAX_SHOPS} active shops) reached.`,
-        }
-      }
-      const next = br.status === 'Active' ? 'Archived' : 'Active'
-      setBranches((prev) => prev.map((b) => (b.id === id ? { ...b, status: next } : b)))
+      })
+      const newMovements =
+        input.stock > 0
+          ? [
+              {
+                ref: `INIT-${Date.now().toString().slice(-5)}`,
+                branchId: primaryBranchId,
+                branchName:
+                  sessionBranches.find((b) => b.id === primaryBranchId)?.name || 'Osu Flagship Store',
+                productName: input.name,
+                sku: input.sku,
+                image: input.image,
+                type: 'Opening Stock' as const,
+                qtyChange: input.stock,
+                balanceAfter: input.stock,
+                actor: currentActor,
+                time: 'Just now',
+                reason: 'Initial stock on product creation',
+              },
+              ...current.movements,
+            ]
+          : current.movements
+
       return {
-        ok: true,
-        message: `${br.name} ${next === 'Archived' ? 'archived (history preserved)' : 'reactivated'}.`,
+        ...current,
+        products: nextProducts,
+        balances: [...newBalances, ...current.balances],
+        movements: newMovements,
       }
-    },
-    [branches],
-  )
+    })
 
-  // Staff
-  const inviteStaff = useCallback(
-    (input: { name: string; email: string; role: StaffMember['role']; branches: string[] }) => {
-      seqStaff += 1
-      const created: StaffMember = {
-        id: `stf_${seqStaff}`,
-        name: input.name,
-        email: input.email,
-        role: input.role,
-        branches: input.branches,
-        mfaEnabled: false,
-        status: 'Invited',
+    logAudit({
+      category: 'Catalogue',
+      action: 'Product Created',
+      summary: `Created "${input.name}" (${input.sku}) at ${session?.activeBusiness.currency || 'GHS'} ${input.price.toFixed(2)}`,
+      branchName: session?.activeBranch?.name || 'All Branches',
+      entityRef: input.sku,
+    })
+
+    return newItem
+  }
+
+  const updateProduct: WorkspaceDataContextValue['updateProduct'] = (id, input) => {
+    demoMutate((current) => ({
+      ...current,
+      products: current.products.map((p) => (p.id === id ? { ...p, ...input } : p)),
+      balances: current.balances.map((b) =>
+        b.productId === id
+          ? {
+              ...b,
+              productName: input.name ?? b.productName,
+              sku: input.sku ?? b.sku,
+              image: input.image ?? b.image,
+              reorder: input.reorderThreshold ?? b.reorder,
+            }
+          : b,
+      ),
+    }))
+    logAudit({
+      category: 'Catalogue',
+      action: 'Product Updated',
+      summary: `Updated product ${input.name || id}`,
+      branchName: 'All Branches',
+      entityRef: input.sku || id,
+    })
+  }
+
+  const toggleProductStatus = (id: string): 'Active' | 'Retired' => {
+    const existing = demoState.products.find((p) => p.id === id)
+    const nextStatus: 'Active' | 'Retired' = existing?.status === 'Active' ? 'Retired' : 'Active'
+    demoMutate((current) => ({
+      ...current,
+      products: current.products.map((p) => (p.id === id ? { ...p, status: nextStatus } : p)),
+    }))
+    logAudit({
+      category: 'Catalogue',
+      action: nextStatus === 'Retired' ? 'Product Retired' : 'Product Reactivated',
+      summary: `${nextStatus === 'Retired' ? 'Retired' : 'Reactivated'} "${existing?.name || id}"`,
+      branchName: 'All Branches',
+      entityRef: existing?.sku || id,
+    })
+    return nextStatus
+  }
+
+  const importProductsBatch: WorkspaceDataContextValue['importProductsBatch'] = (items) => {
+    const created: CatalogueItem[] = []
+    const sessionBranches = session?.activeBusiness.branches ?? []
+    const primaryBranchId = session?.activeBranch?.id || sessionBranches[0]?.id || 'br_osu_01'
+
+    demoMutate((current) => {
+      const nextProducts = [...current.products]
+      const nextBalances = [...current.balances]
+
+      items.forEach((item, idx) => {
+        const id = `p_csv_${Date.now()}_${idx}`
+        created.push({ ...item, id, status: 'Active' })
+        nextProducts.unshift({
+          id,
+          name: item.name,
+          sku: item.sku,
+          barcode: item.barcode,
+          category: item.category,
+          price: item.price,
+          image: item.image,
+          reorderThreshold: item.reorderThreshold,
+          trackStock: item.trackStock,
+          status: 'Active',
+        })
+        sessionBranches.forEach((br) => {
+          const initialQty = br.id === primaryBranchId ? Math.max(0, item.stock) : 0
+          nextBalances.unshift({
+            id: `bal_${id}_${br.id}`,
+            branchId: br.id,
+            branchName: br.name,
+            productId: id,
+            productName: item.name,
+            sku: item.sku,
+            image: item.image,
+            onHand: initialQty,
+            reorder: item.reorderThreshold,
+            revision: 1,
+            initialized: initialQty > 0,
+          })
+        })
+      })
+
+      return { ...current, products: nextProducts, balances: nextBalances }
+    })
+
+    logAudit({
+      category: 'Catalogue',
+      action: 'CSV Catalogue Imported',
+      summary: `Imported ${created.length} products via CSV upload`,
+      branchName: 'All Branches',
+      entityRef: `CSV-${created.length}`,
+    })
+    return created
+  }
+
+  const importSampleCsv = () => {
+    importProductsBatch([
+      {
+        name: 'Anker 737 PowerCore 24K Power Bank',
+        sku: 'ACC-ANK-737',
+        barcode: '5901234567901',
+        category: 'Accessories',
+        price: 1850,
+        stock: 15,
+        reorderThreshold: 5,
+        trackStock: true,
+        image: PRODUCT_IMAGES.nvmeSsd,
+      },
+      {
+        name: 'ASUS ROG Strix 27" 1440p 180Hz Monitor',
+        sku: 'MON-ROG-27Q',
+        barcode: '5901234567902',
+        category: 'Monitors',
+        price: 5900,
+        stock: 7,
+        reorderThreshold: 3,
+        trackStock: true,
+        image: PRODUCT_IMAGES.monitorUltrawide,
+      },
+    ])
+  }
+
+  // --- Complete Multi-Product Stock Receiving ---
+  const receiveDelivery: WorkspaceDataContextValue['receiveDelivery'] = (input) => {
+    const grnId = `GRN-2026-${String(ws.deliveries.length + 41).padStart(4, '0')}`
+    const nowIso = new Date().toISOString()
+
+    const resolvedLines: DeliveryLine[] = input.lines.map((line) => {
+      const prod = demoState.products.find((p) => p.id === line.productId)
+      return {
+        productId: line.productId,
+        productName: prod?.name || 'Hardware Item',
+        sku: prod?.sku || line.productId,
+        image: prod?.image || PRODUCT_IMAGES.macbook,
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        lineTotal: Number((line.quantity * line.unitCost).toFixed(2)),
       }
-      setStaff((prev) => [created, ...prev])
-      return created
+    })
+
+    const totalUnits = resolvedLines.reduce((s, l) => s + l.quantity, 0)
+    const totalCost = resolvedLines.reduce((s, l) => s + l.lineTotal, 0)
+
+    const delivery: StockDelivery = {
+      id: grnId,
+      supplier: input.supplier.trim(),
+      deliveryReference: input.deliveryReference.trim() || grnId,
+      branchId: input.branchId,
+      branchName: input.branchName,
+      receivedBy: input.actor,
+      receivedAt: nowIso,
+      notes: input.notes.trim(),
+      lines: resolvedLines,
+      totalUnits,
+      totalCost,
+      status: 'Posted',
+    }
+
+    demoMutate((current) => {
+      const nextBalances = [...current.balances]
+      const nextMovements = [...current.movements]
+
+      resolvedLines.forEach((line) => {
+        const idx = nextBalances.findIndex(
+          (b) => b.productId === line.productId && b.branchId === input.branchId,
+        )
+        let newBalance = line.quantity
+        if (idx >= 0) {
+          newBalance = nextBalances[idx].onHand + line.quantity
+          nextBalances[idx] = {
+            ...nextBalances[idx],
+            onHand: newBalance,
+            revision: nextBalances[idx].revision + 1,
+            initialized: true,
+          }
+        } else {
+          const prod = current.products.find((p) => p.id === line.productId)
+          nextBalances.unshift({
+            id: `bal_${line.productId}_${input.branchId}`,
+            branchId: input.branchId,
+            branchName: input.branchName,
+            productId: line.productId,
+            productName: line.productName,
+            sku: line.sku,
+            image: line.image,
+            onHand: newBalance,
+            reorder: prod?.reorderThreshold ?? 5,
+            revision: 1,
+            initialized: true,
+          })
+        }
+
+        nextMovements.unshift({
+          ref: grnId,
+          branchId: input.branchId,
+          branchName: input.branchName,
+          productName: line.productName,
+          sku: line.sku,
+          image: line.image,
+          type: 'Received',
+          qtyChange: line.quantity,
+          balanceAfter: newBalance,
+          actor: input.actor,
+          time: 'Just now',
+          reason: `${input.supplier} (${delivery.deliveryReference}) · Unit cost ${line.unitCost.toFixed(2)}`,
+        })
+      })
+
+      return { ...current, balances: nextBalances, movements: nextMovements }
+    })
+
+    setWs((prev) => ({ ...prev, deliveries: [delivery, ...prev.deliveries] }))
+    logAudit({
+      category: 'Stock',
+      action: 'Delivery Received',
+      summary: `Posted ${grnId} from ${delivery.supplier} (${resolvedLines.length} products, +${totalUnits} units)`,
+      actor: input.actor,
+      branchName: input.branchName,
+      entityRef: grnId,
+      details: `Ref: ${delivery.deliveryReference} · Total cost: ${totalCost.toFixed(2)}`,
+    })
+
+    return delivery
+  }
+
+  // --- Single Stock Movement (Adjust / Legacy Receive) ---
+  const postStockMovement: WorkspaceDataContextValue['postStockMovement'] = ({
+    balanceId,
+    mode,
+    qty,
+    reason,
+    actor,
+  }) => {
+    const target = demoState.balances.find((b) => b.id === balanceId)
+    if (!target) return null
+    const delta = mode === 'receive' ? Math.abs(qty) : qty
+    const newBalance = target.onHand + delta
+    const ref = `${mode === 'receive' ? 'RCV' : 'ADJ'}-${Math.floor(1000 + Math.random() * 9000)}`
+    const movementType =
+      mode === 'receive'
+        ? ('Received' as const)
+        : reason.toLowerCase().includes('damag')
+          ? ('Damaged' as const)
+          : ('Adjusted' as const)
+
+    demoMutate((current) => ({
+      ...current,
+      balances: current.balances.map((b) =>
+        b.id === balanceId
+          ? { ...b, onHand: Math.max(0, newBalance), revision: b.revision + 1, initialized: true }
+          : b,
+      ),
+      movements: [
+        {
+          ref,
+          branchId: target.branchId,
+          branchName: target.branchName,
+          productName: target.productName,
+          sku: target.sku,
+          image: target.image,
+          type: movementType,
+          qtyChange: delta,
+          balanceAfter: Math.max(0, newBalance),
+          actor,
+          time: 'Just now',
+          reason,
+        },
+        ...current.movements,
+      ],
+    }))
+
+    logAudit({
+      category: 'Stock',
+      action: mode === 'receive' ? 'Stock Received' : 'Stock Adjusted',
+      summary: `${delta > 0 ? '+' : ''}${delta} × ${target.productName} at ${target.branchName} (${reason})`,
+      actor,
+      branchName: target.branchName,
+      entityRef: ref,
+    })
+
+    if (mode === 'adjust' && (newBalance < 0 || Math.abs(delta) >= 5)) {
+      const exc: ExceptionItem = {
+        id: `EXC-${Date.now().toString().slice(-4)}`,
+        type: newBalance < 0 ? 'Negative Stock' : 'Manual Adjustment',
+        severity: newBalance < 0 ? 'High' : 'Medium',
+        status: 'Open',
+        branchName: target.branchName,
+        referenceId: ref,
+        summary: `${newBalance < 0 ? 'Negative stock triggered' : 'Large manual adjustment'} on ${target.productName} (${delta > 0 ? '+' : ''}${delta})`,
+        details: `Reason recorded by ${actor}: "${reason}".`,
+        createdAt: new Date().toISOString(),
+        reportedBy: actor,
+      }
+      setWs((prev) => ({ ...prev, exceptions: [exc, ...prev.exceptions] }))
+    }
+
+    return {
+      ref,
+      productName: target.productName,
+      branchName: target.branchName,
+      newBalance: Math.max(0, newBalance),
+      delta,
+    }
+  }
+
+  // --- Transfers ---
+  const createTransfer: WorkspaceDataContextValue['createTransfer'] = (input) => {
+    const newTransfer: StockTransfer = {
+      id: `TRF-2026-0${ws.transfers.length + 90}`,
+      productName: input.productName,
+      sku: input.sku,
+      image: input.image,
+      fromBranch: input.fromBranch,
+      toBranch: input.toBranch,
+      dispatchedQty: input.qty,
+      receivedQty: null,
+      status: 'Draft',
+      updatedAt: 'Just now',
+      actor: input.actor,
+    }
+    setWs((prev) => ({ ...prev, transfers: [newTransfer, ...prev.transfers] }))
+    logAudit({
+      category: 'Stock',
+      action: 'Transfer Drafted',
+      summary: `Drafted ${newTransfer.id}: ${input.qty} × ${input.productName} (${input.fromBranch} → ${input.toBranch})`,
+      actor: input.actor,
+      branchName: input.fromBranch,
+      entityRef: newTransfer.id,
+    })
+    return newTransfer
+  }
+
+  const dispatchTransfer = (id: string) => {
+    const trf = ws.transfers.find((t) => t.id === id)
+    setWs((prev) => ({
+      ...prev,
+      transfers: prev.transfers.map((t) =>
+        t.id === id ? { ...t, status: 'Dispatched', updatedAt: 'Just now' } : t,
+      ),
+    }))
+    if (trf) {
+      logAudit({
+        category: 'Stock',
+        action: 'Transfer Dispatched',
+        summary: `Dispatched ${trf.id} (${trf.dispatchedQty} × ${trf.productName}) to ${trf.toBranch}`,
+        branchName: trf.fromBranch,
+        entityRef: trf.id,
+      })
+    }
+  }
+
+  const receiveTransfer = (id: string, acceptedQty: number) => {
+    const target = ws.transfers.find((t) => t.id === id)
+    if (!target) return { isShortfall: false, shortfall: 0 }
+    const isShortfall = acceptedQty < target.dispatchedQty
+    const shortfall = Math.max(0, target.dispatchedQty - acceptedQty)
+    setWs((prev) => ({
+      ...prev,
+      transfers: prev.transfers.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              receivedQty: acceptedQty,
+              status: isShortfall ? 'Shortfall' : 'Received',
+              updatedAt: 'Just now',
+            }
+          : t,
+      ),
+    }))
+    logAudit({
+      category: 'Stock',
+      action: isShortfall ? 'Transfer Shortfall Recorded' : 'Transfer Received',
+      summary: `${target.id}: accepted ${acceptedQty}/${target.dispatchedQty} × ${target.productName} at ${target.toBranch}`,
+      branchName: target.toBranch,
+      entityRef: target.id,
+    })
+    return { isShortfall, shortfall }
+  }
+
+  const resolveShortfall = (id: string) => {
+    const target = ws.transfers.find((t) => t.id === id)
+    setWs((prev) => ({
+      ...prev,
+      transfers: prev.transfers.map((t) =>
+        t.id === id ? { ...t, status: 'Received', updatedAt: 'Just now' } : t,
+      ),
+    }))
+    if (target) {
+      logAudit({
+        category: 'Exceptions',
+        action: 'Shortfall Reconciled',
+        summary: `Reconciled shortfall on ${target.id} (${target.productName})`,
+        branchName: target.toBranch,
+        entityRef: target.id,
+      })
+    }
+  }
+
+  // --- Branch Lifecycle with Archive Blockers & Connected Plan Caps ---
+  const getBranchArchiveBlockers = useCallback(
+    (branchId: string): BranchArchiveBlocker[] => {
+      const branch = ws.branches.find((b) => b.id === branchId)
+      if (!branch) return []
+      const blockers: BranchArchiveBlocker[] = []
+
+      const openShifts = demoState.shifts.filter((s) => !s.closedAt && s.branchId === branchId)
+      if (openShifts.length > 0) {
+        blockers.push({
+          kind: 'open_shift',
+          label: `${openShifts.length} open cashier shift${openShifts.length > 1 ? 's' : ''}`,
+          detail: `Close active shift (${openShifts[0].id}) before archiving this shop.`,
+          resolveHref: '/pos',
+        })
+      }
+
+      const unresolvedTransfers = ws.transfers.filter(
+        (t) =>
+          (t.fromBranch === branch.name || t.toBranch === branch.name) &&
+          (t.status === 'Draft' || t.status === 'Dispatched' || t.status === 'Shortfall'),
+      )
+      if (unresolvedTransfers.length > 0) {
+        blockers.push({
+          kind: 'unresolved_transfer',
+          label: `${unresolvedTransfers.length} unresolved stock transfer${unresolvedTransfers.length > 1 ? 's' : ''}`,
+          detail: `Complete or reconcile ${unresolvedTransfers.map((t) => t.id).join(', ')}.`,
+          resolveHref: '/inventory/transfers',
+        })
+      }
+
+      const queuedTills = ws.tills.filter(
+        (t) => t.branchId === branchId && t.status !== 'Revoked' && t.queuedEvents > 0,
+      )
+      const pendingOutbox = demoState.outbox.filter((e) => e.branchId === branchId)
+      const totalQueued = queuedTills.reduce((sum, t) => sum + t.queuedEvents, 0) + pendingOutbox.length
+      if (totalQueued > 0) {
+        blockers.push({
+          kind: 'pending_till_sync',
+          label: `${totalQueued} pending till transaction${totalQueued > 1 ? 's' : ''}`,
+          detail: `Sync ${queuedTills.map((t) => t.code).join(', ') || 'branch tills'} so no offline sales are lost.`,
+          resolveHref: '/tills',
+        })
+      }
+
+      return blockers
     },
-    [],
+    [ws.branches, ws.transfers, ws.tills, demoState.shifts, demoState.outbox],
   )
 
-  const toggleRevokeStaff = useCallback((id: string) => {
-    let next: StaffStatus | null = null
-    setStaff((prev) =>
-      prev.map((m) => {
-        if (m.id !== id || m.role === 'Owner') return m
-        next = m.status === 'Revoked' ? 'Active' : 'Revoked'
-        return { ...m, status: next }
-      }),
-    )
-    return next
-  }, [])
+  const addBranch: WorkspaceDataContextValue['addBranch'] = (input) => {
+    const created: BranchRow = {
+      id: `br_${Date.now()}`,
+      name: input.name,
+      code: input.code.toUpperCase(),
+      city: input.city,
+      address: input.address,
+      manager: input.manager || 'Unassigned',
+      tillsCount: 0,
+      staffCount: 0,
+      openShifts: 0,
+      isHeadquarters: false,
+      status: 'Active',
+    }
+    setWs((prev) => ({ ...prev, branches: [...prev.branches, created] }))
+    logAudit({
+      category: 'Branches',
+      action: 'Shop Created',
+      summary: `Created shop "${created.name}" (${created.code}) in ${created.city}`,
+      branchName: created.name,
+      entityRef: created.code,
+    })
+    return created
+  }
 
-  const value = useMemo(
-    () => ({
-      tills,
-      enrolTill,
-      syncTill,
-      toggleRevokeTill,
-      catalogue,
-      addProduct,
-      updateProduct,
-      toggleProductStatus,
-      importSampleCsv,
-      balances,
-      movements,
-      postStockMovement,
-      transfers,
-      createTransfer,
-      dispatchTransfer,
-      receiveTransfer,
-      resolveShortfall,
-      branches,
-      planMaxShops: PLAN_MAX_SHOPS,
-      addBranch,
-      updateBranch,
-      toggleArchiveBranch,
-      staff,
-      inviteStaff,
-      toggleRevokeStaff,
-    }),
-    [
-      tills,
-      enrolTill,
-      syncTill,
-      toggleRevokeTill,
-      catalogue,
-      addProduct,
-      updateProduct,
-      toggleProductStatus,
-      importSampleCsv,
-      balances,
-      movements,
-      postStockMovement,
-      transfers,
-      createTransfer,
-      dispatchTransfer,
-      receiveTransfer,
-      resolveShortfall,
-      branches,
-      addBranch,
-      updateBranch,
-      toggleArchiveBranch,
-      staff,
-      inviteStaff,
-      toggleRevokeStaff,
-    ],
+  const updateBranch: WorkspaceDataContextValue['updateBranch'] = (id, input) => {
+    setWs((prev) => ({
+      ...prev,
+      branches: prev.branches.map((b) => (b.id === id ? { ...b, ...input } : b)),
+    }))
+    logAudit({
+      category: 'Branches',
+      action: 'Shop Updated',
+      summary: `Updated shop details for ${input.name || id}`,
+      branchName: input.name || 'All Branches',
+      entityRef: input.code || id,
+    })
+  }
+
+  const toggleArchiveBranch: WorkspaceDataContextValue['toggleArchiveBranch'] = (id) => {
+    const branch = ws.branches.find((b) => b.id === id)
+    if (!branch) return { ok: false, message: 'Shop not found.' }
+
+    if (branch.status === 'Active') {
+      const blockers = getBranchArchiveBlockers(id)
+      if (blockers.length > 0) {
+        return {
+          ok: false,
+          message: `Cannot archive ${branch.name}: resolve ${blockers.length} active blocker${blockers.length > 1 ? 's' : ''} first.`,
+          blockers,
+        }
+      }
+      setWs((prev) => ({
+        ...prev,
+        branches: prev.branches.map((b) => (b.id === id ? { ...b, status: 'Archived' } : b)),
+      }))
+      logAudit({
+        category: 'Branches',
+        action: 'Shop Archived',
+        summary: `Archived shop "${branch.name}" (${branch.code})`,
+        branchName: branch.name,
+        entityRef: branch.code,
+      })
+      return { ok: true, message: `${branch.name} archived.` }
+    }
+
+    // Reactivating archived branch — enforce subscription status & plan shop cap
+    if (isCreationBlocked) {
+      return {
+        ok: false,
+        message: `Subscription is ${ws.subscription.status}. Restore an active subscription before reactivating shops.`,
+      }
+    }
+    const activeCount = ws.branches.filter((b) => b.status === 'Active').length
+    if (activeCount >= currentPlan.maxShops) {
+      return {
+        ok: false,
+        message: `Plan limit reached (${activeCount}/${currentPlan.maxShops} active shops on ${currentPlan.name}). Upgrade your plan to reactivate ${branch.name}.`,
+      }
+    }
+
+    setWs((prev) => ({
+      ...prev,
+      branches: prev.branches.map((b) => (b.id === id ? { ...b, status: 'Active' } : b)),
+    }))
+    logAudit({
+      category: 'Branches',
+      action: 'Shop Reactivated',
+      summary: `Reactivated shop "${branch.name}" (${branch.code})`,
+      branchName: branch.name,
+      entityRef: branch.code,
+    })
+    return { ok: true, message: `${branch.name} reactivated.` }
+  }
+
+  // --- Staff Administration ---
+  const inviteStaff: WorkspaceDataContextValue['inviteStaff'] = (input) => {
+    const now = new Date()
+    const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+    const member: StaffMember = {
+      id: `stf_${Date.now()}`,
+      name: input.name,
+      email: input.email,
+      avatar: STAFF_AVATARS.grace,
+      role: input.role,
+      branches: input.branches,
+      mfaEnabled: false,
+      status: 'Invited',
+      invitedAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+    }
+    setWs((prev) => ({ ...prev, staff: [member, ...prev.staff] }))
+    logAudit({
+      category: 'Staff',
+      action: 'Staff Invited',
+      summary: `Invited ${member.name} (${member.role}) to ${member.branches.join(', ')}`,
+      branchName: member.branches[0] || 'All Branches',
+      entityRef: member.email,
+    })
+    return member
+  }
+
+  const updateStaff: WorkspaceDataContextValue['updateStaff'] = (id, input) => {
+    const existing = ws.staff.find((s) => s.id === id)
+    setWs((prev) => ({
+      ...prev,
+      staff: prev.staff.map((s) => (s.id === id ? { ...s, ...input } : s)),
+    }))
+    logAudit({
+      category: 'Staff',
+      action: 'Staff Updated',
+      summary: `Updated ${input.name}: role ${input.role}, shops: ${input.branches.join(', ')}`,
+      branchName: input.branches[0] || 'All Branches',
+      entityRef: existing?.email || id,
+    })
+  }
+
+  const resendStaffInvite = (id: string) => {
+    const existing = ws.staff.find((s) => s.id === id)
+    const now = new Date()
+    const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+    setWs((prev) => ({
+      ...prev,
+      staff: prev.staff.map((s) =>
+        s.id === id
+          ? { ...s, status: 'Invited', invitedAt: now.toISOString(), expiresAt: expires.toISOString() }
+          : s,
+      ),
+    }))
+    if (existing) {
+      logAudit({
+        category: 'Staff',
+        action: 'Invite Resent',
+        summary: `Resent invitation link to ${existing.name} (${existing.email}) — expires in 7 days`,
+        branchName: existing.branches[0] || 'All Branches',
+        entityRef: existing.email,
+      })
+    }
+  }
+
+  const acceptStaffInvite = (id: string) => {
+    const existing = ws.staff.find((s) => s.id === id)
+    setWs((prev) => ({
+      ...prev,
+      staff: prev.staff.map((s) =>
+        s.id === id
+          ? { ...s, status: 'Active', acceptedAt: new Date().toISOString() }
+          : s,
+      ),
+    }))
+    if (existing) {
+      logAudit({
+        category: 'Staff',
+        action: 'Invite Accepted',
+        summary: `${existing.name} accepted invitation and joined as ${existing.role}`,
+        branchName: existing.branches[0] || 'All Branches',
+        entityRef: existing.email,
+      })
+    }
+  }
+
+  const toggleRevokeStaff = (id: string): StaffStatus | null => {
+    const target = ws.staff.find((s) => s.id === id)
+    if (!target || target.role === 'Owner') return null
+    const nextStatus: StaffStatus = target.status === 'Revoked' ? 'Active' : 'Revoked'
+    setWs((prev) => ({
+      ...prev,
+      staff: prev.staff.map((s) => (s.id === id ? { ...s, status: nextStatus } : s)),
+    }))
+    logAudit({
+      category: 'Staff',
+      action: nextStatus === 'Revoked' ? 'Staff Access Revoked' : 'Staff Access Restored',
+      summary: `${nextStatus === 'Revoked' ? 'Revoked' : 'Restored'} access for ${target.name} (${target.role})`,
+      branchName: target.branches[0] || 'All Branches',
+      entityRef: target.email,
+    })
+    return nextStatus
+  }
+
+  // --- Subscription Lifecycle ---
+  const setSubscriptionPlan: WorkspaceDataContextValue['setSubscriptionPlan'] = (planId) => {
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId)
+    if (!plan) return { ok: false, message: 'Plan not found.' }
+
+    const activeShopsCount = ws.branches.filter((b) => b.status === 'Active').length
+    const activeTillsCount = ws.tills.filter((t) => t.status !== 'Revoked').length
+    const activeStaffCount = ws.staff.filter((s) => s.status === 'Active' || s.status === 'Invited').length
+
+    if (activeShopsCount > plan.maxShops) {
+      return {
+        ok: false,
+        message: `Cannot switch to ${plan.name} (${plan.maxShops} shop max) while ${activeShopsCount} shops are active. Archive extra shops first.`,
+      }
+    }
+    if (activeTillsCount > plan.maxTills) {
+      return {
+        ok: false,
+        message: `Cannot switch to ${plan.name} (${plan.maxTills} till max) while ${activeTillsCount} tills are active.`,
+      }
+    }
+    if (activeStaffCount > plan.maxStaff) {
+      return {
+        ok: false,
+        message: `Cannot switch to ${plan.name} (${plan.maxStaff} staff max) while ${activeStaffCount} staff accounts are active.`,
+      }
+    }
+
+    setWs((prev) => ({
+      ...prev,
+      subscription: { ...prev.subscription, planId },
+      platformBusinesses: prev.platformBusinesses.map((b) =>
+        b.id === 'biz_apex_01'
+          ? { ...b, planId, maxShops: plan.maxShops, mrr: plan.monthlyPrice }
+          : b,
+      ),
+    }))
+    logAudit({
+      category: 'Subscription',
+      action: 'Plan Changed',
+      summary: `Updated plan to ${plan.name} (${plan.maxShops} shops, ${plan.maxTills} tills, ${plan.maxStaff} staff)`,
+      branchName: 'All Branches',
+      entityRef: plan.id.toUpperCase(),
+    })
+    return {
+      ok: true,
+      message: `Subscription updated to ${plan.name} (${plan.maxShops} shops · ${plan.maxTills} tills · ${plan.maxStaff} staff).`,
+    }
+  }
+
+  const setSubscriptionBillingCycle = (cycle: 'monthly' | 'annual') => {
+    setWs((prev) => ({
+      ...prev,
+      subscription: { ...prev.subscription, billingCycle: cycle },
+    }))
+  }
+
+  const setSubscriptionStatus = (status: SubscriptionStatus, reason?: string) => {
+    setWs((prev) => ({
+      ...prev,
+      subscription: { ...prev.subscription, status, statusReason: reason },
+      platformBusinesses: prev.platformBusinesses.map((b) =>
+        b.id === 'biz_apex_01'
+          ? {
+              ...b,
+              status,
+              healthStatus:
+                status === 'Suspended' || status === 'Cancelled'
+                  ? 'Critical'
+                  : status === 'Past Due' || status === 'Grace Period'
+                    ? 'Degraded'
+                    : 'Healthy',
+            }
+          : b,
+      ),
+    }))
+    logAudit({
+      category: 'Subscription',
+      action: 'Subscription Status Changed',
+      summary: `Subscription transitioned to "${status}"${reason ? ` — ${reason}` : ''}`,
+      branchName: 'All Branches',
+      entityRef: status.toUpperCase(),
+    })
+  }
+
+  // --- Exceptions ---
+  const addException: WorkspaceDataContextValue['addException'] = (item) => {
+    const created: ExceptionItem = {
+      ...item,
+      id: `EXC-${Date.now().toString().slice(-4)}`,
+      createdAt: new Date().toISOString(),
+      status: 'Open',
+    }
+    setWs((prev) => ({ ...prev, exceptions: [created, ...prev.exceptions] }))
+    logAudit({
+      category: 'Exceptions',
+      action: 'Exception Flagged',
+      summary: `[${created.type}] ${created.summary}`,
+      branchName: created.branchName,
+      entityRef: created.referenceId,
+    })
+    return created
+  }
+
+  const resolveException = (id: string, decision: ExceptionStatus, note: string) => {
+    const target = ws.exceptions.find((e) => e.id === id)
+    setWs((prev) => ({
+      ...prev,
+      exceptions: prev.exceptions.map((e) =>
+        e.id === id
+          ? {
+              ...e,
+              status: decision,
+              decisionNote: note,
+              resolvedBy: currentActor,
+              resolvedAt: new Date().toISOString(),
+            }
+          : e,
+      ),
+    }))
+    if (target) {
+      logAudit({
+        category: 'Exceptions',
+        action: `Exception ${decision}`,
+        summary: `${target.id} (${target.type}) marked ${decision}: ${note}`,
+        branchName: target.branchName,
+        entityRef: target.referenceId,
+      })
+    }
+  }
+
+  // --- Platform Operator Console ---
+  const updatePlatformBusiness: WorkspaceDataContextValue['updatePlatformBusiness'] = (
+    id,
+    patch,
+    reason,
+  ) => {
+    const target = ws.platformBusinesses.find((b) => b.id === id)
+    const nextPlan = patch.planId
+      ? SUBSCRIPTION_PLANS.find((p) => p.id === patch.planId)
+      : undefined
+
+    setWs((prev) => ({
+      ...prev,
+      platformBusinesses: prev.platformBusinesses.map((b) =>
+        b.id === id
+          ? {
+              ...b,
+              ...patch,
+              maxShops: nextPlan ? nextPlan.maxShops : b.maxShops,
+              mrr:
+                patch.status === 'Trial' || patch.status === 'Suspended' || patch.status === 'Cancelled'
+                  ? 0
+                  : nextPlan
+                    ? nextPlan.monthlyPrice
+                    : b.mrr,
+            }
+          : b,
+      ),
+      subscription:
+        id === 'biz_apex_01'
+          ? {
+              ...prev.subscription,
+              planId: patch.planId ?? prev.subscription.planId,
+              status: patch.status ?? prev.subscription.status,
+              statusReason: reason || prev.subscription.statusReason,
+            }
+          : prev.subscription,
+    }))
+
+    if (target) {
+      logAudit({
+        category: 'Platform',
+        action: 'Tenant Account Updated',
+        summary: `Platform operator updated ${target.name} (${patch.planId ? `plan → ${patch.planId}` : ''}${patch.planId && patch.status ? ', ' : ''}${patch.status ? `status → ${patch.status}` : ''})`,
+        branchName: 'Platform Console',
+        entityRef: target.id,
+        details: reason,
+      })
+    }
+  }
+
+  const startSupportAccess: WorkspaceDataContextValue['startSupportAccess'] = (
+    businessId,
+    durationMinutes,
+    reason,
+  ) => {
+    const target = ws.platformBusinesses.find((b) => b.id === businessId)
+    const now = new Date()
+    const expires = new Date(now.getTime() + durationMinutes * 60 * 1000)
+    const sessionRecord: SupportAccessSession = {
+      id: `SUP-${Date.now().toString().slice(-5)}`,
+      businessId,
+      businessName: target?.name || businessId,
+      grantedBy: currentActor,
+      reason,
+      startedAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+      durationMinutes,
+      status: 'Active',
+    }
+    setWs((prev) => ({ ...prev, supportSessions: [sessionRecord, ...prev.supportSessions] }))
+    logAudit({
+      category: 'Platform',
+      action: 'Support Access Granted',
+      summary: `Started ${durationMinutes}-min support session for ${sessionRecord.businessName}`,
+      branchName: 'Platform Console',
+      entityRef: sessionRecord.id,
+      details: reason,
+    })
+    return sessionRecord
+  }
+
+  const revokeSupportAccess = (sessionId: string) => {
+    const target = ws.supportSessions.find((s) => s.id === sessionId)
+    setWs((prev) => ({
+      ...prev,
+      supportSessions: prev.supportSessions.map((s) =>
+        s.id === sessionId ? { ...s, status: 'Revoked' } : s,
+      ),
+    }))
+    if (target) {
+      logAudit({
+        category: 'Platform',
+        action: 'Support Access Revoked',
+        summary: `Revoked support session ${target.id} for ${target.businessName}`,
+        branchName: 'Platform Console',
+        entityRef: target.id,
+      })
+    }
+  }
+
+  // --- Reset Demo Data ---
+  const resetDemoData = () => {
+    try {
+      window.localStorage.removeItem(WORKSPACE_STORAGE_KEY)
+      window.localStorage.removeItem(DEMO_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+    setWs(defaultWorkspace())
+    window.location.reload()
+  }
+
+  return (
+    <WorkspaceDataContext.Provider
+      value={{
+        tills: ws.tills,
+        enrolTill,
+        syncTill,
+        toggleRevokeTill,
+        catalogue,
+        addProduct,
+        updateProduct,
+        toggleProductStatus,
+        importSampleCsv,
+        importProductsBatch,
+        balances,
+        movements,
+        deliveries: ws.deliveries,
+        receiveDelivery,
+        postStockMovement,
+        transfers: ws.transfers,
+        createTransfer,
+        dispatchTransfer,
+        receiveTransfer,
+        resolveShortfall,
+        branches,
+        planMaxShops: currentPlan.maxShops,
+        planMaxTills: currentPlan.maxTills,
+        planMaxStaff: currentPlan.maxStaff,
+        getBranchArchiveBlockers,
+        addBranch,
+        updateBranch,
+        toggleArchiveBranch,
+        staff: ws.staff,
+        inviteStaff,
+        updateStaff,
+        resendStaffInvite,
+        acceptStaffInvite,
+        toggleRevokeStaff,
+        plans: SUBSCRIPTION_PLANS,
+        subscription: ws.subscription,
+        currentPlan,
+        isCheckoutBlocked,
+        isCreationBlocked,
+        setSubscriptionPlan,
+        setSubscriptionBillingCycle,
+        setSubscriptionStatus,
+        auditLogs: ws.auditLogs,
+        logAudit,
+        exceptions: ws.exceptions,
+        addException,
+        resolveException,
+        platformBusinesses: ws.platformBusinesses,
+        supportSessions: ws.supportSessions,
+        updatePlatformBusiness,
+        startSupportAccess,
+        revokeSupportAccess,
+        resetDemoData,
+      }}
+    >
+      {children}
+    </WorkspaceDataContext.Provider>
   )
-
-  return <WorkspaceDataContext.Provider value={value}>{children}</WorkspaceDataContext.Provider>
 }
-
-export default WorkspaceDataProvider

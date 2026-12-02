@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { StaffRole } from '../../../app/context/workspaceDataDef'
+import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, MailIcon } from '../../../shared/ui/icons'
 
 const ROLE_NOTES: Record<StaffRole, string> = {
@@ -13,8 +14,11 @@ const ROLE_NOTES: Record<StaffRole, string> = {
 
 export function InviteStaffPage() {
   const navigate = useNavigate()
-  const { branches, inviteStaff } = useWorkspaceData()
+  const { branches, staff, planMaxStaff, inviteStaff, isCreationBlocked, subscription } =
+    useWorkspaceData()
   const activeBranches = branches.filter((b) => b.status === 'Active')
+  const usedSeats = staff.filter((s) => s.status === 'Active' || s.status === 'Invited').length
+  const blocked = isCreationBlocked || usedSeats >= planMaxStaff
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -35,7 +39,7 @@ export function InviteStaffPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim() || !email.trim()) return
+    if (blocked || !name.trim() || !email.trim()) return
 
     const created = inviteStaff({
       name: name.trim(),
@@ -65,6 +69,23 @@ export function InviteStaffPage() {
         </div>
       </div>
 
+      {blocked && (
+        <Alert variant="warning" className="text-sm">
+          {isCreationBlocked ? (
+            <>
+              Subscription is <strong>{subscription.status}</strong>. Inviting staff is paused until
+              billing is restored.{' '}
+            </>
+          ) : (
+            <>
+              Staff seat limit reached ({usedSeats} / {planMaxStaff}).{' '}
+            </>
+          )}
+          <Link to="/subscriptions" className="font-bold underline">
+            Manage plan &rarr;
+          </Link>
+        </Alert>
+      )}
       <form
         onSubmit={handleSubmit}
         className="rounded-xl border border-divider bg-surface p-5 sm:p-6 shadow-2xs space-y-5"

@@ -15,16 +15,18 @@ import {
   StoreIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { formatMoney } from '../../sales/data/mockSales'
 
-type InventoryTab = 'balances' | 'ledger' | 'alerts'
+type InventoryTab = 'balances' | 'deliveries' | 'ledger' | 'alerts'
 
 export function InventoryPage() {
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { balances, movements } = useWorkspaceData()
+  const { balances, movements, deliveries } = useWorkspaceData()
   const branches = session?.activeBusiness.branches || []
+  const currency = session?.activeBusiness.currency || 'GHS'
 
   const [branchFilter, setBranchFilter] = useState('all')
   const [activeTab, setActiveTab] = useState<InventoryTab>('balances')
@@ -60,18 +62,34 @@ export function InventoryPage() {
     })
   }, [movements, branchFilter, searchQuery])
 
+  const filteredDeliveries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return deliveries.filter((d) => {
+      if (branchFilter !== 'all' && d.branchId !== branchFilter) return false
+      if (!q) return true
+      return (
+        d.id.toLowerCase().includes(q) ||
+        d.supplier.toLowerCase().includes(q) ||
+        d.deliveryReference.toLowerCase().includes(q)
+      )
+    })
+  }, [deliveries, branchFilter, searchQuery])
+
   const activeListCount =
     activeTab === 'balances'
       ? filteredBalances.length
-      : activeTab === 'ledger'
-        ? filteredMovements.length
-        : filteredAlerts.length
+      : activeTab === 'deliveries'
+        ? filteredDeliveries.length
+        : activeTab === 'ledger'
+          ? filteredMovements.length
+          : filteredAlerts.length
 
   const totalPages = Math.max(1, Math.ceil(activeListCount / pageSize))
   const safePage = Math.min(currentPage, totalPages)
   const start = (safePage - 1) * pageSize
 
   const paginatedBalances = filteredBalances.slice(start, start + pageSize)
+  const paginatedDeliveries = filteredDeliveries.slice(start, start + pageSize)
   const paginatedAlerts = filteredAlerts.slice(start, start + pageSize)
   const paginatedMovements = filteredMovements.slice(start, start + pageSize)
 
@@ -93,6 +111,14 @@ export function InventoryPage() {
       row: 'even:bg-selected/25 hover:bg-selected/55',
       activeTab: 'bg-primary text-on-primary shadow-xs',
       badge: 'bg-white/20 text-on-primary',
+    },
+    deliveries: {
+      card: 'border-emerald-200/80 bg-surface',
+      headerBar: 'bg-emerald-50/75 border-emerald-200/60',
+      thead: 'bg-emerald-50 text-emerald-900 border-emerald-200/60',
+      row: 'even:bg-emerald-50/35 hover:bg-emerald-50/70',
+      activeTab: 'bg-emerald-600 text-white shadow-xs',
+      badge: 'bg-white/20 text-white',
     },
     ledger: {
       card: 'border-teal-200/80 bg-surface',
@@ -341,6 +367,7 @@ export function InventoryPage() {
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {([
               ['balances', 'Balances', filteredBalances.length],
+              ['deliveries', 'Deliveries (GRN)', filteredDeliveries.length],
               ['ledger', 'Ledger', filteredMovements.length],
               ['alerts', 'Alerts', filteredAlerts.length],
             ] as const).map(([key, label, count]) => (
@@ -383,6 +410,58 @@ export function InventoryPage() {
 
         {activeTab === 'balances' && renderBalanceRows(paginatedBalances)}
         {activeTab === 'alerts' && renderBalanceRows(paginatedAlerts)}
+
+        {activeTab === 'deliveries' && (
+          <div className="overflow-x-auto">
+            {paginatedDeliveries.length === 0 ? (
+              <div className="p-8 text-center text-sm text-ink-muted">
+                No posted deliveries match this filter. Click <strong>Receive Goods</strong> to post a delivery.
+              </div>
+            ) : (
+              <table className="w-full min-w-[660px] text-left text-sm">
+                <thead>
+                  <tr className={`border-b uppercase tracking-wider text-[11px] font-bold ${theme.thead}`}>
+                    <th className="py-3 px-4 font-bold">GRN / Supplier</th>
+                    <th className="py-3 px-3 font-bold">Branch</th>
+                    <th className="py-3 px-3 font-bold text-center">Products / Units</th>
+                    <th className="py-3 px-3 font-bold text-right">Total Cost</th>
+                    <th className="py-3 px-4 font-bold text-right">Receipt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-divider/40">
+                  {paginatedDeliveries.map((del) => (
+                    <tr key={del.id} className={`transition-colors ${theme.row}`}>
+                      <td className="py-3 px-4">
+                        <div className="font-mono text-xs font-bold text-ink">{del.id}</div>
+                        <div className="text-sm font-semibold text-ink">{del.supplier}</div>
+                        <div className="text-[11px] text-ink-muted">Ref: {del.deliveryReference}</div>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="font-medium text-ink text-sm">{del.branchName}</div>
+                        <div className="text-xs text-ink-muted">By {del.receivedBy}</div>
+                      </td>
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <span className="font-bold text-emerald-700 tabular-nums">+{del.totalUnits} units</span>
+                        <div className="text-[11px] text-ink-muted">{del.lines.length} product{del.lines.length > 1 ? 's' : ''}</div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-bold text-ink tabular-nums whitespace-nowrap">
+                        {currency} {formatMoney(del.totalCost)}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <Link
+                          to={`/inventory/deliveries/${del.id}`}
+                          className="inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-primary hover:bg-selected/50 transition"
+                        >
+                          View GRN →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
 
         {activeTab === 'ledger' && (
           <>

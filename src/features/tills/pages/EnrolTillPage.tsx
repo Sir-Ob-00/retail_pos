@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon, ShieldCheckIcon } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 
 export function EnrolTillPage() {
   const { session } = useAuth()
-  const { enrolTill } = useWorkspaceData()
+  const { tills, planMaxTills, enrolTill, isCreationBlocked, subscription } = useWorkspaceData()
   const branches = session?.activeBusiness.branches || []
+  const activeTillsCount = tills.filter((t) => t.status !== 'Revoked').length
+  const blocked = isCreationBlocked || activeTillsCount >= planMaxTills
 
   const [name, setName] = useState('')
   const [branchId, setBranchId] = useState(branches[0]?.id || 'br_osu')
@@ -17,7 +20,7 @@ export function EnrolTillPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!name.trim()) return
+    if (blocked || !name.trim()) return
     const branch = branches.find((b) => b.id === branchId)
     const { till, token } = enrolTill({
       name: name.trim(),
@@ -45,6 +48,22 @@ export function EnrolTillPage() {
         </div>
       </div>
 
+      {blocked && (
+        <Alert variant="warning" className="text-sm">
+          {isCreationBlocked ? (
+            <>
+              Subscription is <strong>{subscription.status}</strong>. Enrolling new tills is paused.{' '}
+            </>
+          ) : (
+            <>
+              Till limit reached ({activeTillsCount} / {planMaxTills}).{' '}
+            </>
+          )}
+          <Link to="/subscriptions" className="font-bold underline">
+            Manage plan &rarr;
+          </Link>
+        </Alert>
+      )}
       {result ? (
         <div className="rounded-xl border border-emerald-200 bg-surface p-6 shadow-2xs space-y-5 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
