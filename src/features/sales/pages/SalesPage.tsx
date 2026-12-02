@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -46,7 +46,8 @@ function SalesWorkspace() {
   const { mutate } = useDemo()
 
   // Shared live sales state (stays in sync with Make a Sale / POS page)
-  const { sales, reprintSale, refundSale, approveReview } = useSales()
+  const navigate = useNavigate()
+  const { sales, reprintSale, refundSale } = useSales()
 
   // Filters
   const [selectedBranchId, setSelectedBranchId] = useState<string>('all')
@@ -210,11 +211,7 @@ function SalesWorkspace() {
   }
 
   const handleApproveReview = (sale: SaleRecord) => {
-    approveReview(sale.id)
-    setFeedback({
-      variant: 'success',
-      message: `Receipt ${sale.id} verified and confirmed by manager.`,
-    })
+    navigate('/sync?review=' + encodeURIComponent(sale.id))
   }
 
   const handleExport = () => {

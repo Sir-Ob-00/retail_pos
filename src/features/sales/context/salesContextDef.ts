@@ -20,10 +20,10 @@ export interface SalesContextValue {
   closeCashierShift: (countedCash: number, note: string) => void
   sales: SaleRecord[]
   products: PosProduct[]
-  addSale: (sale: SaleRecord) => void
+  addSale: (sale: SaleRecord) => SaleRecord
   reprintSale: (saleId: string) => number
   refundSale: (saleId: string, payload: RefundSubmitPayload, actorName: string) => string
-  approveReview: (saleId: string) => void
+  approveReview: (saleId: string, reason: string) => void
 }
 
 export const SalesContext = createContext<SalesContextValue | null>(null)

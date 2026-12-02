@@ -82,6 +82,7 @@ export function DashboardSidebar({
     {
       title: 'Operations',
       items: [
+        { name: 'Offline & Sync', href: '/sync', icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" /> },
         {
           name: 'Dashboard',
           href: '/dashboard',
@@ -99,10 +100,10 @@ export function DashboardSidebar({
           icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
         },
         {
-          name: 'Tills & Sync',
+          name: 'Till Devices',
           href: '/tills',
           icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
-          badge: 'Online',
+
         },
       ],
     },

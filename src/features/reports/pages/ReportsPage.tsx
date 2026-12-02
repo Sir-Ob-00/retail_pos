@@ -297,7 +297,7 @@ function ReportsWorkspace() {
       {/* Dynamic-Tinted Reports Table */}
       {activeTab === 'shifts' && <section aria-label="Cashier shift summaries" className="rounded-xl border border-divider bg-surface p-4 space-y-3">
         <h2 className="font-heading text-base font-bold text-ink">Cashier shifts from this demo</h2>
-        <p className="text-xs text-ink-muted">Open and close your shift from Make a Sale (POS). Closed summaries keep the totals recorded at closing. Data resets on refresh.</p>
+        <p className="text-xs text-ink-muted">Open and close your shift from Make a Sale (POS). Closed summaries keep the totals recorded at closing. Saved locally in this browser; pending sync keeps summaries provisional.</p>
         {visibleCashierShifts.filter((s) => filteredShifts.some((row) => row.id === s.id)).map((shift) => <details key={shift.id} className="rounded-lg border border-divider p-3">
           <summary className="cursor-pointer text-sm font-semibold text-ink">{shift.id} · {shift.cashierName} · {shift.closedAt ? 'Closed' : 'Open'}</summary>
           <div className="mt-3"><ShiftSummary shift={shift} timezone={session?.activeBusiness.timezone} /></div>

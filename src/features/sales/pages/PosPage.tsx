@@ -14,6 +14,8 @@ import {
 import { useAuth } from '../../auth/context/useAuth'
 import { useSettings } from '../../settings'
 import { ThermalReceiptView } from '../components/ThermalReceiptView'
+import { SyncScenarioPanel } from '../../demo/sync/SyncScenarioPanel'
+import { useSyncDemo } from '../../demo/sync/useSyncDemo'
 import { CashierShiftPanel } from '../components/CashierShiftPanel'
 import { roundCash } from '../context/shiftLedger'
 import { businessDate } from '../../demo/lib/reporting'
@@ -46,8 +48,9 @@ function PosWorkspace() {
   const activeBusiness = session?.activeBusiness
   const activeBranch = session?.activeBranch || activeBusiness?.branches[0]
   const currency = activeBusiness?.currency || 'GHS'
-  const taxRate = settings.receipt.taxRatePercent ?? 15
-  const taxIncluded = settings.receipt.taxIncludedInPrice
+  const sync = useSyncDemo()
+  const taxRate = (sync.offline ? sync.till?.taxConfig?.taxRatePercent : settings.receipt.taxRatePercent) ?? 15
+  const taxIncluded = (sync.offline ? sync.till?.taxConfig?.taxIncludedInPrice : settings.receipt.taxIncludedInPrice) ?? true
 
   // Catalog filters
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory>('All')
@@ -166,7 +169,7 @@ function PosWorkspace() {
       : totalDue
   const changeDue = tender === 'Cash' ? roundCash(Math.max(0, parsedTendered - totalDue)) : 0
   const isCashShort = tender === 'Cash' && totalDue > 0 && parsedTendered < totalDue
-  const canComplete = Boolean(activeShift) && cart.length > 0 && totalDue > 0 && !isCashShort && Number.isFinite(parsedTendered) && (!needsDiscountApproval || hasDiscountApproval)
+  const canComplete = sync.canCheckout && (!sync.offline || tender === 'Cash') && Boolean(activeShift) && cart.length > 0 && totalDue > 0 && !isCashShort && Number.isFinite(parsedTendered) && (!needsDiscountApproval || hasDiscountApproval)
 
   // Quick cash preset buttons (Exact + rounded bills)
   const cashPresets = (() => {
@@ -230,13 +233,11 @@ function PosWorkspace() {
       refunds: [],
     }
 
-    try { addSale(newSale) } catch (err) {
+    try { setCompletedSale(addSale(newSale)) } catch (err) {
       setCheckoutError(err instanceof Error ? err.message : 'Could not complete sale.')
       return
     }
-    setCompletedSale(newSale)
     setReprintNotice(false)
-    clearCart()
     setIsMobileCartOpen(false)
   }
 
@@ -390,12 +391,14 @@ function PosWorkspace() {
           </div>
         </div>
 
+        {sync.offline && <p className="text-xs text-amber-700">Cash only during offline or reconnecting checkout. Select Cash to continue.</p>}
         {/* Payment Method */}
         <div className="grid grid-cols-3 gap-1.5">
           {(['Cash', 'Mobile Money', 'Card'] as PaymentTender[]).map((method) => (
             <button
               key={method}
               type="button"
+              disabled={sync.offline && method !== 'Cash'}
               onClick={() => setTender(method)}
               className={`h-8.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 tender === method
@@ -476,6 +479,7 @@ function PosWorkspace() {
 
   return (
     <div className="pb-24 lg:pb-6">
+      <SyncScenarioPanel />
       <CashierShiftPanel key={`${activeBusiness?.businessId}-${activeBranch?.id}-${user?.id}`} hasBasket={cart.length > 0} />
       {checkoutError && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{checkoutError}</p>}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
@@ -655,7 +659,7 @@ function PosWorkspace() {
                 <CheckCircleIcon className="h-5 w-5 text-emerald-700" />
                 <div>
                   <h3 className="font-heading text-sm sm:text-base font-bold text-emerald-950">
-                    Sale Completed
+                    {completedSale.syncState === 'queued' ? 'Sale Saved · Awaiting Sync' : 'Sale Completed'}
                   </h3>
                   <p className="text-xs text-emerald-800/80 font-mono">{completedSale.id}</p>
                 </div>

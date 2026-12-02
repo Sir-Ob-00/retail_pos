@@ -37,6 +37,7 @@ export function ThermalReceiptView({ sale, currency }: ThermalReceiptViewProps) 
         )}
       </div>
 
+      {sale.syncState !== 'synced' && <p className="py-2 text-center font-bold">{sale.syncState === 'review' ? 'REVIEW REQUIRED' : 'SAVED LOCALLY — AWAITING SYNC'}</p>}
       {/* Metadata */}
       <div className="py-2.5 space-y-0.5 border-b border-dashed border-neutral-300 text-[10px]">
         <div className="flex justify-between">
@@ -103,7 +104,7 @@ export function ThermalReceiptView({ sale, currency }: ThermalReceiptViewProps) 
         )}
         <div className="flex justify-between text-[10px] text-neutral-600">
           <span>
-            {receipt.taxIncludedInPrice ? 'Incl. Tax' : 'Tax'} ({receipt.taxRatePercent}%)
+            {sale.taxIncludedInPrice !== false ? 'Incl. Tax' : 'Tax'} ({[...new Set(sale.lines.map((line) => line.taxRatePercent))].join(', ')}%)
           </span>
           <span>
             {currency} {formatMoney(sale.taxAmount)}

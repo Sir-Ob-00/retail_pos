@@ -26,7 +26,7 @@ Production hosting must serve index.html as the SPA fallback for client routes.
 
 ## Role-specific demos
 
-Use the role buttons on the login screen (password: `password123`) or **Explore Demo Roles** in the sidebar/user menu. The preview screen switches between the sample Apex staff accounts without losing in-memory transactions, checkout baskets or pending approvals. Owner login keeps its simulated MFA challenge; the preview buttons are an explicit demo shortcut.
+Use the role buttons on the login screen (password: `password123`) or **Explore Demo Roles** in the sidebar/user menu. The preview screen switches between the sample Apex staff accounts without losing saved demo transactions, checkout baskets or pending approvals. Owner login keeps its simulated MFA challenge; the preview buttons are an explicit demo shortcut.
 
 | Demo account | Assigned shops | Experience |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Catalogue, checkout, inventory, stock counts, transfers, sales history, dashboar
 - Dashboard charts, activity tables, alerts, sales summaries and category reports derive from these records. Shop and date filters use the business time zone. Refunds affect reports on their posting date. Dashboard and report CSV exports contain the filtered records.
 - The Apex sample's opening ledger is reconstructed from its sample receipts and returns so the movements reconcile to the seeded current balances. Sample dates are relative to the current business date. Other businesses start with uninitialized example products and no sales or transfers.
 
-All operational changes are held in memory. Navigation, sign-out/sign-in and switching business preserve each business's demo records until a full page refresh. A refresh restores the samples. Authentication, settings and theme retain their existing browser-storage behaviour. This is not durable offline storage.
+Connected operational records are saved in one versioned browser localStorage snapshot (`retail-pos.demo.v1`). Receipts, stock, shifts, baskets, approvals, tills, outbox events and simulated server outcomes survive navigation, sign-out/sign-in and refresh. Checkout publishes success only after the snapshot is saved. Storage failure blocks recording; malformed snapshots are preserved and block writes. A stale tab cannot overwrite another tab’s saved snapshot: refresh it before continuing. Browser storage can still be cleared by the user/browser and is not a production ledger.
 
 ## Try a complete journey
 
@@ -70,6 +70,19 @@ All operational changes are held in memory. Navigation, sign-out/sign-in and swi
 7. Close the cashier shift with counted cash and review the closing summary.
 
 For a stale-count demonstration, approve a stock count, then sell, receive or transfer one of its products before posting. Posting is blocked until the affected lines are refreshed and recounted.
+
+## Offline and sync demo
+
+1. As cashier, open a shift online in **Make a Sale (POS)**. This caches catalogue/stock/tax and issues an 8-hour permit for that cashier and till.
+2. In **Offline & sync**, click **Go offline**, take a **Cash** sale, and inspect its saved receipt and queued event. Card and Mobile Money checkout are blocked offline. Refresh: the sale, basket, queue and receipt sequence remain.
+3. Choose the next upload result before reconnecting. **Success** confirms queued events. **Server failure** keeps them for manual retry or automatic retry after 10 seconds. **Lost acknowledgement** commits the simulated server result but leaves the local queue pending; retry replays the same IDs without posting stock or cash again.
+4. Choose **Review required** before reconnecting to send the next queued sale for review. Preview the assigned manager, open **Offline & Sync**, select the till, enter a reason, and either accept the recorded sale or keep it under investigation. Retrying never clears review. Stock/cash remain recorded; refunds wait for confirmation.
+5. Go offline and **Simulate expired authorisation**. New checkout is blocked and the basket stays saved. Existing receipts can still upload after reconnecting, and shifts can close with provisional summaries. Reconnect and **Renew authorisation online** to enable new offline sales.
+6. Toggle automatic reconnect/retry off to inspect a queue manually. Connectivity progresses through reconnecting and syncing before acknowledging events. The header and Till Devices screen use these same records.
+
+A changed cached price/retired product or negative stock can also require review. A closed shift remains provisional until its opening, sales and closing events are confirmed. Simulation controls intentionally remain available as demo tools; they do not call production endpoints. Browser storage and role previews are not security boundaries. Real server enforcement, signed permits, offline staff login, clock validation, pull/cursor recovery, SQLite and installation caching remain backend/till work.
+
+Update [ENDPOINT.md](ENDPOINT.md) whenever a new demo workflow or contract requirement is implemented.
 
 ## Source map
 
@@ -91,6 +104,6 @@ See [inventory workflow details](src/features/inventory/README.md).
 
 ## Current limits and verification
 
-Authentication, backend permissions, device sync, subscription collection, real payment processing and the separate persistent Electron/SQLite offline till are still future work. The catalogue import is a fixed sample preview, not a file parser. Branch/staff/subscription/till administration retain their own demo implementations; they are not part of the connected retail transaction store yet.
+Authentication, backend permissions, real device/cloud sync, subscription collection, real payment processing and the separate persistent Electron/SQLite offline till are still future work. Offline connectivity, permits and server acknowledgements are browser simulations; the app is not a PWA and cold-loading it without the dev server is not supported. The catalogue import is a fixed sample preview, not a file parser. Branch/staff/subscription administration retain their own demo implementations; tills now use the connected retail transaction store.
 
 Automated checks cover quantity and money validation, approvals, stale counts, atomic sales and refunds, transfer conservation, tenant/branch boundaries, date filtering, ledger/report reconciliation and the connected screens' rendered content. Browser visual verification remains pending because the browser access host is unavailable. The production build currently emits a bundle-size advisory.

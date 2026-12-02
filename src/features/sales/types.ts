@@ -81,6 +81,8 @@ export interface SaleRecord {
 }
 
 export interface CashierShift {
+  syncState?: SyncState
+  syncNote?: string
   id: string
   businessId: string
   branchId: string

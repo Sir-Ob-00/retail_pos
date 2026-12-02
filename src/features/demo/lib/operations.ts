@@ -38,7 +38,7 @@ export function saveProduct(state: DemoState, product: DemoProduct, actor: Inven
   return { ...state, products: exists ? state.products.map((p) => p.id === normalized.id ? normalized : p) : [normalized, ...state.products], balances }
 }
 
-export function postSale(state: DemoState, sale: SaleRecord, actor: InventoryActor): DemoState {
+export function postSale(state: DemoState, sale: SaleRecord, actor: InventoryActor, cached?: { products: DemoProduct[]; stock: Record<string, number> }): DemoState {
   requireCapability(actor.role, 'checkout')
   access(actor, sale.branchId)
   if (sale.businessId !== actor.businessId) throw new Error('Sale belongs to another business.')
@@ -54,11 +54,12 @@ export function postSale(state: DemoState, sale: SaleRecord, actor: InventoryAct
     throw new Error('Sale totals or tender changed. Review the basket and payment before completing it.')
   }
   for (const line of sale.lines) {
-    const product = state.products.find((p) => p.id === line.productId)
+    const product = (cached?.products ?? state.products).find((p) => p.id === line.productId)
     if (!product || product.status !== 'Active' || product.price !== line.unitPrice) throw new Error('The catalogue changed. Rebuild this basket using current products and prices.')
     if (!validStockQuantity(line.quantity) || line.quantity === 0) throw new Error('Enter valid whole sale quantities.')
     const stock = state.balances.find((b) => b.productId === product.id && b.branchId === sale.branchId)
-    if (product.trackStock && (!stock || line.quantity > stock.onHand)) throw new Error(`Insufficient stock for ${product.name}. Update your basket.`)
+    const available = cached ? cached.stock[product.id] ?? 0 : stock?.onHand ?? 0
+    if (product.trackStock && (!stock || line.quantity > available)) throw new Error(`Insufficient stock for ${product.name}. Update your basket.`)
   }
   const shifts = recordShiftSale(state.shifts, sale)
   let next = discountNeedsApproval(actor, subtotal, sale.discountAmount)
@@ -88,6 +89,8 @@ export function postRefund(state: DemoState, saleId: string, payload: RefundSubm
   access(actor, sale.branchId)
   if (actor.role === 'cashier' && sale.cashierId !== actor.id) throw new Error('Access denied: cashiers may refund only their own receipts after approval.')
   if (sale.syncState !== 'synced') throw new Error('Sync and review this sale before refunding it.')
+  const till = state.tills.find((t) => t.code === sale.tillCode)
+  if (till && (!till.networkOnline || till.connection !== 'online')) throw new Error('Reconnect to the demo server before posting a refund.')
   if (!payload.reason.trim() || !['sellable', 'damaged'].includes(payload.disposition)) throw new Error('Choose a refund reason and stock disposition.')
   if (!payload.items.length || new Set(payload.items.map((i) => i.lineId)).size !== payload.items.length) throw new Error('Select unique sale lines to refund.')
   if (state.sales.some((s) => s.refunds.some((r) => r.id === refundId))) throw new Error('This refund was already posted.')

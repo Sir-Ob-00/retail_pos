@@ -6,6 +6,7 @@ import { roundCash } from '../../sales/context/shiftLedger'
 import type { CashierShift } from '../../sales/types'
 import type { DemoState } from '../types'
 import { seedStockHistory } from './seedStockHistory'
+import { seedSync } from '../sync/seedSync'
 
 export function createDemoState(businessId: string, branches: BranchAssignment[], now = new Date(), timezone = 'Africa/Accra'): DemoState {
   const inventory = createInventoryState(businessId, branches)
@@ -35,5 +36,6 @@ export function createDemoState(businessId: string, branches: BranchAssignment[]
     shift.countedCash = roundCash(shift.openingFloat + shift.cashSales - shift.cashRefunds)
   }
   const stock = seedStockHistory(inventory, sales, products, shiftDate(7))
-  return { ...inventory, ...stock, products, sales, shifts, transfers: [], approvals: [], baskets: {} }
+  const state = { ...inventory, ...stock, products, sales, shifts, transfers: [], approvals: [], baskets: {} }
+  return { ...state, ...seedSync(state, branches, now.toISOString()) }
 }

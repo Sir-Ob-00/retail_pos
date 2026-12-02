@@ -27,6 +27,7 @@ export function ShiftSummary({ shift, timezone }: { shift: CashierShift; timezon
     <div className="space-y-3">
       <p className="text-xs text-ink-muted break-words">{shift.id} · {shift.branchName} · {shift.tillCode} · {shift.cashierName}</p>
       <p className="text-xs text-ink-muted">Opened {date(shift.openedAt)}{shift.closedAt ? ` · Closed ${date(shift.closedAt)}` : ''}</p>
+      {shift.syncNote && <p className="text-sm text-amber-700">{shift.syncNote}</p>}
       <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {rows.map(([label, value]) => <div key={label} className="rounded-lg bg-app p-3"><dt className="text-xs text-ink-muted">{label}</dt><dd className="mt-1 text-sm font-bold text-ink tabular-nums">{value}</dd></div>)}
       </dl>
@@ -108,7 +109,7 @@ export function CashierShiftPanel({ hasBasket }: { hasBasket: boolean }) {
           <div className="sm:max-w-xs w-full"><Input label={`Opening float (${currency})`} helperText="Cash already in the drawer before trading. Enter 0 if none." type="number" min="0" max="999999999" step="0.01" required value={floatInput} onChange={(e) => setFloatInput(e.target.value)} /></div>
           <button className={actionClass} type="submit" disabled={!user || !branch}>Open shift</button>
         </form>
-        <p className="text-xs text-ink-muted">Open a shift before completing a sale. Demo shifts and transactions reset when this page is refreshed.</p>
+        <p className="text-xs text-ink-muted">Open a shift before completing a sale. Shifts, receipts and queued events are saved in this browser across refreshes.</p>
       </>}
     </section>
   )

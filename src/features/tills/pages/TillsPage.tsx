@@ -13,6 +13,9 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
+import { Link } from 'react-router'
+import { useDemo } from '../../demo/context/useDemo'
+import { enrolDemoTill, pendingEvent, requestSync, setTillRevoked } from '../../demo/sync/engine'
 
 type TillStatus = 'Online' | 'Offline' | 'Revoked'
 type TillTab = 'all' | 'online' | 'exceptions'
@@ -33,82 +36,6 @@ interface TillDevice {
   exceptionNote?: string
 }
 
-const INITIAL_TILLS: TillDevice[] = [
-  {
-    id: 'till_1',
-    name: 'Osu Main Counter',
-    code: 'OSU-TILL-01',
-    receiptPrefix: 'REC-OSU-1',
-    branchId: 'br_osu',
-    branchName: 'Osu Flagship',
-    status: 'Online',
-    lastSync: '30s ago',
-    queuedEvents: 0,
-    ackedToday: 42,
-    authExpiry: '14 Dec 2026',
-    appVersion: 'v1.4.2',
-  },
-  {
-    id: 'till_2',
-    name: 'Osu Express Desk',
-    code: 'OSU-TILL-02',
-    receiptPrefix: 'REC-OSU-2',
-    branchId: 'br_osu',
-    branchName: 'Osu Flagship',
-    status: 'Online',
-    lastSync: '1m ago',
-    queuedEvents: 0,
-    ackedToday: 29,
-    authExpiry: '14 Dec 2026',
-    appVersion: 'v1.4.2',
-  },
-  {
-    id: 'till_3',
-    name: 'East Legon Checkout 1',
-    code: 'EL-TILL-01',
-    receiptPrefix: 'REC-EL-1',
-    branchId: 'br_east_legon',
-    branchName: 'East Legon Branch',
-    status: 'Online',
-    lastSync: '45s ago',
-    queuedEvents: 0,
-    ackedToday: 31,
-    authExpiry: '14 Dec 2026',
-    appVersion: 'v1.4.2',
-  },
-  {
-    id: 'till_4',
-    name: 'East Legon Checkout 2',
-    code: 'EL-TILL-02',
-    receiptPrefix: 'REC-EL-2',
-    branchId: 'br_east_legon',
-    branchName: 'East Legon Branch',
-    status: 'Offline',
-    lastSync: '18m ago',
-    queuedEvents: 3,
-    ackedToday: 14,
-    authExpiry: '10 Dec 2026',
-    appVersion: 'v1.4.1',
-    exceptionNote: '3 offline cash sales queued locally while fibre router reconnects.',
-  },
-  {
-    id: 'till_5',
-    name: 'Osu Repairs Counter',
-    code: 'OSU-TILL-03',
-    receiptPrefix: 'REC-OSU-3',
-    branchId: 'br_osu',
-    branchName: 'Osu Flagship',
-    status: 'Revoked',
-    lastSync: '25 Nov',
-    queuedEvents: 0,
-    ackedToday: 0,
-    authExpiry: 'Revoked',
-    appVersion: 'v1.3.9',
-  },
-]
-
-let tillSeq = 5
-
 export function TillsPage() {
   const { session } = useAuth()
   return <TillsWorkspace key={`${session?.user.id}-${session?.activeBusiness.businessId}`} />
@@ -119,13 +46,21 @@ function TillsWorkspace() {
   const branches = session?.activeBusiness.branches || []
   const canManage = can(session?.activeBusiness.role, 'tills.manage')
 
-  const [tills, setTills] = useState<TillDevice[]>(() => session?.activeBusiness.businessId === 'biz_apex_01' ? INITIAL_TILLS.filter((t) => branches.some((b) => b.id === t.branchId)) : [])
+  const { state, mutate } = useDemo()
+  const tills: TillDevice[] = state.tills.map((t) => ({
+    ...t, status: t.revoked ? 'Revoked' : t.connection === 'online' ? 'Online' : 'Offline',
+    lastSync: t.lastSyncAt ? new Date(t.lastSyncAt).toLocaleString() : 'Never',
+    queuedEvents: state.outbox.filter((e) => e.tillCode === t.code && pendingEvent(e)).length,
+    ackedToday: state.outbox.filter((e) => e.tillCode === t.code && e.status === 'accepted' && e.acknowledgedAt?.slice(0, 10) === new Date().toISOString().slice(0, 10)).length,
+    authExpiry: t.revoked ? 'Revoked' : Object.values(t.permits).length ? 'Per cashier — see sync' : 'No cashier permit',
+    appVersion: 'Browser demo', exceptionNote: t.lastError || (state.outbox.some((e) => e.tillCode === t.code && e.status === 'review') ? 'Transactions need manager review.' : undefined),
+  }))
+  const syncingId = state.tills.find((t) => ['reconnecting', 'syncing'].includes(t.connection))?.id
   const [branchFilter, setBranchFilter] = useState('all')
   const [activeTab, setActiveTab] = useState<TillTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [syncingId, setSyncingId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
     null,
   )
@@ -152,7 +87,7 @@ function TillsWorkspace() {
   const counts = useMemo(() => {
     const online = baseFiltered.filter((t) => t.status === 'Online').length
     const exceptions = baseFiltered.filter(
-      (t) => t.status !== 'Online' || t.queuedEvents > 0,
+      (t) => t.status !== 'Online' || t.queuedEvents > 0 || Boolean(t.exceptionNote),
     ).length
     return { all: baseFiltered.length, online, exceptions }
   }, [baseFiltered])
@@ -160,7 +95,7 @@ function TillsWorkspace() {
   const visibleTills = useMemo(() => {
     if (activeTab === 'online') return baseFiltered.filter((t) => t.status === 'Online')
     if (activeTab === 'exceptions') {
-      return baseFiltered.filter((t) => t.status !== 'Online' || t.queuedEvents > 0)
+      return baseFiltered.filter((t) => t.status !== 'Online' || t.queuedEvents > 0 || Boolean(t.exceptionNote))
     }
     return baseFiltered
   }, [baseFiltered, activeTab])
@@ -178,87 +113,30 @@ function TillsWorkspace() {
   }, [baseFiltered])
 
   const handleForceSync = (till: TillDevice) => {
-    if (till.status === 'Revoked' || !can(session?.activeBusiness.role, 'tills.view') || !branches.some((b) => b.id === till.branchId)) return
-    setSyncingId(till.id)
-    setTimeout(() => {
-      setTills((prev) =>
-        prev.map((t) =>
-          t.id === till.id && t.status !== 'Revoked'
-            ? {
-                ...t,
-                status: 'Online',
-                lastSync: 'Just now',
-                ackedToday: t.ackedToday + t.queuedEvents,
-                queuedEvents: 0,
-                exceptionNote: undefined,
-              }
-            : t,
-        ),
-      )
-      setSyncingId(null)
-      setFeedback({
-        variant: 'success',
-        message: `${till.code} synchronised cleanly. All queued events acknowledged.`,
-      })
-    }, 450)
+    try {
+      mutate((s, a) => requestSync(s, till.code, a, new Date().toISOString()))
+      setFeedback({ variant: 'info', message: 'Sync requested. Follow actual acknowledgements and review outcomes in Offline & Sync.' })
+    } catch (e) { setFeedback({ variant: 'info', message: e instanceof Error ? e.message : 'Could not request sync.' }) }
   }
-
   const handleToggleRevoke = (till: TillDevice) => {
-    if (!canManage || !branches.some((b) => b.id === till.branchId)) return
-    const nextStatus: TillStatus = till.status === 'Revoked' ? 'Online' : 'Revoked'
-    setTills((prev) =>
-      prev.map((t) =>
-        t.id === till.id
-          ? {
-              ...t,
-              status: nextStatus,
-              lastSync: nextStatus === 'Online' ? 'Just now' : t.lastSync,
-              authExpiry: nextStatus === 'Online' ? '15 Dec 2026' : 'Revoked',
-            }
-          : t,
-      ),
-    )
-    setFeedback({
-      variant: 'info',
-      message:
-        nextStatus === 'Revoked'
-          ? `${till.code} revoked. New offline checkouts blocked on reconnect.`
-          : `${till.code} re-authorised with fresh offline token.`,
-    })
+    try {
+      mutate((s, a) => setTillRevoked(s, till.code, till.status !== 'Revoked', a))
+      setFeedback({ variant: 'info', message: till.status === 'Revoked' ? 'Till re-authorised. Each cashier must renew their own offline permit online.' : 'Till revoked. New checkout blocked; saved records remain available to sync.' })
+    } catch (e) { setFeedback({ variant: 'info', message: e instanceof Error ? e.message : 'Could not change authorisation.' }) }
   }
-
   const handleEnrolSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canManage || !branches.some((b) => b.id === newBranchId)) return
-    if (!newName.trim()) return
-    tillSeq += 1
-    const branch = branches.find((b) => b.id === newBranchId)
-    const prefix = (branch?.code || 'OSU-01').split('-')[0]
-    const code = `${prefix}-TILL-0${tillSeq}`
-    const token = `POS-${prefix}-${tillSeq}9X4-AUTH`
-
-    const created: TillDevice = {
-      id: `till_${tillSeq}`,
-      name: newName.trim(),
-      code,
-      receiptPrefix: `REC-${prefix}-${tillSeq}`,
-      branchId: branch?.id || 'br_osu',
-      branchName: branch?.name || 'Osu Flagship',
-      status: 'Online',
-      lastSync: 'Just now',
-      queuedEvents: 0,
-      ackedToday: 0,
-      authExpiry: '15 Dec 2026',
-      appVersion: 'v1.4.2',
-    }
-
-    setTills((prev) => [created, ...prev])
-    setGeneratedToken(token)
-    setNewName('')
-    setFeedback({
-      variant: 'success',
-      message: `Till ${code} enrolled for ${created.branchName}.`,
-    })
+    try {
+      let code = ''
+      mutate((s, a) => {
+        const next = enrolDemoTill(s, newBranchId, newName, a, new Date().toISOString())
+        code = next.tills[next.tills.length - 1].code
+        return next
+      })
+      setGeneratedToken('DEMO-ONLY-' + code)
+      setNewName('')
+      setFeedback({ variant: 'success', message: code + ' enrolled in shared demo records. No production credential was issued.' })
+    } catch (error) { setFeedback({ variant: 'info', message: error instanceof Error ? error.message : 'Could not enrol till.' }) }
   }
 
   const tabTheme: Record<
@@ -301,6 +179,7 @@ function TillsWorkspace() {
 
   return (
     <div className="space-y-4 pb-8">
+      <Link to="/sync" className="text-primary underline">Open offline scenarios, saved event queue & manager review</Link>
       {feedback && (
         <Alert
           variant={feedback.variant}
@@ -644,7 +523,7 @@ function TillsWorkspace() {
                     {generatedToken}
                   </div>
                   <p className="text-xs text-emerald-800/80">
-                    Enter this token on the desktop till app to bind it to the branch.
+                    Demo reference only. Production device credentials will be issued by the backend.
                   </p>
                 </div>
                 <button
@@ -694,7 +573,7 @@ function TillsWorkspace() {
                     type="submit"
                     className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
                   >
-                    Generate Token
+                    Enrol Demo Till
                   </button>
                 </div>
               </form>

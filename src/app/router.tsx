@@ -3,6 +3,7 @@ import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
 import { RoleDemosPage } from '../features/demo/pages/RoleDemosPage'
+import { SyncPage } from '../features/demo/pages/SyncPage'
 import { ApprovalsPage } from '../features/demo/pages/ApprovalsPage'
 import AcceptInvitePage from '../features/auth/pages/AcceptInvitePage'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
@@ -124,6 +125,7 @@ export default function AppRouter() {
           />
           <Route path="/inventory/opening-stock" element={<DashboardLayout><StockDocumentsPage kind="opening" /></DashboardLayout>} />
           <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
+          <Route path="/sync" element={<DashboardLayout><SyncPage /></DashboardLayout>} />
           <Route path="/approvals" element={<DashboardLayout><ApprovalsPage /></DashboardLayout>} />
           <Route path="/demo/roles" element={<DashboardLayout><RoleDemosPage /></DashboardLayout>} />
 

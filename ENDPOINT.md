@@ -538,7 +538,7 @@ Report screen CSV buttons and the dashboard export call this shared export contr
 | POST | `B/tills/{tillId}/enrollment-codes` | O | Generate an expiring one-use enrolment code; show it once, rotate/invalidate old unused code. | C |
 | POST | `B/tills/{tillId}/revoke` | O | `{reason}`; revoke checkout authority, preserve device/event history and controlled eligible uploads. | C |
 | POST | `B/tills/{tillId}/reauthorize` | O | `{reason}`; online verification/re-enrolment as required, without erasing pending data or reusing another device's prefix. | C |
-| POST | `B/tills/{tillId}/sync-requests` | M/O assigned | `{reason?}` → queued device command and request ID, **not** fabricated "all events synced" success. Reject revoked devices. | C |
+| POST | `B/tills/{tillId}/sync-requests` | M/O assigned | `{reason?}` → queued device command and request ID, **not** fabricated "all events synced" success. Revoked devices may retain restricted historical-upload capability; no new checkout authorisation. | C |
 | GET | `B/tills/{tillId}/sync-requests/{requestId}` | M/O assigned | Queued/delivered/acknowledged/failed/expired command status and observed sync result. | P |
 | GET | `B/tills/{tillId}/events` | M/O assigned | Event outcomes/review queue metadata; restrict detailed payload access. | P |
 | POST | `B/tills/{tillId}/recovery-sessions` | O + recent authentication | `{reason,eventRange?}` → short-lived upload-only recovery credentials for controlled historical reconciliation. Never authorise new sales. | P |
@@ -550,22 +550,34 @@ Device authentication is separate from the cashier's identity. A registered till
 
 ## 14. Offline authorisations and synchronisation
 
-These routes are required for the specified persistent Windows till, even though the current browser demos keep records in memory.
+The browser demo now implements the observable offline checkout/sync journey using a versioned localStorage snapshot and simulated transport. It does not make HTTP calls or implement the persistent Windows/SQLite till. Stage C below means a demonstrated behaviour needs a real backend contract; production-specific bootstrap, pull, heartbeat and command delivery remain P.
+
+Implemented on 2 December 2026:
+- POS and `/sync` share per-till network/server/reconnecting/syncing/error states, cached catalogue/stock/tax, cashier-bound eight-hour demo permits, cash-only offline checkout and explicit expiry/renewal.
+- Sale, receipt sequence, stock, shift and immutable outbox are saved together before success. Refresh recovers interrupted uploads. Browser storage failures block transactions; stale tabs cannot overwrite newer saved snapshots.
+- Ordered `shift.opened`, `sale.completed`, `shift.closed` events retain identity, payload fingerprints, attempts, acknowledgements and simulated remote outcomes. Sync changes confirmation metadata only; it never posts stock or money twice.
+- Failure and lost-ack scenarios preserve the queue. Manual retry and a fixed ten-second automatic retry are demonstrated; production bounded exponential backoff/jitter remains required.
+- Review-required sales retain original payloads and locally captured cash. Assigned managers record a reason with `accept` or `investigate`; investigation keeps the exception open. Accepting confirms existing effects, with no additional ledger movement. Refunds remain blocked until accepted. Closed shifts/reports stay provisional while related events are queued or under review.
+- Expired permits block new offline sales, not historical upload or shift closure. Renewal requires a working simulated connection. Revocation blocks new checkout while preserving historical upload.
+
+Demo transport outcomes `success`, `server_error`, `review`, `lost_ack`, connectivity toggles and forced permit expiry are developer scenario controls. **Do not create production fault-injection or force-expiry endpoints for these controls.**
+
+The demo uses local outbox states `queued`, `sending`, `retry`, `accepted`, `review`. Map durable server `accepted` / `duplicate` outcomes to local confirmation, `review_required` to retained review, and `retry_later` / uncertain responses to retry. The contract's minor-unit money, signed authorisation evidence and server identity rules still apply; demo decimals/local identifiers are not the production wire format.
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| POST | `/device-auth/offline-authorizations` | D + one-use staff proof | `{staffSessionProof}` → signed expiring checkout permit bound to business, branch, till, cashier and policy/catalogue versions. Check staff assignment, subscription and revocation. Server chooses duration. | P |
+| POST | `/device-auth/offline-authorizations` | D + one-use staff proof | `{staffSessionProof}` → signed expiring checkout permit bound to business, branch, till, cashier and policy/catalogue versions. Check staff assignment, subscription and revocation. Server chooses duration. | C |
 | GET | `/sync/bootstrap` | D | Start a consistent branch snapshot; return snapshot ID, supported schema versions, page links/cursors, effective catalogue/configuration, staff permit metadata and event-inclusion watermarks. | P |
 | GET | `/sync/bootstrap/{snapshotId}/pages` | D, same device/scope | Paginated products, branch balances/configuration and necessary history with a stable snapshot boundary. | P |
-| POST | `/sync/push` | D with event-upload capability | Ordered event batch below; return durable per-event outcomes, accepted sequences and inclusion metadata. | P |
+| POST | `/sync/push` | D with event-upload capability | Ordered event batch below; return durable per-event outcomes, accepted sequences and inclusion metadata. | C |
 | GET | `/sync/pull` | D | `cursor,limit` → ordered branch-scoped changes/tombstones, next cursor and included device-event watermarks. | P |
 | POST | `/sync/heartbeat` | D | `{appVersion,reportedQueueDepth,oldestQueuedAt,lastAppliedCursor,lastAckedSequence,clockTime}` → server time, last-report receipt and pending device commands. Treat telemetry as reported, timestamped values. | P |
 | GET | `/sync/commands` | D | Pending commands such as sync requested or configuration refresh; only this device's commands. | P |
 | POST | `/sync/commands/{commandId}/acknowledge` | D, own command | `{outcome,details?}`; record delivery/execution outcome. Actual event acknowledgements still come from push. | P |
-| GET | `/sync/events/{eventId}` | D, own event | Look up durable server outcome after an uncertain/lost response. | P |
-| GET | `B/sync-exceptions` | M/O assigned | Unresolved/reconciled event, clock, price, count-cutoff or stock exceptions. | P |
-| GET | `B/sync-exceptions/{exceptionId}` | M/O assigned | Original event/reference, validation findings, related sale/shift/stock and prior decisions. | P |
-| POST | `B/sync-exceptions/{exceptionId}/resolve` | M/O assigned; granted support scope | `{decision,reason,correction?}`; recorded resolution with compensating records where required; never overwrite original uploaded payload. | P |
+| GET | `/sync/events/{eventId}` | D, own event | Look up durable server outcome after an uncertain/lost response. | C |
+| GET | `B/sync-exceptions` | M/O assigned | Unresolved/reconciled event, clock, price, count-cutoff or stock exceptions. | C |
+| GET | `B/sync-exceptions/{exceptionId}` | M/O assigned | Original event/reference, validation findings, related sale/shift/stock and prior decisions. | C |
+| POST | `B/sync-exceptions/{exceptionId}/resolve` | M/O assigned; granted support scope | `{decision:"accept"\|"investigate",reason,correction?}`; accept confirms the existing transaction, investigate leaves it open; recorded resolution with compensating records where required; never overwrite original uploaded payload. | C |
 
 Example push request:
 
@@ -731,7 +743,7 @@ Do not add public endpoints for database restore, arbitrary SQL, local printer/s
 | Approvals & Requests | Approval requests/review and pending stock documents; grants consumed by target operations |
 | Dashboard / Reports | Shared reporting queries and scoped export jobs; C/S workspace summaries |
 | Shops & Branches / Staff & Roles | Branch lifecycle, staff memberships and invitation workflow |
-| Tills & Sync | Till registration, sync commands/status, device authentication and sync protocol |
+| Till Devices / Offline & Sync / POS scenario panel | Shared till state, offline permits, ordered push, per-event outcomes, retry and assigned-manager exception review |
 | Subscriptions / invoices | Published plans, subscription/entitlements, change quotes, invoices/downloads |
 | Settings / theme / archive button | Versioned business settings, personal preferences and owner archive export |
 | Planned platform console | `P/*`, support request/grant lifecycle and platform health/audit |

@@ -92,6 +92,6 @@ function StockDocumentsWorkspace({ kind }: { kind: StockDocumentKind }) {
       </div>}
     </section>
     {selected && <StockDocumentDetail key={selected.id} document={selected} />}
-    <p className="text-xs text-ink-muted">Demo entries stay available while navigating and reset on a full page refresh. Sales, returns, transfers, receipts and adjustments require affected count lines to be reviewed again.</p>
+    <p className="text-xs text-ink-muted">Demo entries are saved in this browser across navigation and refresh. Sales, returns, transfers, receipts and adjustments require affected count lines to be reviewed again.</p>
   </div>
 }

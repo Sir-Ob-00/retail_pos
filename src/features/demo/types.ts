@@ -2,6 +2,7 @@ import type { InventoryState } from '../inventory/types'
 import type { CashierShift, SaleRecord } from '../sales/types'
 import type { PosProduct } from '../sales/context/salesContextDef'
 import type { RefundSubmitPayload } from '../sales/components/RefundModal'
+import type { DemoSyncState } from './sync/types'
 
 export interface ApprovalBasketLine { productId: string; name: string; quantity: number; unitPrice: number }
 export type ApprovalPayload =
@@ -58,7 +59,7 @@ export interface StockTransfer {
   actor: string
 }
 
-export interface DemoState extends InventoryState {
+export interface DemoState extends InventoryState, DemoSyncState {
   approvals: ApprovalRequest[]
   baskets: Record<string, CheckoutBasket>
   products: DemoProduct[]

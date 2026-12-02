@@ -1,8 +1,10 @@
 import {
   BellIcon,
   MenuIcon,
-  RefreshCwIcon,
 } from '../../shared/ui/icons'
+import { Link } from 'react-router'
+import { useSyncDemo } from '../../features/demo/sync/useSyncDemo'
+import { pendingEvent } from '../../features/demo/sync/engine'
 import BranchSwitcher from './BranchSwitcher'
 import BusinessSwitcher from './BusinessSwitcher'
 import UserMenu from './UserMenu'
@@ -12,6 +14,10 @@ export interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps) {
+  const { till, state, persistenceError } = useSyncDemo()
+  const pending = state.outbox.filter((e) => e.tillCode === till?.code && pendingEvent(e)).length
+  const review = state.outbox.filter((e) => e.tillCode === till?.code && e.status === 'review').length
+  const status = persistenceError ? 'Storage blocked' : till?.revoked ? 'Till revoked' : till?.connection === 'error' ? 'Server unavailable' : till?.connection !== 'online' ? till?.connection : pending ? `${pending} queued` : review ? `${review} to review` : 'Till synced'
   return (
     <header className="sticky top-0 z-30 flex h-14 sm:h-16 w-full items-center justify-between gap-2 border-b border-divider bg-surface px-3 sm:px-6 shadow-2xs">
       {/* Left: Mobile/Tablet Navigation Trigger & Active Store Context */}
@@ -37,17 +43,7 @@ export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps)
       {/* Right: Sync Status, Notifications & User Menu */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
         {/* Till Sync Health Indicator */}
-        <div
-          title="Till Synchronisation Status: Online and healthy"
-          className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-1.5 sm:px-2.5 text-[11px] font-semibold text-emerald-800"
-        >
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-          </span>
-          <RefreshCwIcon className="h-3 w-3 text-emerald-700 hidden sm:block shrink-0" />
-          <span className="hidden md:inline whitespace-nowrap">Tills Synced</span>
-        </div>
+        {till && <Link to="/sync" title="View saved queue and sync status" className="rounded-xl border border-divider bg-app px-2 py-1.5 text-xs font-semibold capitalize">{status}</Link>}
 
         {/* Notifications Bell */}
         <button
