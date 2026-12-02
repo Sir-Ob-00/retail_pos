@@ -1,8 +1,10 @@
 import React, { useState } from 'react'
 import type { AuthSession, BusinessMembership, BranchAssignment, LoginResult, User } from '../types'
 import { AuthContext } from './authContextDef'
+import { STAFF_DEMO_USERS } from '../data/demoAccounts'
 
 const DEMO_USERS: Record<string, User> = {
+  ...STAFF_DEMO_USERS,
   'owner@retailpos.gh': {
     id: 'usr_owner_01',
     email: 'owner@retailpos.gh',
@@ -79,7 +81,14 @@ function getInitialSession(): AuthSession | null {
   try {
     const stored = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY)
     if (stored) {
-      return JSON.parse(stored) as AuthSession
+      const parsed = JSON.parse(stored) as AuthSession
+      const canonicalUser = DEMO_USERS[parsed.user.email]
+      if (canonicalUser) {
+        const membership = canonicalUser.memberships.find((m) => m.businessId === parsed.activeBusiness.businessId)
+        if (!membership) return null
+        return { ...parsed, user: canonicalUser, activeBusiness: membership, activeBranch: membership.branches.find((b) => b.id === parsed.activeBranch?.id) || membership.branches[0] }
+      }
+      return parsed
     }
   } catch (e) {
     console.error('Failed to parse initial auth session:', e)
@@ -95,6 +104,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const persistSession = (newSession: AuthSession, rememberMe = true) => {
     setSession(newSession)
     const serialized = JSON.stringify(newSession)
+    localStorage.removeItem(STORAGE_KEY)
+    sessionStorage.removeItem(STORAGE_KEY)
     if (rememberMe) {
       localStorage.setItem(STORAGE_KEY, serialized)
     } else {
@@ -151,7 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: true }
     }
 
-    if (password !== 'password123' && password.length < 6) {
+    if (password !== 'password123') {
       setIsLoading(false)
       return { success: false, error: 'Invalid password. Try "password123" for demo.' }
     }
@@ -235,6 +246,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let selectedBranch: BranchAssignment | undefined
     if (branchId) {
       selectedBranch = membership.branches.find((b) => b.id === branchId)
+      if (!selectedBranch) throw new Error('Access denied: you are not assigned to this shop.')
     } else {
       selectedBranch = membership.branches[0]
     }
@@ -246,6 +258,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     persistSession(updatedSession)
+  }
+
+  const previewDemoAccount = (email: string) => {
+    const demoUser = DEMO_USERS[email]
+    if (!demoUser || !['owner@retailpos.gh', 'manager@retailpos.gh', 'cashier@retailpos.gh', 'stockkeeper@retailpos.gh'].includes(email)) throw new Error('Choose one of the available role demos.')
+    setPendingMfaUser(null)
+    persistSession({ user: demoUser, activeBusiness: demoUser.memberships[0], activeBranch: demoUser.memberships[0].branches[0], token: `jwt_mock_${Date.now()}` })
   }
 
   const registerBusiness = async (details: {
@@ -305,6 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         verifyMfa,
         setActiveTenant,
+        previewDemoAccount,
         registerBusiness,
       }}
     >

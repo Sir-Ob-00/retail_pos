@@ -1,6 +1,6 @@
 import { createContext } from 'react'
 import type { RefundSubmitPayload } from '../components/RefundModal'
-import type { SaleRecord } from '../types'
+import type { CashierShift, SaleRecord } from '../types'
 
 export interface PosProduct {
   id: string
@@ -14,6 +14,10 @@ export interface PosProduct {
 }
 
 export interface SalesContextValue {
+  shifts: CashierShift[]
+  activeShift: CashierShift | undefined
+  openCashierShift: (openingFloat: number) => void
+  closeCashierShift: (countedCash: number, note: string) => void
   sales: SaleRecord[]
   products: PosProduct[]
   addSale: (sale: SaleRecord) => void

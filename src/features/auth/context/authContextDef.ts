@@ -11,6 +11,7 @@ export interface AuthContextValue {
   logout: () => void
   verifyMfa: (code: string) => Promise<{ success: boolean; error?: string }>
   setActiveTenant: (businessId: string, branchId?: string) => void
+  previewDemoAccount: (email: string) => void
   registerBusiness: (details: {
     ownerName: string
     email: string

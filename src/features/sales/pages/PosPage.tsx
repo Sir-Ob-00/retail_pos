@@ -14,6 +14,14 @@ import {
 import { useAuth } from '../../auth/context/useAuth'
 import { useSettings } from '../../settings'
 import { ThermalReceiptView } from '../components/ThermalReceiptView'
+import { CashierShiftPanel } from '../components/CashierShiftPanel'
+import { roundCash } from '../context/shiftLedger'
+import { businessDate } from '../../demo/lib/reporting'
+import { useCheckoutBasket } from '../../demo/context/useCheckoutBasket'
+import { useDemo } from '../../demo/context/useDemo'
+import { approvedRequest, discountNeedsApproval } from '../../demo/lib/approvals'
+import { ApprovalPrompt } from '../../demo/components/ApprovalPrompt'
+import type { ApprovalPayload } from '../../demo/types'
 import type { PosProduct } from '../context/salesContextDef'
 import { useSales } from '../context/useSales'
 import { formatMoney } from '../data/mockSales'
@@ -22,22 +30,23 @@ import type { PaymentTender, SaleRecord } from '../types'
 
 type ProductCategory = 'All' | PosProduct['category']
 
-interface CartItem {
-  product: PosProduct
-  quantity: number
-}
-
 const CATEGORIES: ProductCategory[] = ['All', 'Laptops', 'Desktops', 'Monitors', 'Accessories']
 
 export function PosPage() {
   const { session, user } = useAuth()
+  return <PosWorkspace key={`${session?.activeBusiness.businessId}-${session?.activeBranch?.id}-${user?.id}`} />
+}
+
+function PosWorkspace() {
+  const { session, user } = useAuth()
   const { settings } = useSettings()
-  const { products, addSale, reprintSale } = useSales()
+  const { products, addSale, reprintSale, activeShift } = useSales()
+  const [checkoutError, setCheckoutError] = useState('')
 
   const activeBusiness = session?.activeBusiness
   const activeBranch = session?.activeBranch || activeBusiness?.branches[0]
   const currency = activeBusiness?.currency || 'GHS'
-  const taxRate = settings.receipt.taxRatePercent || 15
+  const taxRate = settings.receipt.taxRatePercent ?? 15
   const taxIncluded = settings.receipt.taxIncludedInPrice
 
   // Catalog filters
@@ -45,8 +54,9 @@ export function PosPage() {
   const [searchQuery, setSearchQuery] = useState('')
 
   // Active Cart & Checkout State
-  const [cart, setCart] = useState<CartItem[]>([])
-  const [discountInput, setDiscountInput] = useState('')
+  const { cart, setCart, discountInput, setDiscountInput, voidBasket } = useCheckoutBasket()
+  const { state } = useDemo()
+  const [showVoidApproval, setShowVoidApproval] = useState(false)
   const [tender, setTender] = useState<PaymentTender>('Cash')
   const [tenderedInput, setTenderedInput] = useState('')
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false)
@@ -86,7 +96,7 @@ export function PosPage() {
   }
 
   const updateCartQty = (productId: string, delta: number) => {
-    setCart((prev) =>
+    try { setCart((prev) =>
       prev
         .map((item) => {
           if (item.product.id !== productId) return item
@@ -94,17 +104,24 @@ export function PosPage() {
           return { ...item, quantity: next }
         })
         .filter((item) => item.quantity > 0),
-    )
+    ) } catch (err) { setCheckoutError(err instanceof Error ? err.message : 'Could not update basket.'); setShowVoidApproval(true) }
   }
 
   const removeFromCart = (productId: string) => {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId))
+    try { setCart((prev) => prev.filter((item) => item.product.id !== productId)) }
+    catch (err) { setCheckoutError(err instanceof Error ? err.message : 'Could not remove product.'); setShowVoidApproval(true) }
   }
 
   const clearCart = () => {
-    setCart([])
-    setDiscountInput('')
-    setTenderedInput('')
+    try {
+      voidBasket()
+      setTenderedInput('')
+      setShowVoidApproval(false)
+      setCheckoutError('')
+    } catch (err) {
+      setShowVoidApproval(true)
+      setCheckoutError(err instanceof Error ? err.message : 'Could not clear basket.')
+    }
   }
 
   // Pressing Enter in search bar acts like a barcode scanner
@@ -126,53 +143,62 @@ export function PosPage() {
 
   // Live financial calculations
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0)
-  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0)
-  const rawDiscount = Math.max(0, Number.parseFloat(discountInput) || 0)
+  const subtotal = roundCash(cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0))
+  const rawDiscount = roundCash(Math.max(0, Number.parseFloat(discountInput) || 0))
   const discountAmount = Math.min(subtotal, rawDiscount)
   const discountedAmount = Math.max(0, subtotal - discountAmount)
+  const actor = activeBusiness && user ? { id: user.id, name: user.fullName, role: activeBusiness.role, businessId: activeBusiness.businessId, branchIds: activeBusiness.branches.map((b) => b.id), checkoutPolicy: settings.posCheckout } : undefined
+  const approvalLines = cart.map((item) => ({ productId: item.product.id, name: item.product.name, quantity: item.quantity, unitPrice: item.product.price }))
+  const discountPayload: ApprovalPayload = { kind: 'discount', lines: approvalLines, discountAmount }
+  const voidPayload: ApprovalPayload = { kind: 'basket_void', lines: approvalLines, discountAmount }
+  const needsDiscountApproval = Boolean(actor && discountNeedsApproval(actor, subtotal, discountAmount))
+  const hasDiscountApproval = Boolean(actor && approvedRequest(state, discountPayload, actor, activeBranch?.id || ''))
 
-  const taxAmount = taxIncluded
+  const taxAmount = roundCash(taxIncluded
     ? discountedAmount - discountedAmount / (1 + taxRate / 100)
-    : discountedAmount * (taxRate / 100)
+    : discountedAmount * (taxRate / 100))
 
-  const totalDue = taxIncluded ? discountedAmount : discountedAmount + taxAmount
+  const totalDue = roundCash(taxIncluded ? discountedAmount : discountedAmount + taxAmount)
 
   const parsedTendered =
     tender === 'Cash'
       ? Number.parseFloat(tenderedInput) || 0
       : totalDue
-  const changeDue = tender === 'Cash' ? Math.max(0, parsedTendered - totalDue) : 0
+  const changeDue = tender === 'Cash' ? roundCash(Math.max(0, parsedTendered - totalDue)) : 0
   const isCashShort = tender === 'Cash' && totalDue > 0 && parsedTendered < totalDue
-  const canComplete = cart.length > 0 && totalDue > 0 && !isCashShort
+  const canComplete = Boolean(activeShift) && cart.length > 0 && totalDue > 0 && !isCashShort && Number.isFinite(parsedTendered) && (!needsDiscountApproval || hasDiscountApproval)
 
   // Quick cash preset buttons (Exact + rounded bills)
-  const cashPresets = useMemo(() => {
+  const cashPresets = (() => {
     if (totalDue <= 0) return []
     const exact = Math.ceil(totalDue)
     const round500 = Math.ceil(totalDue / 500) * 500
     const round1000 = Math.ceil(totalDue / 1000) * 1000
     return Array.from(new Set([exact, round500, round1000])).slice(0, 3)
-  }, [totalDue])
+  })()
 
   const handleCompleteSale = () => {
-    if (!canComplete) return
+    if (!canComplete || !activeShift) return
+    setCheckoutError('')
 
     const branchCode = activeBranch?.code || 'OSU-01'
     const prefix = branchCode.split('-')[0] || 'OSU'
     const meta = createNextReceiptMeta(prefix)
 
     const newSale: SaleRecord = {
+      postedAt: new Date().toISOString(),
+      businessId: activeBusiness?.businessId,
       id: meta.receiptId,
       saleUuid: meta.saleUuid,
       branchId: activeBranch?.id || 'br_osu',
       branchName: activeBranch?.name || 'Osu Flagship',
       branchCode,
       tillName: `${activeBranch?.name || 'Main'} POS Counter`,
-      tillCode: `${prefix}-TILL-01`,
-      shiftId: `SHF-${prefix}-042`,
+      tillCode: activeShift.tillCode,
+      shiftId: activeShift.id,
       cashierName: user?.fullName || 'Store Owner',
       cashierAvatar: STAFF_AVATARS.kofi,
-      date: meta.date,
+      date: businessDate(new Date(), activeBusiness?.timezone),
       dateLabel: 'Today',
       time: meta.time,
       dateGroup: 'today',
@@ -182,6 +208,7 @@ export function PosPage() {
       subtotal,
       discountAmount,
       taxAmount,
+      taxIncludedInPrice: taxIncluded,
       totalAmount: totalDue,
       refundedAmount: 0,
       status: 'Confirmed',
@@ -191,6 +218,7 @@ export function PosPage() {
       lines: cart.map((item, idx) => ({
         id: `ln_${meta.seq}_${idx}`,
         productId: item.product.id,
+        category: item.product.category,
         name: item.product.name,
         sku: item.product.sku,
         image: item.product.image,
@@ -202,7 +230,10 @@ export function PosPage() {
       refunds: [],
     }
 
-    addSale(newSale)
+    try { addSale(newSale) } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : 'Could not complete sale.')
+      return
+    }
     setCompletedSale(newSale)
     setReprintNotice(false)
     clearCart()
@@ -426,6 +457,8 @@ export function PosPage() {
         )}
 
         {/* Complete Sale CTA */}
+        {needsDiscountApproval && <ApprovalPrompt branchId={activeBranch?.id || ''} payload={discountPayload} summary={`Approve ${currency} ${formatMoney(discountAmount)} discount on this basket.`} />}
+        {showVoidApproval && cart.length > 0 && <ApprovalPrompt branchId={activeBranch?.id || ''} payload={voidPayload} summary="Approve clearing this unpaid basket." />}
         <button
           type="button"
           disabled={!canComplete}
@@ -434,7 +467,7 @@ export function PosPage() {
         >
           <CheckCircleIcon className="h-4.5 w-4.5" />
           <span>
-            Complete Sale {totalDue > 0 ? `· ${currency} ${formatMoney(totalDue)}` : ''}
+            {activeShift ? 'Complete Sale' : 'Open a shift to complete sale'} {totalDue > 0 ? `· ${currency} ${formatMoney(totalDue)}` : ''}
           </span>
         </button>
       </div>
@@ -443,6 +476,8 @@ export function PosPage() {
 
   return (
     <div className="pb-24 lg:pb-6">
+      <CashierShiftPanel key={`${activeBusiness?.businessId}-${activeBranch?.id}-${user?.id}`} hasBasket={cart.length > 0} />
+      {checkoutError && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{checkoutError}</p>}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
         {/* LEFT PANE: Product Search, Categories & Hardware Grid */}
         <div className="lg:col-span-7 xl:col-span-8 space-y-3.5 min-w-0">

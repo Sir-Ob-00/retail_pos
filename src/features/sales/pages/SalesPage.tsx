@@ -21,17 +21,29 @@ import { RefundModal, type RefundSubmitPayload } from '../components/RefundModal
 import { SaleDetailDrawer } from '../components/SaleDetailDrawer'
 import { useSales } from '../context/useSales'
 import { exportSalesToCsv, formatMoney } from '../data/mockSales'
+import { dateRange, inRange, saleDate } from '../../demo/lib/reporting'
+import { useDemo } from '../../demo/context/useDemo'
+import { requestApproval } from '../../demo/lib/approvals'
+import { can } from '../../auth/lib/permissions'
 import type { PaymentTender, SaleRecord, SalesDateFilter } from '../types'
 
 type StatusFilterTab = 'all' | 'confirmed' | 'refunded' | 'exceptions'
 
 export function SalesPage() {
+  const { session } = useAuth()
+  return <SalesWorkspace key={session?.activeBusiness.businessId} />
+}
+
+function SalesWorkspace() {
   const { session, user } = useAuth()
   const activeBusiness = session?.activeBusiness
   const branches = activeBusiness?.branches || []
   const currency = activeBusiness?.currency || 'GHS'
   const currentRole = activeBusiness?.role || 'business_owner'
-  const canRefund = ['business_owner', 'branch_manager', 'platform_operator'].includes(currentRole)
+  const canRefund = can(currentRole, 'refund')
+  const canRequestRefund = currentRole === 'cashier'
+  const canExport = can(currentRole, 'export')
+  const { mutate } = useDemo()
 
   // Shared live sales state (stays in sync with Make a Sale / POS page)
   const { sales, reprintSale, refundSale, approveReview } = useSales()
@@ -49,7 +61,7 @@ export function SalesPage() {
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null)
   const [drawerInitialTab, setDrawerInitialTab] = useState<'details' | 'receipt'>('details')
   const [refundTargetId, setRefundTargetId] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'danger'; message: string } | null>(
     null,
   )
 
@@ -58,8 +70,7 @@ export function SalesPage() {
     const q = searchQuery.trim().toLowerCase()
     return sales.filter((sale) => {
       if (selectedBranchId !== 'all' && sale.branchId !== selectedBranchId) return false
-      if (dateFilter === 'today' && sale.dateGroup !== 'today') return false
-      if (dateFilter === 'yesterday' && sale.dateGroup !== 'yesterday') return false
+      if (!inRange(saleDate(sale, activeBusiness?.timezone || 'Africa/Accra'), dateRange(dateFilter, activeBusiness?.timezone))) return false
       if (tenderFilter !== 'all' && sale.tender !== tenderFilter) return false
       if (q) {
         const matchesMeta =
@@ -75,7 +86,7 @@ export function SalesPage() {
       }
       return true
     })
-  }, [sales, selectedBranchId, dateFilter, tenderFilter, searchQuery])
+  }, [sales, selectedBranchId, dateFilter, tenderFilter, searchQuery, activeBusiness?.timezone])
 
   // Status tab counts
   const tabCounts = useMemo(() => {
@@ -170,8 +181,24 @@ export function SalesPage() {
 
   const handleConfirmRefund = (payload: RefundSubmitPayload) => {
     if (!refundTargetSale) return
+    if (canRequestRefund) {
+      try {
+        mutate((current, actor) => requestApproval(current, { id: `APR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, branchId: refundTargetSale.branchId, summary: `Refund ${currency} ${formatMoney(payload.totalRefunded)} · ${refundTargetSale.id}`, reason: payload.reason, payload: { kind: 'refund', saleId: refundTargetSale.id, refund: payload } }, actor, new Date().toISOString()))
+        setRefundTargetId(null)
+        setFeedback({ variant: 'info', message: 'Refund approval requested. A manager must review it; then process the approved refund from Approvals & requests.' })
+      } catch (err) {
+        setRefundTargetId(null)
+        setFeedback({ variant: 'danger', message: err instanceof Error ? err.message : 'Could not request refund.' })
+      }
+      return
+    }
     const actorName = user?.fullName || 'Store Manager'
-    const refundId = refundSale(refundTargetSale.id, payload, actorName)
+    let refundId: string
+    try { refundId = refundSale(refundTargetSale.id, payload, actorName) } catch (err) {
+      setRefundTargetId(null)
+      setFeedback({ variant: 'danger', message: err instanceof Error ? err.message : 'Could not post refund.' })
+      return
+    }
 
     setRefundTargetId(null)
     setFeedback({
@@ -191,6 +218,10 @@ export function SalesPage() {
   }
 
   const handleExport = () => {
+    if (!canExport) {
+      setFeedback({ variant: 'danger', message: 'Your role can reprint its own receipts. Report exports require a manager or owner.' })
+      return
+    }
     const prefix = (activeBusiness?.businessName || 'retail_pos').replace(/\s+/g, '_')
     exportSalesToCsv(visibleSales, currency, prefix)
     setFeedback({
@@ -284,6 +315,7 @@ export function SalesPage() {
 
   return (
     <div className="space-y-4 pb-8">
+      {canRequestRefund && <Alert variant="info">You are viewing only your own receipts in your assigned shops. Refunds need manager approval. <Link to="/approvals" className="font-semibold underline">View my requests</Link></Alert>}
       {/* Feedback Banner */}
       {feedback && (
         <Alert
@@ -396,7 +428,7 @@ export function SalesPage() {
           <button
             type="button"
             onClick={handleExport}
-            disabled={visibleSales.length === 0}
+            disabled={!canExport || visibleSales.length === 0}
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 focus:outline-none focus:ring-2 focus:ring-primary/15 transition disabled:opacity-45 cursor-pointer whitespace-nowrap"
           >
             <DownloadIcon className="h-4 w-4 text-ink-muted shrink-0" />
@@ -846,6 +878,7 @@ export function SalesPage() {
         onChangeView={setDrawerInitialTab}
         currency={currency}
         canRefund={canRefund}
+        canRequestRefund={canRequestRefund}
         onClose={() => setSelectedSaleId(null)}
         onReprint={handleReprint}
         onOpenRefund={(sale) => setRefundTargetId(sale.id)}

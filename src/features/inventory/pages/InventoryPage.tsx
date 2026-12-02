@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
+import { Link } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -14,75 +14,35 @@ import {
   XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { useInventory } from '../context/useInventory'
+import type { StockBalanceRow } from '../types'
+import { ApprovalPrompt } from '../../demo/components/ApprovalPrompt'
 
 type InventoryTab = 'balances' | 'ledger' | 'alerts'
 
-interface StockBalanceRow {
-  id: string
-  productName: string
-  sku: string
-  image: string
-  branchId: string
-  branchName: string
-  onHand: number
-  reorder: number
-  revision: number
-}
-
-interface StockMovementRow {
-  ref: string
-  productName: string
-  sku: string
-  image: string
-  branchId: string
-  branchName: string
-  type: 'Received' | 'Sale' | 'Transfer' | 'Adjusted' | 'Damaged'
-  qtyChange: number
-  balanceAfter: number
-  actor: string
-  time: string
-}
-
-const INITIAL_BALANCES: StockBalanceRow[] = [
-  { id: 'bal_1', productName: 'MacBook Pro 14" M3', sku: 'SKU-LPT-MBP14', image: PRODUCT_IMAGES.macbook, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 6, reorder: 5, revision: 14 },
-  { id: 'bal_2', productName: 'Dell OptiPlex 7010 PC', sku: 'SKU-PC-OPT7010', image: PRODUCT_IMAGES.dellOptiplex, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 3, reorder: 6, revision: 11 },
-  { id: 'bal_3', productName: 'RTX 4070 Gaming PC', sku: 'SKU-PC-RTX4070', image: PRODUCT_IMAGES.gamingPc, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: -1, reorder: 4, revision: 9 },
-  { id: 'bal_4', productName: 'Dell XPS 15 OLED', sku: 'SKU-LPT-XPS15', image: PRODUCT_IMAGES.dellXps, branchId: 'br_east_legon', branchName: 'East Legon Branch', onHand: 8, reorder: 5, revision: 7 },
-  { id: 'bal_5', productName: 'ThinkPad X1 Carbon', sku: 'SKU-LPT-TPX1', image: PRODUCT_IMAGES.thinkpad, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 9, reorder: 5, revision: 12 },
-  { id: 'bal_6', productName: 'Dell 27" 4K Monitor', sku: 'SKU-MON-U2723', image: PRODUCT_IMAGES.monitor4k, branchId: 'br_east_legon', branchName: 'East Legon Branch', onHand: 4, reorder: 8, revision: 6 },
-  { id: 'bal_7', productName: 'Samsung 990 Pro 2TB SSD', sku: 'SKU-SSD-990P2T', image: PRODUCT_IMAGES.nvmeSsd, branchId: 'br_east_legon', branchName: 'East Legon Branch', onHand: 18, reorder: 10, revision: 19 },
-  { id: 'bal_8', productName: 'Keychron K2 Keyboard', sku: 'SKU-KBD-K2PRO', image: PRODUCT_IMAGES.keyboard, branchId: 'br_osu', branchName: 'Osu Flagship', onHand: 14, reorder: 8, revision: 8 },
-]
-
-const INITIAL_MOVEMENTS: StockMovementRow[] = [
-  { ref: 'MOV-0891', productName: 'MacBook Pro 14" M3', sku: 'SKU-LPT-MBP14', image: PRODUCT_IMAGES.macbook, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Received', qtyChange: 12, balanceAfter: 6, actor: 'Kofi Addo', time: '10:30 AM' },
-  { ref: 'MOV-0890', productName: 'Dell OptiPlex 7010 PC', sku: 'SKU-PC-OPT7010', image: PRODUCT_IMAGES.dellOptiplex, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Sale', qtyChange: -2, balanceAfter: 3, actor: 'Till 01', time: '10:15 AM' },
-  { ref: 'MOV-0889', productName: 'RTX 4070 Gaming PC', sku: 'SKU-PC-RTX4070', image: PRODUCT_IMAGES.gamingPc, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Sale', qtyChange: -1, balanceAfter: -1, actor: 'Till 01', time: '09:44 AM' },
-  { ref: 'MOV-0888', productName: 'Dell 27" 4K Monitor', sku: 'SKU-MON-U2723', image: PRODUCT_IMAGES.monitor4k, branchId: 'br_east_legon', branchName: 'East Legon Branch', type: 'Transfer', qtyChange: 6, balanceAfter: 4, actor: 'Emmanuel T.', time: '09:20 AM' },
-  { ref: 'MOV-0887', productName: 'Keychron K2 Keyboard', sku: 'SKU-KBD-K2PRO', image: PRODUCT_IMAGES.keyboard, branchId: 'br_osu', branchName: 'Osu Flagship', type: 'Damaged', qtyChange: -1, balanceAfter: 14, actor: 'Abena Osei', time: '08:50 AM' },
-  { ref: 'MOV-0886', productName: 'Samsung 990 Pro 2TB SSD', sku: 'SKU-SSD-990P2T', image: PRODUCT_IMAGES.nvmeSsd, branchId: 'br_east_legon', branchName: 'East Legon Branch', type: 'Received', qtyChange: 20, balanceAfter: 18, actor: 'Kofi Addo', time: '08:10 AM' },
-]
-
-let movSeq = 891
-
 export function InventoryPage() {
-  const { session, user } = useAuth()
+  const { session } = useAuth()
+  return <InventoryWorkspace key={session?.activeBusiness.businessId} />
+}
+
+function InventoryWorkspace() {
+  const { session } = useAuth()
   const branches = session?.activeBusiness.branches || []
 
-  const [balances, setBalances] = useState<StockBalanceRow[]>(INITIAL_BALANCES)
-  const [movements, setMovements] = useState<StockMovementRow[]>(INITIAL_MOVEMENTS)
+  const { balances, movements, postMovement, canEdit, canApprove } = useInventory()
   const [branchFilter, setBranchFilter] = useState('all')
   const [activeTab, setActiveTab] = useState<InventoryTab>('balances')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'danger'; message: string } | null>(
     null,
   )
 
   // Modal: Receive or Adjust
   const [modalMode, setModalMode] = useState<'receive' | 'adjust' | null>(null)
-  const [selectedBalanceId, setSelectedBalanceId] = useState(INITIAL_BALANCES[0].id)
+  const [selectedBalanceId, setSelectedBalanceId] = useState('')
+  const [movementError, setMovementError] = useState('')
   const [qtyInput, setQtyInput] = useState('5')
   const [reasonInput, setReasonInput] = useState('Supplier delivery')
 
@@ -96,7 +56,7 @@ export function InventoryPage() {
   }, [balances, branchFilter, searchQuery])
 
   const filteredAlerts = useMemo(
-    () => filteredBalances.filter((b) => b.onHand <= b.reorder),
+    () => filteredBalances.filter((b) => b.initialized && b.onHand <= b.reorder),
     [filteredBalances],
   )
 
@@ -130,14 +90,16 @@ export function InventoryPage() {
 
   const kpis = useMemo(() => {
     const totalUnits = filteredBalances.reduce((s, b) => s + Math.max(0, b.onHand), 0)
-    const lowCount = filteredBalances.filter((b) => b.onHand >= 0 && b.onHand <= b.reorder).length
+    const lowCount = filteredBalances.filter((b) => b.initialized && b.onHand >= 0 && b.onHand <= b.reorder).length
     const negCount = filteredBalances.filter((b) => b.onHand < 0).length
     return { totalUnits, lowCount, negCount, movCount: filteredMovements.length }
   }, [filteredBalances, filteredMovements])
 
   const handleOpenModal = (mode: 'receive' | 'adjust', rowId?: string) => {
+    if (!canEdit) return
+    setMovementError('')
     setModalMode(mode)
-    setSelectedBalanceId(rowId || balances[0].id)
+    setSelectedBalanceId(rowId || filteredBalances[0]?.id || balances[0]?.id || '')
     setQtyInput(mode === 'receive' ? '5' : '-1')
     setReasonInput(mode === 'receive' ? 'Supplier Delivery' : 'Count Variance')
   }
@@ -147,44 +109,18 @@ export function InventoryPage() {
     const target = balances.find((b) => b.id === selectedBalanceId)
     if (!target || !modalMode) return
 
-    const parsed = Number.parseInt(qtyInput, 10)
-    if (!parsed || Number.isNaN(parsed)) return
-    const delta = modalMode === 'receive' ? Math.abs(parsed) : parsed
-
-    const newBalance = target.onHand + delta
-    movSeq += 1
-    const ref = `MOV-0${movSeq}`
-
-    setBalances((prev) =>
-      prev.map((b) =>
-        b.id === target.id ? { ...b, onHand: newBalance, revision: b.revision + 1 } : b,
-      ),
-    )
-
-    const newMov: StockMovementRow = {
-      ref,
-      productName: target.productName,
-      sku: target.sku,
-      image: target.image,
-      branchId: target.branchId,
-      branchName: target.branchName,
-      type:
-        modalMode === 'receive'
-          ? 'Received'
-          : reasonInput === 'Damaged Stock'
-            ? 'Damaged'
-            : 'Adjusted',
-      qtyChange: delta,
-      balanceAfter: newBalance,
-      actor: user?.fullName || 'Owner',
-      time: 'Just now',
+    const delta = Number(qtyInput)
+    let ref: string
+    try {
+      ref = postMovement(target.id, delta, modalMode === 'receive' ? 'Received' : reasonInput === 'Damaged Stock' ? 'Damaged' : 'Adjusted', reasonInput)
+    } catch (err) {
+      setMovementError(err instanceof Error ? err.message : 'Could not post stock movement.')
+      return
     }
-
-    setMovements((prev) => [newMov, ...prev])
     setModalMode(null)
     setFeedback({
       variant: 'success',
-      message: `${ref} posted: ${delta > 0 ? `+${delta}` : delta} ${target.productName} (${target.branchName}). New balance: ${newBalance}.`,
+      message: `${ref} posted: ${delta > 0 ? `+${delta}` : delta} ${target.productName} (${target.branchName}). New balance: ${target.onHand + delta}.`,
     })
   }
 
@@ -235,14 +171,16 @@ export function InventoryPage() {
               </div>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums shrink-0 ${
-                  row.onHand < 0
+                  !row.initialized
+                    ? 'bg-app text-ink-muted'
+                    : row.onHand < 0
                     ? 'bg-rose-600 text-white'
                     : row.onHand <= row.reorder
                       ? 'bg-amber-100 text-amber-900'
                       : 'bg-emerald-100 text-emerald-800'
                 }`}
               >
-                {row.onHand} units
+                {row.initialized ? `${row.onHand} units` : 'Awaiting opening'}
               </span>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
@@ -251,6 +189,7 @@ export function InventoryPage() {
                 <button
                   type="button"
                   onClick={() => handleOpenModal('receive', row.id)}
+                  disabled={!canEdit}
                   className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink cursor-pointer"
                 >
                   Receive
@@ -258,6 +197,7 @@ export function InventoryPage() {
                 <button
                   type="button"
                   onClick={() => handleOpenModal('adjust', row.id)}
+                  disabled={!canEdit}
                   className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted cursor-pointer"
                 >
                   Adjust
@@ -304,14 +244,16 @@ export function InventoryPage() {
                 <td className="py-3 px-3 text-right whitespace-nowrap">
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      row.onHand < 0
+                      !row.initialized
+                        ? 'bg-app text-ink-muted'
+                        : row.onHand < 0
                         ? 'bg-rose-100 text-rose-800'
                         : row.onHand <= row.reorder
                           ? 'bg-amber-100 text-amber-900'
                           : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {row.onHand < 0 ? 'Negative' : row.onHand <= row.reorder ? 'Low Stock' : 'Healthy'}
+                    {!row.initialized ? 'Awaiting opening' : row.onHand < 0 ? 'Negative' : row.onHand <= row.reorder ? 'Low Stock' : 'Healthy'}
                   </span>
                 </td>
                 <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -319,6 +261,7 @@ export function InventoryPage() {
                     <button
                       type="button"
                       onClick={() => handleOpenModal('receive', row.id)}
+                      disabled={!canEdit}
                       className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition cursor-pointer"
                     >
                       Receive
@@ -326,6 +269,7 @@ export function InventoryPage() {
                     <button
                       type="button"
                       onClick={() => handleOpenModal('adjust', row.id)}
+                      disabled={!canEdit}
                       className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-ink transition cursor-pointer"
                     >
                       Adjust
@@ -342,6 +286,13 @@ export function InventoryPage() {
 
   return (
     <div className="space-y-4 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h1 className="font-heading text-lg font-bold text-ink">Stock balances</h1><p className="text-xs text-ink-muted mt-1">Review on-hand stock and its movement history.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/inventory/opening-stock" className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-semibold text-primary">Opening stock</Link>
+          <Link to="/inventory/counts" className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-semibold text-primary">Stock counts</Link>
+        </div>
+      </div>
       {feedback && (
         <Alert
           variant={feedback.variant}
@@ -381,6 +332,7 @@ export function InventoryPage() {
           <button
             type="button"
             onClick={() => handleOpenModal('adjust')}
+            disabled={!canEdit || balances.length === 0}
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition cursor-pointer whitespace-nowrap"
           >
             <ArrowRightLeftIcon className="h-4 w-4 text-ink-muted" />
@@ -390,6 +342,7 @@ export function InventoryPage() {
           <button
             type="button"
             onClick={() => handleOpenModal('receive')}
+            disabled={!canEdit || balances.length === 0}
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer whitespace-nowrap"
           >
             <PlusIcon className="h-4 w-4" />
@@ -512,6 +465,8 @@ export function InventoryPage() {
                       <div className="text-xs text-ink-muted truncate">
                         {mov.type} &middot; {mov.branchName}
                       </div>
+                      {mov.sourceRef && <div className="text-xs text-ink-muted break-words">{mov.sourceRef}</div>}
+                      {mov.reason && <div className="text-xs text-ink-muted break-words">{mov.reason}</div>}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -550,6 +505,8 @@ export function InventoryPage() {
                               {mov.productName}
                             </div>
                             <div className="font-mono text-xs text-ink-muted">{mov.ref}</div>
+                            {mov.sourceRef && <div className="text-xs text-ink-muted break-words">{mov.sourceRef}</div>}
+                            {mov.reason && <div className="text-xs text-ink-muted break-words">{mov.reason}</div>}
                           </div>
                         </div>
                       </td>
@@ -593,7 +550,7 @@ export function InventoryPage() {
 
       {/* Receive / Adjust Stock Modal */}
       {modalMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={modalMode === 'receive' ? 'Receive delivery' : 'Stock adjustment'}>
           <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setModalMode(null)} />
           <form
             onSubmit={handleSubmitMovement}
@@ -613,6 +570,7 @@ export function InventoryPage() {
             </div>
 
             <div className="p-5 space-y-4">
+              {movementError && <p role="alert" className="text-sm text-rose-700">{movementError}</p>}
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1">Product &amp; Branch</label>
                 <select
@@ -622,7 +580,7 @@ export function InventoryPage() {
                 >
                   {balances.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.productName} ({b.branchName} · {b.onHand})
+                      {b.productName} ({b.branchName} Â· {b.onHand})
                     </option>
                   ))}
                 </select>
@@ -635,6 +593,9 @@ export function InventoryPage() {
                 <input
                   type="number"
                   required
+                  min={modalMode === 'receive' ? 1 : undefined}
+                  max="999999999"
+                  step="1"
                   value={qtyInput}
                   onChange={(e) => setQtyInput(e.target.value)}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-bold text-ink focus:border-primary focus:outline-none"
@@ -657,6 +618,7 @@ export function InventoryPage() {
                 ) : (
                   <input
                     type="text"
+                    required
                     value={reasonInput}
                     onChange={(e) => setReasonInput(e.target.value)}
                     placeholder="Supplier invoice or delivery note"
@@ -673,13 +635,14 @@ export function InventoryPage() {
                 >
                   Cancel
                 </button>
-                <button
+                {(modalMode === 'receive' || canApprove) && <button
                   type="submit"
                   className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
                 >
                   Post Entry
-                </button>
+                </button>}
               </div>
+              {modalMode === 'adjust' && !canApprove && balances.find((b) => b.id === selectedBalanceId) && <ApprovalPrompt branchId={balances.find((b) => b.id === selectedBalanceId)!.branchId} payload={{ kind: 'stock_adjustment', balanceId: selectedBalanceId, delta: Number(qtyInput), revision: balances.find((b) => b.id === selectedBalanceId)!.revision, movementType: reasonInput === 'Damaged Stock' ? 'Damaged' : 'Adjusted' }} summary={`${reasonInput}: ${qtyInput} units · ${balances.find((b) => b.id === selectedBalanceId)!.productName}`} />}
             </div>
           </form>
         </div>

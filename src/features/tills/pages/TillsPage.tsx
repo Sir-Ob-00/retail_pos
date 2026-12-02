@@ -12,6 +12,7 @@ import {
   XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
 
 type TillStatus = 'Online' | 'Offline' | 'Revoked'
 type TillTab = 'all' | 'online' | 'exceptions'
@@ -110,9 +111,15 @@ let tillSeq = 5
 
 export function TillsPage() {
   const { session } = useAuth()
-  const branches = session?.activeBusiness.branches || []
+  return <TillsWorkspace key={`${session?.user.id}-${session?.activeBusiness.businessId}`} />
+}
 
-  const [tills, setTills] = useState<TillDevice[]>(INITIAL_TILLS)
+function TillsWorkspace() {
+  const { session } = useAuth()
+  const branches = session?.activeBusiness.branches || []
+  const canManage = can(session?.activeBusiness.role, 'tills.manage')
+
+  const [tills, setTills] = useState<TillDevice[]>(() => session?.activeBusiness.businessId === 'biz_apex_01' ? INITIAL_TILLS.filter((t) => branches.some((b) => b.id === t.branchId)) : [])
   const [branchFilter, setBranchFilter] = useState('all')
   const [activeTab, setActiveTab] = useState<TillTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -171,11 +178,12 @@ export function TillsPage() {
   }, [baseFiltered])
 
   const handleForceSync = (till: TillDevice) => {
+    if (till.status === 'Revoked' || !can(session?.activeBusiness.role, 'tills.view') || !branches.some((b) => b.id === till.branchId)) return
     setSyncingId(till.id)
     setTimeout(() => {
       setTills((prev) =>
         prev.map((t) =>
-          t.id === till.id
+          t.id === till.id && t.status !== 'Revoked'
             ? {
                 ...t,
                 status: 'Online',
@@ -196,6 +204,7 @@ export function TillsPage() {
   }
 
   const handleToggleRevoke = (till: TillDevice) => {
+    if (!canManage || !branches.some((b) => b.id === till.branchId)) return
     const nextStatus: TillStatus = till.status === 'Revoked' ? 'Online' : 'Revoked'
     setTills((prev) =>
       prev.map((t) =>
@@ -220,6 +229,7 @@ export function TillsPage() {
 
   const handleEnrolSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canManage || !branches.some((b) => b.id === newBranchId)) return
     if (!newName.trim()) return
     tillSeq += 1
     const branch = branches.find((b) => b.id === newBranchId)
@@ -300,6 +310,7 @@ export function TillsPage() {
           {feedback.message}
         </Alert>
       )}
+      {!canManage && <Alert variant="info">You can review and retry sync for assigned-shop tills. Only the owner can enrol, revoke or re-authorise a till.</Alert>}
 
       {/* Simple Filter Toolbar */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -335,6 +346,7 @@ export function TillsPage() {
 
         <button
           type="button"
+          disabled={!canManage}
           onClick={() => {
             setGeneratedToken(null)
             setShowEnrolModal(true)
@@ -496,6 +508,7 @@ export function TillsPage() {
                     <button
                       type="button"
                       onClick={() => handleToggleRevoke(till)}
+                            disabled={!canManage}
                       className="rounded-lg border border-divider bg-surface px-2.5 py-1 text-xs font-semibold text-ink-muted hover:text-rose-700 cursor-pointer"
                     >
                       {till.status === 'Revoked' ? 'Restore' : 'Revoke'}
@@ -575,6 +588,7 @@ export function TillsPage() {
                         <button
                           type="button"
                           onClick={() => handleToggleRevoke(till)}
+                          disabled={!canManage}
                           className={`h-8 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer ${
                             till.status === 'Revoked'
                               ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'

@@ -1,103 +1,96 @@
 # Retail POS & Inventory
 
-React web frontend for a subscription platform serving multiple retail businesses. The existing repository directory is also the Vite project root. Run all commands here; no nested frontend directory is needed.
+React and TypeScript frontend demos for a subscription retail platform with separate businesses and multiple shops per business. The project root is also the Vite application root. No backend or real payment processing is connected.
 
-## Prerequisites and setup
+## Run locally
 
-Use Node.js 22.18+ on the 22.x line, or Node.js 24+, and pnpm 11.5.0 (recorded in package.json). Node.js 22.18.0 satisfies the installed Vite 8.4.0 requirement of `^20.19.0 || >=22.12.0`.
-
-From the repository root:
+Use Node.js 22.18+ on the 22.x line or Node.js 24+, and pnpm 11.5.0 (recorded in package.json).
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open the URL printed by Vite, normally http://localhost:5173. Stop the server with Ctrl+C before starting another instance. If PowerShell blocks pnpm.ps1, use `pnpm.cmd` instead.
-
-## Commands
+Use the URL printed by Vite, normally http://localhost:5173. On PowerShell, use `pnpm.cmd` if script execution policy blocks `pnpm.ps1`.
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm dev` | Start Vite development server |
-| `pnpm build` | Typecheck and produce the production bundle in dist/ |
-| `pnpm preview` | Serve the built production bundle locally |
+| `pnpm dev` | Start the development server |
+| `pnpm test` | Run shift, inventory, connected-workflow and rendered-component checks |
 | `pnpm lint` | Run ESLint |
-| `pnpm typecheck` | Check app source and vite.config.ts through both TypeScript project references |
+| `pnpm typecheck` | Check TypeScript project references |
+| `pnpm build` | Typecheck and build the production bundle in dist/ |
+| `pnpm preview` | Serve the production bundle locally |
 
-## Folder map
+Production hosting must serve index.html as the SPA fallback for client routes.
 
-```text
-public/README.md
-src/
-  app/router.tsx
-  layouts/README.md
-  features/
-    home/pages/HomePage.tsx
-    auth/README.md
-    platform/README.md
-    businesses/README.md
-    branches/README.md
-    staff/README.md
-    subscriptions/README.md
-    catalogue/README.md
-    inventory/README.md
-    sales/README.md
-    tills/README.md
-    reports/README.md
-  shared/
-    ui/README.md
-    api/README.md
-    lib/README.md
-  styles/index.css
-  main.tsx
-eslint.config.js
-index.html
-package.json
-pnpm-lock.yaml
-tsconfig.json
-tsconfig.app.json
-tsconfig.node.json
-vite.config.ts
-README.md
-```
+## Role-specific demos
 
-## Modules
+Use the role buttons on the login screen (password: `password123`) or **Explore Demo Roles** in the sidebar/user menu. The preview screen switches between the sample Apex staff accounts without losing in-memory transactions, checkout baskets or pending approvals. Owner login keeps its simulated MFA challenge; the preview buttons are an explicit demo shortcut.
 
-| Directory | Purpose |
+| Demo account | Assigned shops | Experience |
+| --- | --- | --- |
+| cashier@retailpos.gh | Osu | Checkout, own shifts and receipts, receipt reprints, refund/discount/basket-clear approval requests |
+| stockkeeper@retailpos.gh | Osu and East Legon | Stock receiving, counts and opening drafts, transfers, adjustment requests; read-only catalogue |
+| manager@retailpos.gh | Osu | Assigned-shop reporting, refunds, stock approvals and request review; read-only catalogue; till sync monitoring |
+| owner@retailpos.gh | Osu and East Legon | Retail operations plus catalogue pricing/imports, shops, staff, billing, settings and till enrolment/revocation |
+
+Protected pages use a shared route/capability map, not just hidden navigation. Direct forbidden URLs show an access-denied screen. Unauthenticated visits return to login. Shop query parameters and the active shop are checked against assigned branches. Cashier data is limited to that user's receipts and shifts; stockkeepers do not receive sales or financial-report records. Business-wide product and price changes are owner-only.
+
+**Approval journeys:**
+
+1. As cashier, select items on one of your synced receipts and request a refund. Preview the manager, open **Approvals & Requests**, and approve or reject with a note. Return to the cashier and process the approved refund from that queue. Cash refunds need the cashier's open shift in the original shop.
+2. Cashier discounts outside the configured allowance and bulk clearing an unpaid basket require approval when configured. The request snapshots the product quantities, prices and discount. The matching action consumes the approval once; changed details require a new approval. Baskets remain private to each cashier and shop while navigating or previewing another role.
+3. Stockkeepers receive deliveries directly but request signed stock adjustments. Managers approve and post those adjustments together; stale stock revisions block posting. Submitted opening entries and counts also appear in the queue with links to their review screens. An owner must review East Legon entries because the manager demo is assigned only to Osu.
+
+Requests record requester, shop, reason, reviewer, review time, decision and usage. A user cannot approve their own request. These are frontend demo controls; the backend will need to enforce the same policies.
+
+## Shared records
+
+Catalogue, checkout, inventory, stock counts, transfers, sales history, dashboard and reports share business-scoped records through `src/features/demo/context/DemoProvider.tsx`. The provider filters shop-owned data to assigned branches. All writes use the latest business state; a failed operation leaves its related records unchanged.
+
+- Creating a product makes it visible at checkout and creates zero-stock records for each shop. Enter opening stock or receive goods before selling. Catalogue quantities are read-only and reflect the active shop. Product names, SKUs, prices, status and reorder thresholds are shared.
+- Open a cashier shift with an opening float before checkout. Completing a sale records its immutable line/price/category snapshots, deducts the selected shop's stock, appends ledger movements and updates the active shift together.
+- Cash refunds need an open paying shift in the original shop. Sellable returns restore stock; damaged returns do not. Refund amounts allocate the actual charged total, including discount and tax, with rounding carried through partial refunds. Closed original shifts remain unchanged.
+- Transfer drafts leave stock unchanged. Dispatch deducts the source shop and holds units in transit. Receipt credits only accepted units to the destination. Shortfalls remain recorded until an authorised write-off; a write-off adds no stock. Duplicate dispatch and receipt actions are blocked.
+- Opening-stock and stock-count entries follow Draft → In Review → Approved → Posted. Posted entries update balances and movements together. Sales, returns, transfers, receipts and adjustments invalidate affected count snapshots and require a recount and new approval.
+- Dashboard charts, activity tables, alerts, sales summaries and category reports derive from these records. Shop and date filters use the business time zone. Refunds affect reports on their posting date. Dashboard and report CSV exports contain the filtered records.
+- The Apex sample's opening ledger is reconstructed from its sample receipts and returns so the movements reconcile to the seeded current balances. Sample dates are relative to the current business date. Other businesses start with uninitialized example products and no sales or transfers.
+
+All operational changes are held in memory. Navigation, sign-out/sign-in and switching business preserve each business's demo records until a full page refresh. A refresh restores the samples. Authentication, settings and theme retain their existing browser-storage behaviour. This is not durable offline storage.
+
+## Try a complete journey
+
+1. Sign in, select a business and shop, and add a product in Product Catalogue.
+2. Enter and approve its opening stock, or receive goods in Stock Balances.
+3. Open a shift in Make a Sale (POS), sell the product, and inspect its receipt.
+4. Compare its new balance in Inventory and the transaction totals in Dashboard and Reports.
+5. Refund a sellable item and check the returned stock and shift cash.
+6. Create a transfer between two assigned shops, dispatch it, receive it, and compare both balances.
+7. Close the cashier shift with counted cash and review the closing summary.
+
+For a stale-count demonstration, approve a stock count, then sell, receive or transfer one of its products before posting. Posting is blocked until the affected lines are refreshed and recounted.
+
+## Source map
+
+| Location | Responsibility |
 | --- | --- |
-| public | Static public assets |
-| app | Application routing; only `/` is implemented |
-| layouts | Future public, platform, owner and branch staff page shells |
-| features/home | Responsive starter page |
-| features/auth | Authentication and sessions |
-| features/platform | Administration of the multi-business platform |
-| features/businesses | Business profiles, settings and owner context |
-| features/branches | Shops and branch settings; creation subject to subscription limits |
-| features/staff | Staff roles and branch access |
-| features/subscriptions | Plans, billing and entitlements |
-| features/catalogue | Products, categories, SKUs and pricing |
-| features/inventory | Branch stock, movements, adjustments and transfers |
-| features/sales | Branch sales history and details |
-| features/tills | Till device registration and sync status |
-| features/reports | Branch reports and owner reports consolidated across shops |
-| shared/ui | Reusable UI components |
-| shared/api | Future backend API transport and request helpers |
-| shared/lib | Shared non-UI utilities |
-| styles | Tailwind import and global styles |
+| src/app/router.tsx | Routes and provider composition |
+| src/features/demo | Shared business state, seed generation, connected operations and reporting selectors |
+| src/features/catalogue | Product forms, catalogue and fixed sample import preview |
+| src/features/sales | POS, receipts, refunds, sales history and cashier shifts |
+| src/features/inventory | Balances, ledger, opening stock, counts and transfers |
+| src/features/dashboard and src/features/home | Dashboard filters, metrics, charts and activity |
+| src/features/reports | Sales, category and cashier-shift reporting |
+| src/features/auth | Simulated authentication, onboarding, MFA and business selection |
+| src/features/settings | Business, checkout, receipt, inventory and appearance preferences |
+| src/features/branches, staff, subscriptions, tills | Other demo modules |
+| Retail_POS_and_Inventory_Specification.md | Planned product and backend/till architecture |
 
-Each placeholder directory contains its own README. Only the home route has working UI. The browser title and heading are **Retail POS & Inventory**, with the sentence **Manage sales, stock and shop operations in one place.**
+See [inventory workflow details](src/features/inventory/README.md).
 
-Authentication, dashboards, backend integration, subscriptions and business modules remain future work. Each shop has its own stock, sales, staff access and tills. Backend implementation must enforce tenant isolation, branch permissions and plan limits. Offline checkout belongs to the separate Windows Electron, React and SQLite till app; the web tills module covers device registration and sync status.
+## Current limits and verification
 
-## Toolchain
+Authentication, backend permissions, device sync, subscription collection, real payment processing and the separate persistent Electron/SQLite offline till are still future work. The catalogue import is a fixed sample preview, not a file parser. Branch/staff/subscription/till administration retain their own demo implementations; they are not part of the connected retail transaction store yet.
 
-Uses React, React DOM, React Router, TypeScript, Vite and Tailwind CSS. The React and Tailwind plugins are registered together in vite.config.ts. ESLint includes TypeScript, React Hooks and React Refresh rules. The existing scaffold uses TypeScript 6.0.3 for compatibility with typescript-eslint (the current generator originally supplied TypeScript 7 and Oxlint). Dependencies are locked in pnpm-lock.yaml.
-
-Production hosting should serve index.html as the SPA fallback when future client routes are introduced.
-
-## Verification
-
-The scaffold passes `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck` and `pnpm build`. All 29 requested files and their directories were checked. The existing development server returned HTTP 200 and served the correct title, placeholder module and generated responsive Tailwind utilities. A second `pnpm dev` correctly refuses to start while that server is running; use the existing instance or stop it with Ctrl+C first.
-
-Visual browser verification was not completed: browser automation was unavailable and permission to inspect Chrome through computer use was denied. Mobile and desktop rendering still need a visual browser check.
+Automated checks cover quantity and money validation, approvals, stale counts, atomic sales and refunds, transfer conservation, tenant/branch boundaries, date filtering, ledger/report reconciliation and the connected screens' rendered content. Browser visual verification remains pending because the browser access host is unavailable. The production build currently emits a bundle-size advisory.

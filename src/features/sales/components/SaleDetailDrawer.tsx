@@ -20,6 +20,7 @@ export interface SaleDetailDrawerProps {
   onChangeView: (view: 'details' | 'receipt') => void
   currency: string
   canRefund: boolean
+  canRequestRefund?: boolean
   onClose: () => void
   onReprint: (sale: SaleRecord) => void
   onOpenRefund: (sale: SaleRecord) => void
@@ -32,6 +33,7 @@ export function SaleDetailDrawer({
   onChangeView,
   currency,
   canRefund,
+  canRequestRefund = false,
   onClose,
   onReprint,
   onOpenRefund,
@@ -53,7 +55,7 @@ export function SaleDetailDrawer({
     0,
   )
   const netCollected = Math.max(0, sale.totalAmount - sale.refundedAmount)
-  const isRefundEligible = canRefund && sale.syncState === 'synced' && totalRemainingQty > 0
+  const isRefundEligible = (canRefund || canRequestRefund) && sale.syncState === 'synced' && totalRemainingQty > 0
 
   const statusStyles: Record<SaleRecord['status'], string> = {
     Confirmed: 'bg-emerald-100/90 text-emerald-800',
@@ -400,7 +402,7 @@ export function SaleDetailDrawer({
             <span>Reprint Receipt</span>
           </button>
 
-          {canRefund && totalRemainingQty > 0 && (
+          {(canRefund || canRequestRefund) && totalRemainingQty > 0 && (
             <button
               type="button"
               disabled={!isRefundEligible}
@@ -413,7 +415,7 @@ export function SaleDetailDrawer({
               className="inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg bg-rose-600 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-rose-700 transition disabled:opacity-45 cursor-pointer"
             >
               <ArrowRightLeftIcon className="h-4 w-4" />
-              <span>Issue Refund</span>
+              <span>{canRequestRefund && !canRefund ? 'Request refund approval' : 'Issue Refund'}</span>
             </button>
           )}
         </div>

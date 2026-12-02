@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
+import { Link } from 'react-router'
 import {
   Bar,
   BarChart,
@@ -21,10 +22,14 @@ import {
   ReceiptIcon,
   StoreIcon,
   TrendingUpIcon,
-  XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { formatMoney } from '../../sales/data/mockSales'
+import { useSales } from '../../sales/context/useSales'
+import { useDemoReport } from '../../demo/context/useDemoReport'
+import { businessDate, inRange, downloadCsv } from '../../demo/lib/reporting'
+import { expectedCash, roundCash } from '../../sales/context/shiftLedger'
+import { ShiftSummary } from '../../sales/components/CashierShiftPanel'
 
 type ReportTab = 'shifts' | 'sales' | 'categories'
 
@@ -42,84 +47,47 @@ interface ShiftRow {
   state: 'Open' | 'Balanced' | 'Variance'
 }
 
-const INITIAL_SHIFTS: ShiftRow[] = [
-  { id: 'SHF-OSU-043', branchId: 'br_osu', branchName: 'Osu Flagship', till: 'Till 01', cashier: 'Kofi Mensah', avatar: STAFF_AVATARS.kofi, float: 500, cashSales: 19600, cashRefunds: 0, counted: null, state: 'Open' },
-  { id: 'SHF-OSU-042', branchId: 'br_osu', branchName: 'Osu Flagship', till: 'Till 02', cashier: 'Abena Osei', avatar: STAFF_AVATARS.abena, float: 500, cashSales: 13100, cashRefunds: 950, counted: 12655, state: 'Variance' },
-  { id: 'SHF-EL-019', branchId: 'br_east_legon', branchName: 'East Legon Branch', till: 'Till 01', cashier: 'Emmanuel Tetteh', avatar: STAFF_AVATARS.emmanuel, float: 400, cashSales: 14100, cashRefunds: 0, counted: 14500, state: 'Balanced' },
-  { id: 'SHF-EL-018', branchId: 'br_east_legon', branchName: 'East Legon Branch', till: 'Till 02', cashier: 'Grace Asante', avatar: STAFF_AVATARS.grace, float: 400, cashSales: 11700, cashRefunds: 0, counted: 12100, state: 'Balanced' },
-  { id: 'SHF-OSU-041', branchId: 'br_osu', branchName: 'Osu Flagship', till: 'Till 01', cashier: 'Kofi Mensah', avatar: STAFF_AVATARS.kofi, float: 500, cashSales: 17200, cashRefunds: 0, counted: 17700, state: 'Balanced' },
-  { id: 'SHF-EL-017', branchId: 'br_east_legon', branchName: 'East Legon Branch', till: 'Till 01', cashier: 'Emmanuel Tetteh', avatar: STAFF_AVATARS.emmanuel, float: 400, cashSales: 15900, cashRefunds: 0, counted: 16300, state: 'Balanced' },
-]
-
-const DAILY_SUMMARY = [
-  { date: '01 Dec', branchId: 'br_osu', branch: 'Osu Flagship', gross: 48750, discount: 0, tax: 6358.7, refunds: 2700, net: 46050 },
-  { date: '01 Dec', branchId: 'br_east_legon', branch: 'East Legon Branch', gross: 16600, discount: 300, tax: 2165.22, refunds: 0, net: 16300 },
-  { date: '30 Nov', branchId: 'br_osu', branch: 'Osu Flagship', gross: 34400, discount: 300, tax: 4447.83, refunds: 0, net: 34100 },
-  { date: '30 Nov', branchId: 'br_east_legon', branch: 'East Legon Branch', gross: 25100, discount: 0, tax: 3273.91, refunds: 0, net: 25100 },
-  { date: '29 Nov', branchId: 'br_osu', branch: 'Osu Flagship', gross: 29800, discount: 500, tax: 3821.74, refunds: 950, net: 28350 },
-  { date: '29 Nov', branchId: 'br_east_legon', branch: 'East Legon Branch', gross: 21350, discount: 0, tax: 2784.78, refunds: 0, net: 21350 },
-]
-
-const CATEGORY_MIX = [
-  { category: 'Laptops', units: 14, revenue: 212400, share: 54 },
-  { category: 'Desktops', units: 9, revenue: 118900, share: 30 },
-  { category: 'Monitors', units: 8, revenue: 39200, share: 10 },
-  { category: 'Accessories', units: 21, revenue: 24100, share: 6 },
-]
-
 export function ReportsPage() {
   const { session } = useAuth()
+  return <ReportsWorkspace key={session?.activeBusiness.businessId} />
+}
+
+function ReportsWorkspace() {
+  const { session } = useAuth()
+  const { shifts: cashierShifts } = useSales()
   const branches = session?.activeBusiness.branches || []
   const currency = session?.activeBusiness.currency || 'GHS'
 
-  const [shifts, setShifts] = useState<ShiftRow[]>(INITIAL_SHIFTS)
   const [branchFilter, setBranchFilter] = useState('all')
   const [period, setPeriod] = useState<'today' | '7days' | 'month'>('7days')
+  const report = useDemoReport(branchFilter, period)
+  const categoryRows = report.categories
   const [activeTab, setActiveTab] = useState<ReportTab>('shifts')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [feedback, setFeedback] = useState<string | null>(null)
 
-  // Reconcile open shift modal
-  const [reconcilingShift, setReconcilingShift] = useState<ShiftRow | null>(null)
-  const [countedInput, setCountedInput] = useState('')
+  const visibleCashierShifts = cashierShifts.filter((s) => s.businessId === session?.activeBusiness.businessId && branches.some((b) => b.id === s.branchId))
+  const liveRows: ShiftRow[] = visibleCashierShifts.map((s) => ({
+    id: s.id, branchId: s.branchId, branchName: s.branchName,
+    till: s.tillCode, cashier: s.cashierName, avatar: STAFF_AVATARS.kofi,
+    float: s.openingFloat, cashSales: s.cashSales, cashRefunds: s.cashRefunds,
+    counted: s.countedCash ?? null,
+    state: !s.closedAt ? 'Open' : roundCash((s.countedCash ?? 0) - expectedCash(s)) === 0 ? 'Balanced' : 'Variance',
+  }))
 
-  const filteredShifts = useMemo(
-    () => shifts.filter((s) => branchFilter === 'all' || s.branchId === branchFilter),
-    [shifts, branchFilter],
-  )
-
-  const filteredDaily = useMemo(
-    () => DAILY_SUMMARY.filter((d) => branchFilter === 'all' || d.branchId === branchFilter),
-    [branchFilter],
-  )
-
-  const periodMult = period === 'today' ? 0.35 : period === '7days' ? 1 : 3.2
-
-  const kpis = useMemo(() => {
-    const gross = filteredDaily.reduce((s, d) => s + d.gross, 0) * periodMult
-    const tax = filteredDaily.reduce((s, d) => s + d.tax, 0) * periodMult
-    const refunds = filteredDaily.reduce((s, d) => s + d.refunds, 0) * periodMult
-    const net = Math.max(0, gross - refunds)
-    return { gross, tax, refunds, net }
-  }, [filteredDaily, periodMult])
-
-  const chartData = useMemo(
-    () =>
-      filteredDaily.map((d) => ({
-        name: `${d.date} · ${d.branch.split(' ')[0]}`,
-        net: Math.round(d.net * periodMult),
-        tax: Math.round(d.tax * periodMult),
-      })),
-    [filteredDaily, periodMult],
-  )
+  const filteredShifts = liveRows.filter((s) => (branchFilter === 'all' || s.branchId === branchFilter) &&
+    cashierShifts.some((shift) => shift.id === s.id && inRange(businessDate(new Date(shift.openedAt), report.timezone), report.range)))
+  const filteredDaily = report.days
+  const kpis = report.totals
+  const chartData = [...filteredDaily].reverse().map((d) => ({ name: `${d.date} · ${d.branch}`, net: d.net, tax: d.tax }))
 
   const activeTotal =
     activeTab === 'shifts'
       ? filteredShifts.length
       : activeTab === 'sales'
         ? filteredDaily.length
-        : CATEGORY_MIX.length
+        : categoryRows.length
 
   const totalPages = Math.max(1, Math.ceil(activeTotal / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -128,68 +96,17 @@ export function ReportsPage() {
   const paginatedShifts = filteredShifts.slice(start, start + pageSize)
   const paginatedDaily = filteredDaily.slice(start, start + pageSize)
 
-  const handleOpenReconcile = (shift: ShiftRow) => {
-    const expected = shift.float + shift.cashSales - shift.cashRefunds
-    setReconcilingShift(shift)
-    setCountedInput(String(expected))
-  }
-
-  const handleConfirmReconcile = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!reconcilingShift) return
-    const counted = Number.parseFloat(countedInput) || 0
-    const expected = reconcilingShift.float + reconcilingShift.cashSales - reconcilingShift.cashRefunds
-    const variance = counted - expected
-
-    setShifts((prev) =>
-      prev.map((s) =>
-        s.id === reconcilingShift.id
-          ? {
-              ...s,
-              counted,
-              state: Math.abs(variance) < 0.01 ? 'Balanced' : 'Variance',
-            }
-          : s,
-      ),
-    )
-    setFeedback(
-      `Shift ${reconcilingShift.id} closed & reconciled (${Math.abs(variance) < 0.01 ? 'Balanced' : `Variance: ${variance > 0 ? '+' : ''}${currency} ${formatMoney(variance)}`}).`,
-    )
-    setReconcilingShift(null)
-  }
-
   const handleExportCsv = () => {
-    let csv: string
-    if (activeTab === 'shifts') {
-      csv = [
-        'Shift ID,Branch,Till,Cashier,Float,Cash Sales,Expected,Counted,State',
-        ...filteredShifts.map((s) => {
-          const exp = s.float + s.cashSales - s.cashRefunds
-          return `${s.id},"${s.branchName}",${s.till},"${s.cashier}",${s.float},${s.cashSales},${exp},${s.counted ?? ''},${s.state}`
-        }),
-      ].join('\n')
-    } else if (activeTab === 'sales') {
-      csv = [
-        'Date,Branch,Gross,Discount,Tax,Refunds,Net',
-        ...filteredDaily.map((d) => `${d.date},"${d.branch}",${d.gross},${d.discount},${d.tax},${d.refunds},${d.net}`),
-      ].join('\n')
-    } else {
-      csv = [
-        'Category,Units,Revenue,Share %',
-        ...CATEGORY_MIX.map((c) => `${c.category},${c.units},${c.revenue},${c.share}`),
-      ].join('\n')
-    }
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute('download', `report_${activeTab}_${new Date().toISOString().slice(0, 10)}.csv`)
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
-    setFeedback(`Exported ${activeTab} report to CSV.`)
+    const rows: (string | number)[][] = activeTab === 'sales'
+      ? [['Date', 'Shop', 'Gross', 'Discount', 'Tax (net)', 'Refunds', 'Net'], ...filteredDaily.map((d) => [d.date, d.branch, d.gross, d.discount, d.tax, d.refunds, d.net])]
+      : activeTab === 'categories'
+        ? [['Category', 'Net units', 'Net revenue', 'Share %'], ...categoryRows.map((c) => [c.category, c.units, c.revenue, c.share])]
+        : [['Shift', 'Shop', 'Till', 'Cashier', 'Float', 'Cash sales', 'Cash refunds', 'Expected', 'Counted', 'Variance', 'State'], ...filteredShifts.map((s) => {
+          const expected = roundCash(s.float + s.cashSales - s.cashRefunds)
+          return [s.id, s.branchName, s.till, s.cashier, s.float, s.cashSales, s.cashRefunds, expected, s.counted ?? '', s.counted === null ? '' : roundCash(s.counted - expected), s.state]
+        })]
+    downloadCsv(`report_${activeTab}_${branchFilter}_${report.range.start}_${report.range.end}.csv`, rows)
+    setFeedback(`Exported ${activeTab} report using the selected shop and period.`)
   }
 
   const tabTheme: Record<
@@ -223,6 +140,8 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-4 pb-8">
+      <p className="text-xs text-ink-muted">Calculated from shared sales and refunds. Gross and net sales include recorded tax; refunds are reported on their posting date. Net sales = gross − discounts − refunds.</p>
+      {report.provisional && <Alert variant="warning">Totals include sales awaiting sync or review and are provisional.</Alert>}
       {feedback && (
         <Alert variant="success" onDismiss={() => setFeedback(null)} className="shadow-2xs py-2.5 text-sm">
           {feedback}
@@ -302,7 +221,7 @@ export function ReportsPage() {
 
         <div className="rounded-xl border border-divider/90 border-l-4 border-l-blue-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px]">
           <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Tax Recorded</span>
+            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Tax (net of refunds)</span>
             <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 border border-blue-200/80 text-blue-700">
               <ReceiptIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
             </span>
@@ -376,6 +295,16 @@ export function ReportsPage() {
       </div>
 
       {/* Dynamic-Tinted Reports Table */}
+      {activeTab === 'shifts' && <section aria-label="Cashier shift summaries" className="rounded-xl border border-divider bg-surface p-4 space-y-3">
+        <h2 className="font-heading text-base font-bold text-ink">Cashier shifts from this demo</h2>
+        <p className="text-xs text-ink-muted">Open and close your shift from Make a Sale (POS). Closed summaries keep the totals recorded at closing. Data resets on refresh.</p>
+        {visibleCashierShifts.filter((s) => filteredShifts.some((row) => row.id === s.id)).map((shift) => <details key={shift.id} className="rounded-lg border border-divider p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">{shift.id} · {shift.cashierName} · {shift.closedAt ? 'Closed' : 'Open'}</summary>
+          <div className="mt-3"><ShiftSummary shift={shift} timezone={session?.activeBusiness.timezone} /></div>
+        </details>)}
+        {filteredShifts.length === 0 && <p className="text-sm text-ink-muted">No cashier shifts yet. Open a shift to begin trading.</p>}
+        <Link to="/pos" className="inline-block text-sm font-semibold text-primary underline">Go to cashier checkout</Link>
+      </section>}
       <div className={`rounded-xl border shadow-2xs overflow-hidden transition-colors ${theme.card}`}>
         <div className={`flex items-center gap-1.5 border-b px-3 sm:px-4 py-3 overflow-x-auto no-scrollbar transition-colors ${theme.headerBar}`}>
           {([
@@ -417,15 +346,7 @@ export function ReportsPage() {
                           <div className="text-xs text-ink-muted truncate">{shift.branchName} &middot; {shift.till}</div>
                         </div>
                       </div>
-                      {shift.state === 'Open' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenReconcile(shift)}
-                          className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white cursor-pointer shrink-0"
-                        >
-                          Reconcile
-                        </button>
-                      ) : (
+                      {shift.state === 'Open' ? <Link to="/pos" className="text-xs font-semibold text-primary underline">Open · manage at POS</Link> : (
                         <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${shift.state === 'Balanced' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
                           {shift.state}
                         </span>
@@ -476,15 +397,7 @@ export function ReportsPage() {
                           {shift.counted !== null ? `${currency} ${formatMoney(shift.counted)}` : '—'}
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
-                          {shift.state === 'Open' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenReconcile(shift)}
-                              className="h-8 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 transition cursor-pointer"
-                            >
-                              Reconcile
-                            </button>
-                          ) : (
+                          {shift.state === 'Open' ? <Link to="/pos" className="text-xs font-semibold text-primary underline">Open · manage at POS</Link> : (
                             <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${shift.state === 'Balanced' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
                               {shift.state === 'Balanced' ? 'Balanced' : `${diff && diff > 0 ? '+' : ''}${formatMoney(diff || 0)}`}
                             </span>
@@ -532,7 +445,7 @@ export function ReportsPage() {
         {/* TAB 3: Category Mix */}
         {activeTab === 'categories' && (
           <div className="divide-y divide-divider/40">
-            {CATEGORY_MIX.map((cat) => (
+            {categoryRows.map((cat) => (
               <div key={cat.category} className={`px-4 py-3.5 flex items-center justify-between gap-4 ${theme.row}`}>
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center justify-between text-sm">
@@ -542,11 +455,11 @@ export function ReportsPage() {
                     </span>
                   </div>
                   <div className="h-2 w-full rounded-full bg-app overflow-hidden">
-                    <div className="h-full rounded-full bg-teal-600" style={{ width: `${cat.share}%` }} />
+                    <div className="h-full rounded-full bg-teal-600" style={{ width: `${Math.max(0, Math.min(100, cat.share))}%` }} />
                   </div>
                 </div>
                 <span className="text-xs font-semibold text-ink-muted shrink-0 tabular-nums">
-                  {cat.units} sold
+                  {cat.units} net units
                 </span>
               </div>
             ))}
@@ -566,75 +479,7 @@ export function ReportsPage() {
         />
       </div>
 
-      {/* Reconcile Shift Modal */}
-      {reconcilingShift && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setReconcilingShift(null)} />
-          <form
-            onSubmit={handleConfirmReconcile}
-            className="relative z-10 w-full max-w-sm rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden"
-          >
-            <div className="flex items-center justify-between border-b border-divider bg-indigo-50/70 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">Reconcile {reconcilingShift.id}</h2>
-              <button
-                type="button"
-                onClick={() => setReconcilingShift(null)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
-              >
-                <XIcon className="h-4.5 w-4.5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4">
-              <div className="rounded-xl bg-app/60 p-3 text-xs space-y-1 tabular-nums">
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">Opening Float</span>
-                  <span className="font-semibold text-ink">{currency} {formatMoney(reconcilingShift.float)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-ink-muted">Cash Sales</span>
-                  <span className="font-semibold text-ink">{currency} {formatMoney(reconcilingShift.cashSales)}</span>
-                </div>
-                <div className="flex justify-between pt-1 border-t border-divider font-bold text-ink">
-                  <span>Expected Drawer</span>
-                  <span>
-                    {currency} {formatMoney(reconcilingShift.float + reconcilingShift.cashSales - reconcilingShift.cashRefunds)}
-                  </span>
-                </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  Counted Cash ({currency})
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={countedInput}
-                  onChange={(e) => setCountedInput(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-bold text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReconcilingShift(null)}
-                  className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9.5 rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer"
-                >
-                  Close Shift
-                </button>
-              </div>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   )
 }

@@ -11,73 +11,55 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useDemoReport } from '../../demo/context/useDemoReport'
+import { formatMoney } from '../../sales/data/mockSales'
 import type { DatePreset } from './DashboardFilterBar'
 
 export interface DashboardChartsProps {
   currency: string
   selectedBranchId: string
   datePreset: DatePreset
+  customStartDate?: string
+  customEndDate?: string
 }
 
 export function DashboardCharts({
   currency,
   selectedBranchId,
   datePreset,
+  customStartDate,
+  customEndDate,
 }: DashboardChartsProps) {
   const [metricView, setMetricView] = useState<'revenue' | 'orders'>('revenue')
 
-  // Sample trend data based on date preset
-  const hourlyData = [
-    { time: '08:00', revenue: 650, orders: 8, osu: 420, eastLegon: 230 },
-    { time: '09:00', revenue: 1420, orders: 16, osu: 950, eastLegon: 470 },
-    { time: '10:00', revenue: 2850, orders: 28, osu: 1800, eastLegon: 1050 },
-    { time: '11:00', revenue: 3900, orders: 36, osu: 2400, eastLegon: 1500 },
-    { time: '12:00', revenue: 4650, orders: 42, osu: 3100, eastLegon: 1550 },
-    { time: '13:00', revenue: 3400, orders: 31, osu: 2200, eastLegon: 1200 },
-    { time: '14:00', revenue: 2950, orders: 27, osu: 1900, eastLegon: 1050 },
-    { time: '15:00', revenue: 3800, orders: 35, osu: 2500, eastLegon: 1300 },
-    { time: '16:00', revenue: 4900, orders: 44, osu: 3200, eastLegon: 1700 },
-    { time: '17:00', revenue: 5600, orders: 52, osu: 3600, eastLegon: 2000 },
-    { time: '18:00', revenue: 4100, orders: 38, osu: 2700, eastLegon: 1400 },
-  ]
-
-  const dailyData = [
-    { time: 'Mon 24', revenue: 12400, orders: 118, osu: 7800, eastLegon: 4600 },
-    { time: 'Tue 25', revenue: 14100, orders: 135, osu: 8900, eastLegon: 5200 },
-    { time: 'Wed 26', revenue: 13800, orders: 128, osu: 8600, eastLegon: 5200 },
-    { time: 'Thu 27', revenue: 16200, orders: 154, osu: 10200, eastLegon: 6000 },
-    { time: 'Fri 28', revenue: 19800, orders: 186, osu: 12500, eastLegon: 7300 },
-    { time: 'Sat 29', revenue: 22400, orders: 210, osu: 14200, eastLegon: 8200 },
-    { time: 'Sun 30', revenue: 14850, orders: 148, osu: 9600, eastLegon: 5250 },
-  ]
-
-  const activeTrendData =
-    datePreset === 'today' || datePreset === 'yesterday' ? hourlyData : dailyData
-
-  // Tender split data
+  const report = useDemoReport(selectedBranchId, datePreset, customStartDate, customEndDate)
+  const hourly = datePreset === 'today' || datePreset === 'yesterday'
+  const buckets = new Map<string, { time: string; revenue: number; orders: number }>()
+  const bucket = (key: string) => {
+    if (!buckets.has(key)) buckets.set(key, { time: key, revenue: 0, orders: 0 })
+    return buckets.get(key)!
+  }
+  if (hourly) for (let hour = 0; hour < 24; hour += 1) bucket(`${String(hour).padStart(2, '0')}:00`)
+  for (const sale of report.sales) {
+    const hour = sale.postedAt ? new Date(sale.postedAt).toLocaleTimeString('en-GB', { timeZone: report.timezone, hour: '2-digit', hourCycle: 'h23' }) : String((Number(sale.time.match(/^(\d+)/)?.[1]) % 12) + (sale.time.includes('PM') ? 12 : 0)).padStart(2, '0')
+    const row = bucket(hourly ? `${hour}:00` : sale.date)
+    row.revenue += sale.totalAmount
+    row.orders += 1
+  }
+  for (const { refund, date } of report.refunds) {
+    const hour = new Date(refund.refundedAt).toLocaleTimeString('en-GB', { timeZone: report.timezone, hour: '2-digit', hourCycle: 'h23' })
+    bucket(hourly ? `${hour}:00` : date).revenue -= refund.totalRefunded
+  }
+  const chartData = [...buckets.values()].sort((a, b) => a.time.localeCompare(b.time))
+  const collected = report.sales.reduce((sum, sale) => sum + sale.totalAmount, 0)
   const tenderData = [
-    { name: 'Cash', value: 68, amount: '10,100', color: '#6B336F' },
-    { name: 'MTN Mobile Money', value: 24, amount: '3,560', color: '#0D9488' },
-    { name: 'Telecel Cash', value: 5, amount: '740', color: '#D97706' },
-    { name: 'Bank Card', value: 3, amount: '450', color: '#2563EB' },
-  ]
-
-  // Filter multiplier if single branch selected
-  const chartData = activeTrendData.map((d) => ({
-    ...d,
-    revenue:
-      selectedBranchId === 'all'
-        ? d.revenue
-        : selectedBranchId === 'br_osu'
-          ? d.osu
-          : d.eastLegon,
-    orders:
-      selectedBranchId === 'all'
-        ? d.orders
-        : selectedBranchId === 'br_osu'
-          ? Math.round(d.orders * 0.65)
-          : Math.round(d.orders * 0.35),
-  }))
+    { name: 'Cash', color: '#6B336F' },
+    { name: 'Mobile Money', color: '#0D9488' },
+    { name: 'Card', color: '#2563EB' },
+  ].map((tender) => {
+    const amount = report.sales.filter((sale) => sale.tender === tender.name).reduce((sum, sale) => sum + sale.totalAmount, 0)
+    return { ...tender, amount: formatMoney(amount), value: collected ? Number((amount / collected * 100).toFixed(1)) : 0 }
+  })
 
   return (
     <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
@@ -90,8 +72,8 @@ export function DashboardCharts({
             </h3>
             <p className="text-xs text-ink-muted mt-0.5">
               {datePreset === 'today' || datePreset === 'yesterday'
-                ? 'Hourly checkout progression (GMT+0)'
-                : 'Daily turnover progression'}
+                ? 'Hourly net sales in the business time zone'
+                : 'Daily net sales'}
             </p>
           </div>
 
@@ -161,7 +143,7 @@ export function DashboardCharts({
                       <div className="rounded-lg border border-divider bg-surface p-2.5 shadow-md text-xs sm:text-sm">
                         <p className="font-bold text-ink mb-1">{label}</p>
                         <p className="text-xs text-primary font-semibold">
-                          Revenue: {currency} {data.revenue.toLocaleString()}
+                          Net sales: {currency} {data.revenue.toLocaleString()}
                         </p>
                         <p className="text-xs text-ink-muted">
                           Transactions: {data.orders} sales
@@ -189,7 +171,7 @@ export function DashboardCharts({
       <div className="rounded-xl border border-divider bg-surface p-3.5 sm:p-5 shadow-2xs flex flex-col justify-between min-w-0">
         <div>
           <h3 className="font-heading text-sm sm:text-base font-bold text-ink">
-            Tender Split &amp; Collection
+            Gross Tender Collection
           </h3>
           <p className="text-xs text-ink-muted mt-0.5">Cash vs. Mobile Money vs. Card</p>
         </div>
@@ -234,7 +216,7 @@ export function DashboardCharts({
 
             {/* Donut Center Label */}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-heading text-sm sm:text-base font-extrabold text-ink">68%</span>
+              <span className="font-heading text-sm sm:text-base font-extrabold text-ink">{tenderData[0].value}%</span>
               <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Cash</span>
             </div>
           </div>

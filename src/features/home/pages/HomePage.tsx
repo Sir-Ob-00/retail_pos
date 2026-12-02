@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
+import { useDemoReport } from '../../demo/context/useDemoReport'
+import { dateRange, downloadCsv } from '../../demo/lib/reporting'
 import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
@@ -10,6 +11,8 @@ import {
   StoreIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { RoleWorkspace } from '../../demo/pages/RoleWorkspace'
+import { can, ROLE_LABELS } from '../../auth/lib/permissions'
 import {
   DashboardActivityTables,
   DashboardCharts,
@@ -20,6 +23,12 @@ import {
 
 export default function HomePage() {
   const { session } = useAuth()
+  if (session && !can(session.activeBusiness.role, 'reports')) return <RoleWorkspace />
+  return <DashboardWorkspace key={session?.activeBusiness.businessId} />
+}
+
+function DashboardWorkspace() {
+  const { session } = useAuth()
 
   const activeBusiness = session?.activeBusiness
   const branches = activeBusiness?.branches || []
@@ -28,71 +37,30 @@ export default function HomePage() {
   // Dashboard Filters State
   const [selectedBranchId, setSelectedBranchId] = useState<string>('all')
   const [datePreset, setDatePreset] = useState<DatePreset>('today')
-  const [isExporting, setIsExporting] = useState(false)
   const [exportNotice, setExportNotice] = useState<string | null>(null)
-
-  // Handle Export CSV (R09 from spec)
-  const handleExportCsv = async () => {
-    setIsExporting(true)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    setIsExporting(false)
-
-    const branchLabel =
-      selectedBranchId === 'all'
-        ? 'Consolidated_All_Shops'
-        : branches.find((b) => b.id === selectedBranchId)?.code || 'Branch'
-
-    setExportNotice(
-      `Report exported: ${activeBusiness?.businessName.replace(/\s+/g, '_')}_${branchLabel}_${datePreset}.csv generated successfully.`,
-    )
+  const initialRange = dateRange('7days', activeBusiness?.timezone)
+  const [customStartDate, setCustomStartDate] = useState(initialRange.start)
+  const [customEndDate, setCustomEndDate] = useState(initialRange.end)
+  const [rangeError, setRangeError] = useState('')
+  const report = useDemoReport(selectedBranchId, datePreset, customStartDate, customEndDate)
+  const handleExportCsv = () => {
+    downloadCsv(`dashboard_${selectedBranchId}_${report.range.start}_${report.range.end}.csv`, [
+      ['Date', 'Shop', 'Gross sales', 'Discounts', 'Tax (net)', 'Refunds', 'Net sales'],
+      ...report.days.map((d) => [d.date, d.branch, d.gross, d.discount, d.tax, d.refunds, d.net]),
+    ])
+    setExportNotice('Downloaded the dashboard sales summary using the selected shops and dates.')
   }
-
-  // Low stock items summary
-  const lowStockItems = [
-    {
-      name: 'Dell OptiPlex 7010 PC',
-      sku: 'SKU-PC-OPT7010',
-      branch: 'Osu Flagship',
-      stock: 3,
-      reorder: 8,
-      image: PRODUCT_IMAGES.dellOptiplex,
-    },
-    {
-      name: 'MacBook Pro 14" M3',
-      sku: 'SKU-LPT-MBP14',
-      branch: 'East Legon',
-      stock: 2,
-      reorder: 6,
-      image: PRODUCT_IMAGES.macbook,
-    },
-    {
-      name: 'RTX 4070 Gaming PC',
-      sku: 'SKU-PC-RTX4070',
-      branch: 'Osu Flagship',
-      stock: 2,
-      reorder: 5,
-      image: PRODUCT_IMAGES.gamingPc,
-    },
-    {
-      name: 'Dell 27" 4K Monitor',
-      sku: 'SKU-MON-U2723',
-      branch: 'East Legon',
-      stock: 4,
-      reorder: 10,
-      image: PRODUCT_IMAGES.monitor4k,
-    },
-  ]
-
-  // Tills summary
-  const tillsList = [
-    { name: 'Osu Main Counter', code: 'OSU-TILL-01', branch: 'Osu Flagship', status: 'Online', lastSync: '30s ago', queue: 0 },
-    { name: 'Osu Express Desk', code: 'OSU-TILL-02', branch: 'Osu Flagship', status: 'Online', lastSync: '1m ago', queue: 0 },
-    { name: 'East Legon Checkout 1', code: 'EL-TILL-01', branch: 'East Legon', status: 'Online', lastSync: '45s ago', queue: 0 },
-    { name: 'East Legon Checkout 2', code: 'EL-TILL-02', branch: 'East Legon', status: 'Online', lastSync: '2m ago', queue: 0 },
-  ]
+  const lowStockItems = report.state.balances.filter((b) => b.initialized && b.onHand <= b.reorder && (selectedBranchId === 'all' || b.branchId === selectedBranchId)).map((b) => ({ ...b, name: b.productName, branch: b.branchName, stock: b.onHand }))
+  const tillsList = report.state.transfers.filter((t) => selectedBranchId === 'all' || t.fromBranchId === selectedBranchId || t.toBranchId === selectedBranchId).map((t) => ({
+    name: t.productName, code: t.id, branch: `${t.fromBranch} → ${t.toBranch}`, status: t.status,
+    lastSync: `${t.dispatchedQty} sent · ${t.receivedQty ?? 0} accepted · ${t.writtenOffQty} written off`,
+  }))
 
   return (
     <div className="space-y-3.5 pb-8">
+      <div className="flex flex-wrap justify-between gap-2"><p className="text-sm font-semibold text-ink">{activeBusiness ? ROLE_LABELS[activeBusiness.role] : ''} overview · {branches.map((b) => b.name).join(', ')}</p><Link to="/approvals" className="text-sm font-semibold text-primary underline">Review staff requests</Link></div>
+      {rangeError && <Alert variant="danger">{rangeError}</Alert>}
+      {report.provisional && <Alert variant="warning">Totals include recorded sales awaiting sync or review.</Alert>}
       {/* CSV Export Notification Banner */}
       {exportNotice && (
         <Alert
@@ -110,9 +78,16 @@ export default function HomePage() {
         selectedBranchId={selectedBranchId}
         onSelectBranch={setSelectedBranchId}
         datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
         onSelectDatePreset={setDatePreset}
         onExportCsv={handleExportCsv}
-        isExporting={isExporting}
+        onCustomDateChange={(start, end) => {
+          if (!start || !end || start > end) { setRangeError('Choose a valid start and end date.'); return }
+          setRangeError('')
+          setCustomStartDate(start)
+          setCustomEndDate(end)
+        }}
       />
 
       {/* Compact Real-Time KPIs & Trend Statistics */}
@@ -120,6 +95,8 @@ export default function HomePage() {
         currency={currency}
         selectedBranchId={selectedBranchId}
         datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
       />
 
       {/* Recharts Data Visualizations (Sales Trends & Tender Distribution) */}
@@ -127,12 +104,17 @@ export default function HomePage() {
         currency={currency}
         selectedBranchId={selectedBranchId}
         datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
       />
 
       {/* Compact Multi-Tab Interactive Tables (Sales, Movements, Reconciliation) */}
       <DashboardActivityTables
         currency={currency}
         selectedBranchId={selectedBranchId}
+        datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
       />
 
       {/* Compact Operational Tables: Low Stock & Tills */}
@@ -145,7 +127,7 @@ export default function HomePage() {
                 <BoxesIcon className="h-4 w-4" />
               </div>
               <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
-                Low Stock
+                Current Low Stock
               </h3>
             </div>
             <Link
@@ -157,9 +139,10 @@ export default function HomePage() {
           </div>
 
           <div className="divide-y divide-amber-100/80">
+            {lowStockItems.length === 0 && <p className="p-4 text-sm text-ink-muted">No low-stock alerts for the selected shops.</p>}
             {lowStockItems.map((item) => (
               <div
-                key={item.sku}
+                key={item.id}
                 className="px-4 py-2.5 flex items-center justify-between text-sm gap-3 even:bg-amber-50/30 hover:bg-amber-50/60 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -190,18 +173,19 @@ export default function HomePage() {
                 <RefreshCwIcon className="h-4 w-4" />
               </div>
               <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
-                Tills &amp; Sync
+                Stock Transfers
               </h3>
             </div>
             <Link
-              to="/tills"
+              to="/inventory/transfers"
               className="text-xs font-semibold text-emerald-800 hover:underline shrink-0 whitespace-nowrap"
             >
-              All Tills &rarr;
+              All Transfers &rarr;
             </Link>
           </div>
 
           <div className="divide-y divide-emerald-100/80">
+            {tillsList.length === 0 && <p className="p-4 text-sm text-ink-muted">No transfers yet. Create one to move stock between shops.</p>}
             {tillsList.map((till) => (
               <div
                 key={till.code}
@@ -220,7 +204,7 @@ export default function HomePage() {
                 </div>
 
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 whitespace-nowrap shrink-0">
-                  <CheckCircleIcon className="h-3 w-3 shrink-0" />
+                  {till.status === 'Received' && <CheckCircleIcon className="h-3 w-3 shrink-0" />}
                   <span>{till.status}</span>
                 </span>
               </div>

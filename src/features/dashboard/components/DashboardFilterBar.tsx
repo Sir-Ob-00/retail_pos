@@ -34,8 +34,8 @@ export function DashboardFilterBar({
   isExporting = false,
 }: DashboardFilterBarProps) {
   const [showCustomRange, setShowCustomRange] = useState(datePreset === 'custom')
-  const [startDate, setStartDate] = useState(customStartDate || '2026-11-24')
-  const [endDate, setEndDate] = useState(customEndDate || '2026-11-30')
+  const [startDate, setStartDate] = useState(customStartDate || new Date().toISOString().slice(0, 10))
+  const [endDate, setEndDate] = useState(customEndDate || new Date().toISOString().slice(0, 10))
 
   const datePresetLabels: Record<DatePreset, string> = {
     today: 'Today',

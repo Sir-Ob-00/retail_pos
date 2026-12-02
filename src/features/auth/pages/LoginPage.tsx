@@ -8,6 +8,8 @@ import { MailIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { useAuth } from '../context/useAuth'
+import { ROLE_DEMOS } from '../data/demoAccounts'
+import { landingPath } from '../lib/permissions'
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -44,7 +46,7 @@ export function LoginPage() {
       } else if (result.multipleTenants) {
         navigate('/auth/select-tenant')
       } else {
-        navigate('/dashboard')
+        navigate(landingPath(ROLE_DEMOS.find((demo) => demo.email === email.trim().toLowerCase())?.role))
       }
     } catch {
       setError('An unexpected connection error occurred. Please try again.')
@@ -72,7 +74,7 @@ export function LoginPage() {
       }
       footer={
         <p>
-          Protected by role-based access control and tenant isolation. Need help?{' '}
+          Explore simulated staff access with the demo accounts below. Need help?{' '}
           <a href="#support" className="text-primary hover:underline font-medium">
             Contact Support
           </a>
@@ -145,6 +147,8 @@ export function LoginPage() {
           <span className="text-[10px] uppercase font-bold tracking-wider text-ink-muted">1-Click Fill</span>
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <button type="button" onClick={() => fillDemoAccount('cashier@retailpos.gh')} className="rounded-lg border border-divider bg-surface px-2.5 py-2 text-left hover:border-primary"><span className="block text-xs font-medium text-ink">Cashier</span><span className="text-[10px] text-ink-muted">Kofi · Osu checkout</span></button>
+          <button type="button" onClick={() => fillDemoAccount('stockkeeper@retailpos.gh')} className="rounded-lg border border-divider bg-surface px-2.5 py-2 text-left hover:border-primary"><span className="block text-xs font-medium text-ink">Stockkeeper</span><span className="text-[10px] text-ink-muted">Ama · Both shops</span></button>
           <button
             type="button"
             onClick={() => fillDemoAccount('owner@retailpos.gh')}

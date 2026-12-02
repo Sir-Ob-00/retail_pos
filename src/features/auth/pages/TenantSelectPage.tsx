@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Navigate, useNavigate } from 'react-router'
 import { Button } from '../../../shared/ui/Button'
 import { ArrowRightIcon, BuildingIcon, StoreIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
@@ -7,36 +7,15 @@ import { useAuth } from '../context/useAuth'
 import type { BusinessMembership } from '../types'
 
 export function TenantSelectPage() {
+  const { session } = useAuth()
+  return session ? <TenantWorkspace /> : <Navigate to="/" replace />
+}
+
+function TenantWorkspace() {
   const navigate = useNavigate()
   const { user, session, setActiveTenant, logout } = useAuth()
 
-  // Fallback demo memberships for direct previewing if no user is logged in
-  const availableMemberships: BusinessMembership[] =
-    user?.memberships && user.memberships.length > 0
-      ? user.memberships
-      : [
-          {
-            businessId: 'biz_apex_01',
-            businessName: 'Apex Retailers Ghana',
-            currency: 'GHS',
-            timezone: 'Africa/Accra',
-            role: 'business_owner',
-            branches: [
-              { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
-              { id: 'br_east_legon', name: 'East Legon Branch', code: 'EL-02' },
-            ],
-          },
-          {
-            businessId: 'biz_coast_02',
-            businessName: 'Coastal Supermarkets',
-            currency: 'GHS',
-            timezone: 'Africa/Accra',
-            role: 'branch_manager',
-            branches: [
-              { id: 'br_takoradi', name: 'Takoradi Harbour Branch', code: 'TKD-01' },
-            ],
-          },
-        ]
+  const availableMemberships: BusinessMembership[] = user?.memberships ?? []
 
   const [selectedBranches, setSelectedBranches] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {}

@@ -1,119 +1,68 @@
-import { useCallback, useMemo, useState } from 'react'
-import type { RefundSubmitPayload } from '../components/RefundModal'
-import { INITIAL_SALES_DATA } from '../data/mockSales'
-import { INITIAL_POS_PRODUCTS } from '../data/posCatalog'
-import type { SaleRecord } from '../types'
-import { SalesContext, type PosProduct } from './salesContextDef'
+import type { ReactNode } from 'react'
+import { useAuth } from '../../auth/context/useAuth'
+import { useDemo } from '../../demo/context/useDemo'
+import { postRefund, postSale } from '../../demo/lib/operations'
+import { closeShift, openShift } from './shiftLedger'
+import { SalesContext, type SalesContextValue } from './salesContextDef'
+import { requireCapability } from '../../auth/lib/permissions'
 
-export function SalesProvider({ children }: { children: React.ReactNode }) {
-  const [sales, setSales] = useState<SaleRecord[]>(INITIAL_SALES_DATA)
-  const [products, setProducts] = useState<PosProduct[]>(INITIAL_POS_PRODUCTS)
-
-  const addSale = useCallback((sale: SaleRecord) => {
-    setSales((prev) => [sale, ...prev])
-    setProducts((prev) =>
-      prev.map((prod) => {
-        const soldLine = sale.lines.find((l) => l.productId === prod.id)
-        if (!soldLine) return prod
-        return { ...prod, stock: Math.max(0, prod.stock - soldLine.quantity) }
-      }),
-    )
-  }, [])
-
-  const reprintSale = useCallback(
-    (saleId: string) => {
-      let nextCount = 1
-      setSales((prev) =>
-        prev.map((s) => {
-          if (s.id !== saleId) return s
-          nextCount = s.reprintCount + 1
-          return { ...s, reprintCount: nextCount }
-        }),
-      )
-      return nextCount
+export function SalesProvider({ children }: { children: ReactNode }) {
+  const { session, user } = useAuth()
+  const { state, mutate } = useDemo()
+  const business = session?.activeBusiness
+  const branch = session?.activeBranch || business?.branches[0]
+  const activeShift = state.shifts.find((s) => !s.closedAt && s.branchId === branch?.id && s.cashierId === user?.id)
+  const value: SalesContextValue = {
+    sales: state.sales, shifts: state.shifts, activeShift,
+    products: state.products.filter((p) => p.status === 'Active').map((p) => ({ ...p, stock: state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0 })),
+    openCashierShift: (openingFloat) => {
+      if (!business || !branch || !user) throw new Error('Sign in and select a shop before opening a shift.')
+      const prefix = branch.code.split('-')[0] || 'MAIN'
+      const id = `SHF-${prefix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+      mutate((current, actor) => {
+        requireCapability(actor.role, 'checkout')
+        if (!actor.branchIds.includes(branch.id)) throw new Error('This shop is outside your assignments.')
+        return { ...current, shifts: openShift(current.shifts, {
+        id, businessId: actor.businessId, branchId: branch.id, branchName: branch.name,
+        tillCode: `${prefix}-TILL-01`, cashierId: actor.id, cashierName: actor.name,
+        currency: business.currency, openedAt: new Date().toISOString(), openingFloat,
+        cashSales: 0, cashRefunds: 0, nonCashSales: 0, saleCount: 0,
+      }) }
+      })
     },
-    [],
-  )
-
-  const refundSale = useCallback(
-    (saleId: string, payload: RefundSubmitPayload, actorName: string) => {
-      const refundId = `REF-${Math.floor(1000 + Math.random() * 9000)}`
-
-      setSales((prev) =>
-        prev.map((sale) => {
-          if (sale.id !== saleId) return sale
-
-          const updatedLines = sale.lines.map((line) => {
-            const match = payload.items.find((it) => it.lineId === line.id)
-            if (!match) return line
-            return { ...line, refundedQty: line.refundedQty + match.quantity }
-          })
-
-          const newRefundedAmount = Math.min(
-            sale.totalAmount,
-            sale.refundedAmount + payload.totalRefunded,
-          )
-          const fullyRefunded = updatedLines.every((l) => l.refundedQty >= l.quantity)
-
-          return {
-            ...sale,
-            lines: updatedLines,
-            refundedAmount: newRefundedAmount,
-            status: fullyRefunded ? 'Refunded' : 'Partially Refunded',
-            refunds: [
-              {
-                id: refundId,
-                refundedAt: 'Just now',
-                actorName,
-                reason: payload.reason,
-                disposition: payload.disposition,
-                items: payload.items,
-                totalRefunded: payload.totalRefunded,
-              },
-              ...sale.refunds,
-            ],
-          }
-        }),
-      )
-
-      // Restock sellable returns back to inventory
-      if (payload.disposition === 'sellable') {
-        setProducts((prev) =>
-          prev.map((prod) => {
-            const returned = payload.items.find((it) => it.sku === prod.sku)
-            if (!returned) return prod
-            return { ...prod, stock: prod.stock + returned.quantity }
-          }),
-        )
-      }
-
-      return refundId
+    closeCashierShift: (countedCash, note) => {
+      if (!activeShift) throw new Error('No active shift to close.')
+      mutate((current, actor) => {
+        requireCapability(actor.role, 'checkout')
+        if (activeShift.cashierId !== actor.id || !actor.branchIds.includes(activeShift.branchId)) throw new Error('You can close only your own shift in an assigned shop.')
+        return { ...current, shifts: closeShift(current.shifts, activeShift.id, countedCash, note, new Date().toISOString()) }
+      })
     },
-    [],
-  )
-
-  const approveReview = useCallback((saleId: string) => {
-    setSales((prev) =>
-      prev.map((s) =>
-        s.id === saleId
-          ? { ...s, status: 'Confirmed', syncState: 'synced', reviewNote: undefined }
-          : s,
-      ),
-    )
-  }, [])
-
-  const value = useMemo(
-    () => ({
-      sales,
-      products,
-      addSale,
-      reprintSale,
-      refundSale,
-      approveReview,
+    addSale: (sale) => mutate((current, actor) => postSale(current, sale, actor)),
+    reprintSale: (saleId) => {
+      let count = 0
+      mutate((current, actor) => {
+        requireCapability(actor.role, 'sales.view')
+        const sale = current.sales.find((s) => s.id === saleId && actor.branchIds.includes(s.branchId))
+        if (!sale) throw new Error('Sale was not found in your shops.')
+        if (actor.role === 'cashier' && sale.cashierId !== actor.id) throw new Error('Cashiers can reprint only their own receipts.')
+        count = sale.reprintCount + 1
+        return { ...current, sales: current.sales.map((s) => s.id === saleId ? { ...s, reprintCount: count } : s) }
+      })
+      return count
+    },
+    refundSale: (saleId, payload) => {
+      const id = `REF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
+      mutate((current, actor) => postRefund(current, saleId, payload, actor, id, new Date().toISOString()))
+      return id
+    },
+    approveReview: (saleId) => mutate((current, actor) => {
+      if (!['business_owner', 'branch_manager', 'platform_operator'].includes(actor.role)) throw new Error('A manager must review this sale.')
+      const sale = current.sales.find((s) => s.id === saleId && actor.branchIds.includes(s.branchId))
+      if (!sale) throw new Error('Sale was not found in your shops.')
+      return { ...current, sales: current.sales.map((s) => s.id === saleId ? { ...s, status: 'Confirmed', syncState: 'synced', reviewNote: undefined } : s) }
     }),
-    [sales, products, addSale, reprintSale, refundSale, approveReview],
-  )
-
+  }
   return <SalesContext.Provider value={value}>{children}</SalesContext.Provider>
 }
 

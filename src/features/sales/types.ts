@@ -14,6 +14,7 @@ export type StockDisposition = 'sellable' | 'damaged'
 export type SalesDateFilter = 'all' | 'today' | 'yesterday' | '7days'
 
 export interface SaleLineItem {
+  category?: string
   id: string
   productId: string
   name: string
@@ -44,6 +45,10 @@ export interface SaleRefundRecord {
 }
 
 export interface SaleRecord {
+  cashierId?: string
+  taxIncludedInPrice?: boolean
+  postedAt?: string
+  businessId?: string
   id: string
   saleUuid: string
   branchId: string
@@ -73,4 +78,24 @@ export interface SaleRecord {
   reprintCount: number
   lines: SaleLineItem[]
   refunds: SaleRefundRecord[]
+}
+
+export interface CashierShift {
+  id: string
+  businessId: string
+  branchId: string
+  branchName: string
+  tillCode: string
+  cashierId: string
+  cashierName: string
+  currency: string
+  openedAt: string
+  openingFloat: number
+  cashSales: number
+  cashRefunds: number
+  nonCashSales: number
+  saleCount: number
+  closedAt?: string
+  countedCash?: number
+  closingNote?: string
 }

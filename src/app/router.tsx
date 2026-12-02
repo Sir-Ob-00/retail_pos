@@ -1,6 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
+import { landingPath } from '../features/auth/lib/permissions'
+import { RoleDemosPage } from '../features/demo/pages/RoleDemosPage'
+import { ApprovalsPage } from '../features/demo/pages/ApprovalsPage'
 import AcceptInvitePage from '../features/auth/pages/AcceptInvitePage'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
 import LoginPage from '../features/auth/pages/LoginPage'
@@ -12,7 +15,10 @@ import BranchesPage from '../features/branches/pages/BranchesPage'
 import CataloguePage from '../features/catalogue/pages/CataloguePage'
 import HomePage from '../features/home/pages/HomePage'
 import InventoryPage from '../features/inventory/pages/InventoryPage'
+import { InventoryProvider } from '../features/inventory/context/InventoryProvider'
+import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
+import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
 import ReportsPage from '../features/reports/pages/ReportsPage'
 import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
@@ -29,10 +35,10 @@ import DashboardLayout from '../layouts/DashboardLayout'
  * Otherwise, the index screen directly presents the Login screen.
  */
 function IndexRoute() {
-  const { isAuthenticated } = useAuth()
+  const { isAuthenticated, session } = useAuth()
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={landingPath(session?.activeBusiness.role)} replace />
   }
 
   return (
@@ -46,8 +52,10 @@ export default function AppRouter() {
   return (
     <ThemeProvider>
       <SettingsProvider>
-        <SalesProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <DemoProvider>
+          <InventoryProvider>
+          <SalesProvider>
             <BrowserRouter>
               <Routes>
           {/* Index Route: Direct Login Screen */}
@@ -114,6 +122,10 @@ export default function AppRouter() {
               </DashboardLayout>
             }
           />
+          <Route path="/inventory/opening-stock" element={<DashboardLayout><StockDocumentsPage kind="opening" /></DashboardLayout>} />
+          <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
+          <Route path="/approvals" element={<DashboardLayout><ApprovalsPage /></DashboardLayout>} />
+          <Route path="/demo/roles" element={<DashboardLayout><RoleDemosPage /></DashboardLayout>} />
 
           {/* Administration & Reports Modules */}
           <Route
@@ -216,8 +228,10 @@ export default function AppRouter() {
           <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>
-          </AuthProvider>
-        </SalesProvider>
+          </SalesProvider>
+          </InventoryProvider>
+          </DemoProvider>
+        </AuthProvider>
       </SettingsProvider>
     </ThemeProvider>
   )

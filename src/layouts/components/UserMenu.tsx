@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAuth } from '../../features/auth/context/useAuth'
+import { can, ROLE_LABELS } from '../../features/auth/lib/permissions'
 import {
   BuildingIcon,
   ChevronDownIcon,
@@ -43,7 +44,7 @@ export function UserMenu() {
     .slice(0, 2)
     .toUpperCase()
 
-  const roleLabel = session?.activeBusiness.role.replace('_', ' ') || 'Staff'
+  const roleLabel = session ? ROLE_LABELS[session.activeBusiness.role] : 'Staff'
 
   return (
     <div className="relative" ref={menuRef}>
@@ -113,20 +114,21 @@ export function UserMenu() {
               <span>Profile &amp; Account</span>
             </Link>
 
-            <Link
+            <Link to="/demo/roles" onClick={() => setIsOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app font-medium"><UserIcon className="h-4 w-4 text-primary" />Explore Demo Roles</Link>
+            {can(session?.activeBusiness.role, 'business.admin') && <Link
               to="/settings"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app transition font-medium"
             >
               <SettingsIcon className="h-4 w-4 text-primary" />
               <span>Business Settings</span>
-            </Link>
+            </Link>}
 
             <div className="border-t border-divider/60 my-1" />
 
             <div className="px-3 py-1 flex items-center gap-1.5 text-[10px] text-ink-muted">
               <ShieldCheckIcon className="h-3 w-3 text-emerald-600" />
-              <span>Session verified &middot; Encrypted</span>
+              <span>Demo session &middot; Role preview</span>
             </div>
 
             <button

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
@@ -14,41 +15,16 @@ import {
   XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { INITIAL_POS_PRODUCTS } from '../../sales/data/posCatalog'
+import { useDemo } from '../../demo/context/useDemo'
+import { saveProduct } from '../../demo/lib/operations'
+import type { DemoProduct } from '../../demo/types'
+import { can } from '../../auth/lib/permissions'
 import { formatMoney } from '../../sales/data/mockSales'
 
 type CategoryType = 'Laptops' | 'Desktops' | 'Monitors' | 'Accessories'
 type CatalogueTab = 'all' | 'active' | 'low' | 'retired'
 
-interface CatalogueItem {
-  id: string
-  name: string
-  sku: string
-  barcode: string
-  category: CategoryType
-  price: number
-  branchOverridePrice?: number
-  stock: number
-  reorderThreshold: number
-  trackStock: boolean
-  status: 'Active' | 'Retired'
-  image: string
-}
-
-const INITIAL_CATALOGUE: CatalogueItem[] = INITIAL_POS_PRODUCTS.map((p, idx) => ({
-  id: p.id,
-  name: p.name,
-  sku: p.sku,
-  barcode: p.barcode,
-  category: p.category,
-  price: p.price,
-  branchOverridePrice: idx === 0 ? 18900 : idx === 4 ? 10100 : undefined,
-  stock: p.stock,
-  reorderThreshold: p.category === 'Accessories' ? 10 : 5,
-  trackStock: true,
-  status: 'Active',
-  image: p.image,
-}))
+type CatalogueItem = DemoProduct & { stock: number }
 
 const IMAGE_CHOICES: { label: string; src: string }[] = [
   { label: 'MacBook Pro', src: PRODUCT_IMAGES.macbook },
@@ -73,19 +49,28 @@ const SAMPLE_CSV_PREVIEW = [
   { sku: 'SKU-MON-SAM32', barcode: '8901003001', name: 'Samsung 32" Smart Monitor', price: 4200, action: 'Error' as const, error: 'Duplicate barcode (8901003001)' },
 ]
 
-let prodSeq = 100
 
 export function CataloguePage() {
   const { session } = useAuth()
-  const currency = session?.activeBusiness.currency || 'GHS'
+  return <CatalogueWorkspace key={session?.activeBusiness.businessId} />
+}
 
-  const [items, setItems] = useState<CatalogueItem[]>(INITIAL_CATALOGUE)
+function CatalogueWorkspace() {
+  const { session } = useAuth()
+  const currency = session?.activeBusiness.currency || 'GHS'
+  const canWrite = can(session?.activeBusiness.role, 'catalogue.write')
+
+  const { state, mutate } = useDemo()
+  const branch = session?.activeBranch || session?.activeBusiness.branches[0]
+  const items: CatalogueItem[] = useMemo(() => state.products.map((p) => ({
+    ...p, stock: state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0,
+  })), [state.products, state.balances, branch])
   const [categoryFilter, setCategoryFilter] = useState<'all' | CategoryType>('all')
   const [activeTab, setActiveTab] = useState<CatalogueTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'danger'; message: string } | null>(
     null,
   )
 
@@ -98,7 +83,6 @@ export function CataloguePage() {
   const [formCategory, setFormCategory] = useState<CategoryType>('Laptops')
   const [formPrice, setFormPrice] = useState('')
   const [formReorder, setFormReorder] = useState('5')
-  const [formStock, setFormStock] = useState('10')
   const [formImage, setFormImage] = useState<string>(PRODUCT_IMAGES.macbook)
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -153,7 +137,6 @@ export function CataloguePage() {
     setFormCategory('Laptops')
     setFormPrice('')
     setFormReorder('5')
-    setFormStock('10')
     setFormImage(PRODUCT_IMAGES.macbook)
     setFormError(null)
     setModalOpen(true)
@@ -167,7 +150,6 @@ export function CataloguePage() {
     setFormCategory(item.category)
     setFormPrice(String(item.price))
     setFormReorder(String(item.reorderThreshold))
-    setFormStock(String(item.stock))
     setFormImage(item.image)
     setFormError(null)
     setModalOpen(true)
@@ -175,92 +157,57 @@ export function CataloguePage() {
 
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault()
-    const trimmedBarcode = formBarcode.trim()
-    const duplicate = items.find(
-      (i) => i.barcode === trimmedBarcode && i.id !== editingId,
-    )
-    if (duplicate) {
-      setFormError(`Barcode ${trimmedBarcode} is already assigned to ${duplicate.name}.`)
-      return
-    }
-
-    const priceNum = Number.parseFloat(formPrice) || 0
-    const reorderNum = Number.parseInt(formReorder, 10) || 5
-    const stockNum = Number.parseInt(formStock, 10) || 0
-
-    if (editingId) {
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === editingId
-            ? {
-                ...i,
-                name: formName.trim(),
-                sku: formSku.trim().toUpperCase(),
-                barcode: trimmedBarcode,
-                category: formCategory,
-                price: priceNum,
-                reorderThreshold: reorderNum,
-                stock: stockNum,
-                image: formImage,
-              }
-            : i,
-        ),
-      )
-      setFeedback({ variant: 'success', message: `Updated ${formName.trim()}.` })
-    } else {
-      prodSeq += 1
-      const created: CatalogueItem = {
-        id: `prod_custom_${prodSeq}`,
-        name: formName.trim(),
-        sku: formSku.trim().toUpperCase() || `SKU-HW-${prodSeq}`,
-        barcode: trimmedBarcode || `8901009${prodSeq}`,
-        category: formCategory,
-        price: priceNum,
-        stock: stockNum,
-        reorderThreshold: reorderNum,
-        trackStock: true,
-        status: 'Active',
-        image: formImage,
-      }
-      setItems((prev) => [created, ...prev])
-      setFeedback({ variant: 'success', message: `Added ${created.name} to catalogue.` })
-    }
-    setModalOpen(false)
+    setFormError(null)
+    const id = editingId || `prod_${crypto.randomUUID()}`
+    try {
+      mutate((current, actor) => {
+        const existing = current.products.find((p) => p.id === id)
+        return saveProduct(current, {
+          id, name: formName.trim(), sku: formSku.trim() || `SKU-${id.slice(-8)}`,
+          barcode: formBarcode.trim() || `BC-${id.slice(-8)}`,
+          category: formCategory, price: Number(formPrice),
+          reorderThreshold: Number(formReorder), image: formImage,
+          trackStock: existing?.trackStock ?? true, status: existing?.status ?? 'Active',
+        }, actor)
+      })
+      setModalOpen(false)
+      setFeedback({ variant: 'success', message: `${editingId ? 'Updated' : 'Added'} ${formName.trim()}. Changes are shared with checkout and inventory.` })
+    } catch (err) { setFormError(err instanceof Error ? err.message : 'Could not save product.') }
   }
 
   const handleToggleStatus = (item: CatalogueItem) => {
-    const next = item.status === 'Active' ? 'Retired' : 'Active'
-    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: next } : i)))
-    setFeedback({
-      variant: 'info',
-      message: `${item.name} marked as ${next}.`,
-    })
+    try {
+      mutate((current, actor) => {
+        const product = current.products.find((p) => p.id === item.id)
+        if (!product) throw new Error('Product no longer exists.')
+        return saveProduct(current, { ...product, status: product.status === 'Active' ? 'Retired' : 'Active' }, actor)
+      })
+      setFeedback({ variant: 'info', message: `${item.name} status updated across the catalogue and checkout.` })
+    } catch (err) { setFeedback({ variant: 'danger', message: err instanceof Error ? err.message : 'Could not update product.' }) }
   }
 
   const handleApplyCsvImport = () => {
-    prodSeq += 1
-    const imported: CatalogueItem = {
-      id: `prod_csv_${prodSeq}`,
-      name: 'ASUS ROG Zephyrus G14',
-      sku: 'SKU-LPT-ASUSG14',
-      barcode: '8901001009',
-      category: 'Laptops',
-      price: 16800,
-      stock: 4,
-      reorderThreshold: 5,
-      trackStock: true,
-      status: 'Active',
-      image: PRODUCT_IMAGES.dellXps,
-    }
-    setItems((prev) => {
-      if (prev.some((p) => p.sku === imported.sku)) return prev
-      return [imported, ...prev]
-    })
-    setShowCsvModal(false)
-    setFeedback({
-      variant: 'success',
-      message: 'CSV import completed: 1 created, 1 updated, 1 duplicate barcode skipped.',
-    })
+    let created = 0
+    let updated = 0
+    try {
+      mutate((current, actor) => {
+        let next = current
+        for (const row of SAMPLE_CSV_PREVIEW.filter((r) => !r.error)) {
+          const existing = next.products.find((p) => p.sku === row.sku)
+          next = saveProduct(next, {
+            id: existing?.id ?? `prod_${crypto.randomUUID()}`, name: row.name,
+            sku: row.sku, barcode: row.barcode, price: row.price,
+            category: existing?.category ?? 'Laptops', reorderThreshold: existing?.reorderThreshold ?? 5,
+            image: existing?.image ?? PRODUCT_IMAGES.dellXps, trackStock: true, status: existing?.status ?? 'Active',
+          }, actor)
+          if (existing) updated += 1
+          else created += 1
+        }
+        return next
+      })
+      setShowCsvModal(false)
+      setFeedback({ variant: 'success', message: `Sample import: ${created} created, ${updated} updated, 1 invalid sample row skipped. Add opening stock in inventory for new products.` })
+    } catch (err) { setShowCsvModal(false); setFeedback({ variant: 'danger', message: err instanceof Error ? err.message : 'Import failed.' }) }
   }
 
   const tabTheme: Record<
@@ -305,6 +252,8 @@ export function CataloguePage() {
 
   return (
     <div className="space-y-4 pb-8">
+      <p className="text-sm text-ink-muted">Stock shown for {branch?.name || 'the selected shop'}. Manage opening stock, receipts and counts in Inventory; quantities are shared with checkout.</p>
+      {!canWrite && <Alert variant="info">Catalogue access is read-only for your role. The business owner manages products, prices and imports.</Alert>}
       {feedback && (
         <Alert
           variant={feedback.variant}
@@ -349,6 +298,7 @@ export function CataloguePage() {
           <button
             type="button"
             onClick={() => setShowCsvModal(true)}
+            disabled={!canWrite}
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition cursor-pointer whitespace-nowrap"
           >
             <DownloadIcon className="h-4 w-4 text-ink-muted rotate-180" />
@@ -358,6 +308,7 @@ export function CataloguePage() {
           <button
             type="button"
             onClick={openCreateModal}
+            disabled={!canWrite}
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer whitespace-nowrap"
           >
             <PlusIcon className="h-4 w-4" />
@@ -504,6 +455,7 @@ export function CataloguePage() {
                   <button
                     type="button"
                     onClick={() => openEditModal(item)}
+                  disabled={!canWrite}
                     className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink cursor-pointer"
                   >
                     Edit
@@ -511,6 +463,7 @@ export function CataloguePage() {
                   <button
                     type="button"
                     onClick={() => handleToggleStatus(item)}
+                  disabled={!canWrite}
                     className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted cursor-pointer"
                   >
                     {item.status === 'Active' ? 'Retire' : 'Activate'}
@@ -561,11 +514,6 @@ export function CataloguePage() {
                     </td>
                     <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap">
                       <div className="font-bold text-ink text-sm">{formatMoney(item.price)}</div>
-                      {item.branchOverridePrice && (
-                        <div className="text-[11px] text-primary font-medium">
-                          Override: {formatMoney(item.branchOverridePrice)}
-                        </div>
-                      )}
                     </td>
                     <td className="py-3 px-3 text-center whitespace-nowrap">
                       <span
@@ -599,6 +547,7 @@ export function CataloguePage() {
                         <button
                           type="button"
                           onClick={() => openEditModal(item)}
+                          disabled={!canWrite}
                           className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition cursor-pointer"
                         >
                           Edit
@@ -606,6 +555,7 @@ export function CataloguePage() {
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(item)}
+                          disabled={!canWrite}
                           className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-rose-700 transition cursor-pointer"
                         >
                           {item.status === 'Active' ? 'Retire' : 'Restore'}
@@ -715,7 +665,7 @@ export function CataloguePage() {
                     type="number"
                     required
                     min="0"
-                    step="1"
+                    step="0.01"
                     value={formPrice}
                     onChange={(e) => setFormPrice(e.target.value)}
                     className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink focus:border-primary focus:outline-none"
@@ -725,14 +675,15 @@ export function CataloguePage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Opening Stock</label>
+                  <label className="block text-xs font-semibold text-ink mb-1">On hand (selected shop)</label>
                   <input
                     type="number"
                     min="0"
-                    value={formStock}
-                    onChange={(e) => setFormStock(e.target.value)}
+                    value={editingId ? items.find((item) => item.id === editingId)?.stock ?? 0 : 0}
+                    readOnly
                     className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
                   />
+                  <Link to="/inventory/opening-stock" className="mt-1 inline-block text-xs text-primary underline">Enter opening stock in inventory</Link>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-ink mb-1">Low-Stock Alert</label>

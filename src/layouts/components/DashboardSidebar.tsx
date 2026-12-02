@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../../features/auth/context/useAuth'
+import { canVisit } from '../../features/auth/lib/permissions'
 import {
   ArrowRightLeftIcon,
   BarChart3Icon,
@@ -47,7 +48,7 @@ export function DashboardSidebar({
   const navigate = useNavigate()
   const { session, logout } = useAuth()
 
-  const currentRole = session?.activeBusiness.role || 'business_owner'
+  const currentRole = session?.activeBusiness.role
   const activeBranchCount = session?.activeBusiness.branches.length || 1
   const maxShopsLimit = 3
 
@@ -123,11 +124,23 @@ export function DashboardSidebar({
           href: '/inventory/transfers',
           icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
         },
+        {
+          name: 'Opening Stock',
+          href: '/inventory/opening-stock',
+          icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
+          name: 'Stock Counts',
+          href: '/inventory/counts',
+          icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
       ],
     },
     {
       title: 'Administration',
       items: [
+        { name: 'Approvals & Requests', href: '/approvals', icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" /> },
+        { name: 'Explore Demo Roles', href: '/demo/roles', icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" /> },
         {
           name: 'Reports & Reconcile',
           href: '/reports',
@@ -228,7 +241,7 @@ export function DashboardSidebar({
       <nav className="flex-1 overflow-y-auto py-4 space-y-6 pr-1">
         {navigationGroups.map((group) => {
           const visibleItems = group.items.filter(
-            (item) => !item.roles || item.roles.includes(currentRole),
+            (item) => canVisit(currentRole, item.href),
           )
 
           if (visibleItems.length === 0) return null
@@ -297,7 +310,7 @@ export function DashboardSidebar({
                 {displayName}
               </span>
               <span className="text-[10px] text-divider/70 capitalize truncate">
-                {currentRole.replace('_', ' ')}
+                {currentRole?.replaceAll('_', ' ') || 'Staff'}
               </span>
             </div>
           </div>
