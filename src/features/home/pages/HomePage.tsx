@@ -66,9 +66,6 @@ function DashboardWorkspace() {
       </div>
 
       {rangeError && <Alert variant="danger">{rangeError}</Alert>}
-      {report.provisional && (
-        <Alert variant="warning">Totals include offline sales awaiting sync.</Alert>
-      )}
       {exportNotice && (
         <Alert variant="success" onDismiss={() => setExportNotice(null)} className="text-sm">
           {exportNotice}
