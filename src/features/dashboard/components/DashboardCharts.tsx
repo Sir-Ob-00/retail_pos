@@ -5,9 +5,8 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -143,20 +142,12 @@ export function DashboardCharts({
     }
   }
   const shopComparisonData = [...shopTotals.values()].sort((a, b) => b.revenue - a.revenue)
-  const rawBreakdownData = breakdownView === 'products' ? topProductsData : shopComparisonData
-  const breakdownTotal = rawBreakdownData.reduce((sum, item) => sum + item.revenue, 0)
-  const donutPalette = [
-    'var(--color-primary, #6B336F)',
-    '#0F766E',
-    '#2563EB',
-    '#D97706',
-    '#64748B',
-  ]
-  const donutData = rawBreakdownData.map((item, idx) => ({
-    ...item,
-    color: donutPalette[idx % donutPalette.length],
-    pct: breakdownTotal > 0 ? Number(((item.revenue / breakdownTotal) * 100).toFixed(1)) : 0,
-  }))
+  const composedData = (breakdownView === 'products' ? topProductsData : shopComparisonData).map(
+    (item) => ({
+      ...item,
+      shortLabel: item.fullName.length > 14 ? `${item.fullName.slice(0, 13)}…` : item.fullName,
+    }),
+  )
 
   return (
     <div className="space-y-4">
@@ -361,9 +352,9 @@ export function DashboardCharts({
           </div>
         </div>
 
-        {/* Chart 4: Top Products / Shop Share (Donut Chart) */}
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 flex flex-col justify-between">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        {/* Chart 4: Top Products / Sales by Shop (Line Chart) */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
               {breakdownView === 'products' ? 'Top Products' : 'Sales by Shop'}
             </h2>
@@ -394,97 +385,73 @@ export function DashboardCharts({
             </div>
           </div>
 
-          {donutData.length === 0 ? (
+          {composedData.length === 0 ? (
             <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
               No sales recorded for this period.
             </div>
           ) : (
-            <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-5 flex-1">
-              <div className="relative h-48 w-48 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={donutData}
-                      dataKey="revenue"
-                      nameKey="fullName"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={54}
-                      outerRadius={80}
-                      paddingAngle={2}
-                      stroke="none"
-                    >
-                      {donutData.map((entry) => (
-                        <Cell key={entry.fullName} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const d = payload[0].payload as {
-                            fullName: string
-                            revenue: number
-                            units: number
-                            pct: number
-                          }
-                          return (
-                            <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
-                              <p className="font-semibold text-ink">{d.fullName}</p>
-                              <p className="mt-1 text-ink tabular-nums">
-                                {currency} {formatMoney(d.revenue)} ({d.pct}%)
-                              </p>
-                              <p className="text-ink-muted tabular-nums">
-                                {d.units}{' '}
-                                {breakdownView === 'products'
-                                  ? d.units === 1
-                                    ? 'unit sold'
-                                    : 'units sold'
-                                  : d.units === 1
-                                    ? 'sale'
-                                    : 'sales'}
-                              </p>
-                            </div>
-                          )
+            <div className="h-52 sm:h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={composedData}
+                  margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: '#4B5563', fontSize: 11 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={48}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                    tickFormatter={(val: number) =>
+                      val >= 1000 ? `${(val / 1000).toFixed(0)}k` : `${val}`
+                    }
+                  />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const d = payload[0].payload as {
+                          fullName: string
+                          revenue: number
+                          units: number
                         }
-                        return null
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-                    Total
-                  </span>
-                  <span className="font-heading text-sm font-bold text-ink tabular-nums truncate max-w-full">
-                    {formatMoney(breakdownTotal)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="w-full flex-1 space-y-2.5 min-w-0">
-                {donutData.map((item) => (
-                  <div
-                    key={item.fullName}
-                    className="flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="font-medium text-ink truncate" title={item.fullName}>
-                        {item.fullName}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                      <span className="font-semibold text-ink">
-                        {currency} {formatMoney(item.revenue)}
-                      </span>
-                      <span className="w-10 text-right text-ink-muted">{item.pct}%</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                        return (
+                          <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
+                            <p className="font-semibold text-ink">{d.fullName}</p>
+                            <p className="mt-1 text-ink tabular-nums">
+                              {currency} {formatMoney(d.revenue)}
+                            </p>
+                            <p className="text-ink-muted tabular-nums">
+                              {d.units}{' '}
+                              {breakdownView === 'products'
+                                ? d.units === 1
+                                  ? 'unit sold'
+                                  : 'units sold'
+                                : d.units === 1
+                                  ? 'sale'
+                                  : 'sales'}
+                            </p>
+                          </div>
+                        )
+                      }
+                      return null
+                    }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="revenue"
+                    stroke="var(--color-primary, #6B336F)"
+                    strokeWidth={2.5}
+                    dot={{ r: 4.5, fill: 'var(--color-primary, #6B336F)', strokeWidth: 2, stroke: '#FFFFFF' }}
+                    activeDot={{ r: 6 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
             </div>
           )}
         </div>
