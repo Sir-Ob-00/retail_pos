@@ -196,6 +196,13 @@ export function DashboardSidebar({
     },
   ]
 
+  const pathname = location.pathname.replace(/\/$/, '')
+  const activeHref = navigationGroups.flatMap((group) => group.items)
+    .filter((item) => canVisit(currentRole, item.href) &&
+      (pathname === item.href || pathname.startsWith(`${item.href}/`)))
+    .reduce<string | undefined>((selected, item) =>
+      !selected || item.href.length > selected.length ? item.href : selected, undefined)
+
   const renderNavContent = () => (
     <div className="flex h-full flex-col justify-between p-4 sm:p-5">
       {/* Brand Header */}
@@ -276,14 +283,13 @@ export function DashboardSidebar({
 
               <div className="space-y-1">
                 {visibleItems.map((item) => {
-                  const isActive =
-                    location.pathname === item.href ||
-                    (item.href !== '/dashboard' && location.pathname.startsWith(item.href))
+                  const isActive = item.href === activeHref
 
                   return (
                     <Link
                       key={item.name}
                       to={item.href}
+                      aria-current={isActive ? 'page' : undefined}
                       onClick={onCloseMobile}
                       title={isCollapsed ? item.name : undefined}
                       className={`flex items-center gap-3 rounded-xl px-3 py-3 lg:py-2.5 text-sm lg:text-xs font-semibold transition-all ${

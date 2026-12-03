@@ -1,6 +1,6 @@
 # Retail POS & Inventory — Backend Endpoint Contract
 
-**Status:** proposed backend handoff, based on the current frontend demos and the product specification. **Updated:** 2 December 2026.
+**Status:** proposed backend handoff, based on the current frontend demos and the product specification. **Updated:** 3 December 2026.
 
 There is no backend implementation in this repository yet. Every endpoint below is a proposed contract, not a claim that the route already exists. Implement the current-demo contracts first, then the remaining first-release workflows. Generate an OpenAPI specification from the agreed contract during backend implementation.
 
@@ -21,7 +21,7 @@ There is no backend implementation in this repository yet. Every endpoint below 
 13. [Tills and device authentication](#13-tills-and-device-authentication)
 14. [Offline authorisations and synchronisation](#14-offline-authorisations-and-synchronisation)
 15. [Subscriptions, entitlements and invoices](#15-subscriptions-entitlements-and-invoices)
-16. [Audit history and notifications](#16-audit-history-and-notifications)
+16. [Audit history, exception reviews and notifications](#16-audit-history-exception-reviews-and-notifications)
 17. [Platform administration and support access](#17-platform-administration-and-support-access)
 18. [Service operations and future integrations](#18-service-operations-and-future-integrations)
 19. [Frontend mapping and implementation order](#19-frontend-mapping-and-implementation-order)
@@ -152,6 +152,20 @@ Common list parameters: `cursor`, `limit`, `search`, documented `sort`, `branchI
 
 Stable business codes include `PLAN_LIMIT_REACHED`, `SUBSCRIPTION_RESTRICTED`, `BRANCH_ARCHIVE_BLOCKED`, `SHIFT_ALREADY_OPEN`, `SHIFT_CLOSED`, `INSUFFICIENT_STOCK`, `STOCK_ALREADY_INITIALIZED`, `STALE_STOCK_REVISION`, `INVALID_TRANSITION`, `APPROVAL_REQUIRED`, `APPROVAL_STALE`, `APPROVAL_USED`, `SELF_APPROVAL_FORBIDDEN`, `REFUND_LIMIT_EXCEEDED`, `SALE_NOT_SYNCED`, `DUPLICATE_SKU`, `DUPLICATE_BARCODE`, `TRANSFER_OVER_RECEIPT`, `DEVICE_REVOKED`, `OFFLINE_AUTHORIZATION_EXPIRED`, `EVENT_CONFLICT`, `CURSOR_EXPIRED`. `retryable=true` is only for safe transient retries, not approval or validation failures.
 
+### 1.6 Current frontend coverage (3 December 2026)
+
+These are implemented browser demos backed by local state/storage, local files and simulated services. Stage C identifies the API integration needed for demonstrated behavior; it does not mean a backend endpoint exists.
+
+| Area / routes | Current demo behavior | Backend work still required |
+| --- | --- | --- |
+| Platform console: `/platform`, `/platform/businesses/:id` | Operator-only routes; searchable business accounts/details; existing-plan assignment and status changes with reasons; health summaries; support-session creation, timed expiry and revocation. | Authoritative multi-tenant accounts, billing transitions, quota checks, real telemetry and approved, scoped support grants. Service health is mock data; plan authoring/versioning and owner-approved support requests remain planned. |
+| Receiving: `/inventory/receive`, `/inventory/deliveries/:id` | Multi-product delivery with required supplier, optional delivery reference, quantity/unit cost per line, posted GRN detail, print and CSV. Duplicate products retain separate costs; stock and movements update for every line. | Atomic receipt posting, stable line IDs, server monetary validation and durable source-linked movements. Draft/edit/cancel receipt APIs are proposed supporting workflows. |
+| Staff: `/staff`, `/staff/:id/edit`, `/staff/invite`, `/auth/invite?invite=...` | Role/multiple-shop editing affects demo login and active sessions; pending/expired/accepted/revoked states; timed invitation expiry, resend, selected-invitation onboarding and mobile status badges. | Durable memberships, session/capability invalidation, verified invitation delivery, one-use tokens and real MFA enrollment. Demo links use local IDs and demo credentials, not production authentication. |
+| Subscriptions: `/subscriptions` | Six selectable states; trial/grace deadlines advance on a timer and reload; expansion and checkout restrictions; connected shop/staff/till caps, restores/resends and downgrade checks. | Server-controlled deadlines, billing evidence, concurrency-safe quotas, effective authorisation cutoffs and retention policy. Demo state buttons and fresh 14-day trial / seven-day overdue windows are simulation controls. |
+| Audit / reviews: `/audit`, `/approvals`, `/sync`, sale details | Search/filter/paginate/export audit history; assigned-branch manager visibility; linked sale disputes, negative-stock incidents, adjustment requests and sync failures; reasons, outcome evidence and preserved decision history. Adjustments require a different reviewer. | Transactional audit/exception records and source checks, durable review history and server-side scope enforcement. Browser records are not a tamper-proof central audit store. |
+| Branches: `/branches`, `/branches/:id/edit` | Archive blockers use live shifts, both transfer sources and unacknowledged events; acknowledged events do not block; pending transactions survive revocation. Reactivation rechecks subscription and active-shop cap; selected plan is displayed. | One canonical branch identity and atomic archive/readiness/quota validation. Legacy demo branch/till aliases are compatibility adapters, not extra production resources. |
+| Import, export, invoices and receipts | Local CSV picker/drop, strict headers/quoting/row validation, unique generated barcodes and valid-row import; filtered dashboard CSV; downloadable HTML invoices; shared receipt preview/print branding, updated reprint counts and prepared-document printing when pop-ups are blocked. | Repeat all validation on the server; authoritative import/receipt/export data and private invoice artifacts. Physical/browser printing remains client-side; a PDF invoice service is proposed, not present in the demo. |
+
 ## 2. Authentication and account security
 
 | Method | Path | Access | Request / response and behaviour | Stage |
@@ -201,29 +215,35 @@ Demo shortcuts such as `previewDemoAccount`, accepting any six digits as MFA, au
 | POST | `B/branches` | O | `{name,code,address,city,timezone,isHeadquarters}`; entitlement lock and active-shop count check in one transaction. | C |
 | GET | `B/branches/{branchId}` | Assigned membership | Branch profile; administrative fields role-filtered. | C |
 | PATCH | `B/branches/{branchId}` | O | Editable profile/receipt-location fields and valid manager assignment. No stock or revenue writes. | C |
-| GET | `B/branches/{branchId}/archive-readiness` | O | Open shifts, unresolved transfers, pending device queues, stock reconciliation requirements and blockers. This is advisory; archive rechecks them transactionally. | P |
+| GET | `B/branches/{branchId}/archive-readiness` | O | Open shifts, unresolved transfers, pending device queues, stock reconciliation requirements and blockers. This is advisory; archive rechecks them transactionally. | C |
 | POST | `B/branches/{branchId}/archive` | O | `{reason}`; reject unresolved blockers, preserve history and audit outcome. | C |
 | POST | `B/branches/{branchId}/reactivate` | O | `{reason}`; atomically recheck plan cap and status. | C |
 
-No hard-delete endpoint for a branch with trading history. Owner-wide access must be calculated from the membership/policy, not a caller-provided branch list. Keep UI shop labels and API `branchId` as one canonical concept; do not introduce parallel `/shops` and `/branches` resources.
+No hard-delete endpoint for a branch with trading history. Owner-wide access must be calculated from the membership/policy, not a caller-provided branch list. Use stable branch IDs for shifts, transfers, till queues and archive commands; do not join operational records by editable shop names. The demo maps old `br_osu_01` / `br_airport_02` records to its current branch IDs; remove that split behind the API adapter. Do not introduce parallel `/shops` and `/branches` resources.
+
+Archive readiness returns structured blockers `{kind,referenceIds,count,detail,links}`. Check both source and destination of draft/dispatched/shortfall transfers, every open cashier shift, and device events in `queued`, `sending`, `retry` or `review`; acknowledged/accepted events are historical evidence, not blockers. Count pending events once by device/event identity, not both an outbox and its queue summary. Device revocation must not hide pending historical transactions. Recheck blockers in the archive transaction, preserve all sales/stock/audit records, and recheck effective subscription state and active-shop cap on reactivation. Return `409 BRANCH_ARCHIVE_BLOCKED` with actionable source references.
 
 ## 4. Staff and invitations
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `B/staff` | O | Paginated members with role, assigned branch IDs, active/invited/revoked status and MFA status. | C |
-| GET | `B/staff/{membershipId}` | O | Membership details and allowed audit summary. Membership ID is business-specific, not a global user ID. | P |
-| PATCH | `B/staff/{membershipId}` | O | `{role,branchIds}`; validate tenant ownership, shop assignments and role rules. Invalidate affected capabilities/offline authorisations on reconnect. | P |
+| GET | `B/staff` | O | Paginated members with role, assigned branch IDs, active/invited/expired/revoked display state, acceptance timestamps and MFA status. | C |
+| GET | `B/staff/{membershipId}` | O | Membership details and allowed audit summary. Membership ID is business-specific, not a global user ID. | C |
+| PATCH | `B/staff/{membershipId}` | O | `{role,branchIds}`; validate tenant ownership, shop assignments and role rules. Invalidate affected capabilities/offline authorisations on reconnect. | C |
 | POST | `B/staff/{membershipId}/revoke` | O | `{reason}`; revoke business membership and applicable sessions/authorisations. Preserve historical sales and pending eligible sync. | C |
 | POST | `B/staff/{membershipId}/restore` | O | `{reason,role,branchIds}`; active membership/plan checks before restoring. | C |
-| GET | `B/invitations` | O | Pending, accepted, expired, cancelled invitations with masked delivery information. | P |
+| GET | `B/invitations` | O | Pending, accepted, expired, cancelled invitations with masked delivery information. | C |
 | POST | `B/invitations` | O | `{fullName,email,role,branchIds}`; validate plan staff cap and role assignment; create one-use expiring invitation and send email. | C |
-| POST | `B/invitations/{invitationId}/resend` | O | Rotate expired invitation token as needed, apply cooldown and record delivery attempt. | P |
+| POST | `B/invitations/{invitationId}/resend` | O | Rotate expired invitation token as needed, apply cooldown and record delivery attempt. | C |
 | POST | `B/invitations/{invitationId}/cancel` | O | Cancel an unused invitation without deleting history. | P |
 | POST | `/auth/invitations/inspect` | Invitation token | `{token}` → business name, intended role/branches, masked email, expiry and acceptance state. Tokens belong in the body, not API URL logs. | C |
 | POST | `/auth/invitations/accept` | Invitation token; U if existing account | `{token,fullName,password?}`; verify bound address/account, consume token and create the intended membership atomically. Do not create a new owner business for an invited cashier. | C |
 
-Protect the last active owner from removal/revocation/demotion. Promoting an owner requires explicit owner-authorised flow and recent authentication; staff PATCH cannot create a platform operator. A person can have independent memberships in multiple businesses.
+The demo persists role and multiple-branch assignment edits and refreshes matching login/active-session access. Production membership changes must refresh/revoke affected sessions and device capabilities, not merely update a staff list. Invitations expire on read/accept as well as in background jobs; reject expired, revoked/cancelled or already-consumed invitations. Resending rotates the one-use token and expiry without creating a second membership. Accepted onboarding joins the invitation's business with its assigned role/branches; it does not register a new business.
+
+Count active staff plus unexpired pending invitations against staff capacity. A resend of a still-pending invitation retains its reserved seat; restoring revoked staff or resending an expired invitation requires a newly available seat. Recheck expansion state/cap inside the same transaction. The demo uses a seven-day invitation window; production duration and resend cooldown are configuration.
+
+Protect the last active owner from removal/revocation/demotion. Promoting an owner requires explicit owner-authorised flow and recent authentication; staff PATCH cannot create a platform operator. A person can have independent memberships in multiple businesses. The edit-screen MFA checkbox is a demo setting, not proof of authenticator enrollment.
 
 ## 5. Catalogue, categories, images and imports
 
@@ -249,7 +269,9 @@ Protect the last active owner from removal/revocation/demotion. Promoting an own
 
 **ProductCreate:** `name`, `sku`, `barcode`, `categoryId`, `unit` (fixed-unit label), `defaultPriceMinor`, `trackStock`, `reorderThreshold`, `imageId?`. Currency comes from the business; clients cannot change currency per product. Normalise SKU comparison consistently and reject duplicate barcodes. Category values are server records, not hardcoded laptop-only enums.
 
-**Import:** match updates by SKU, reject ambiguous duplicate SKU rows and business-wide duplicate barcodes, and identify row/field errors. The current fixed sample preview needs a real parser behind these routes. Importing stock must create a separate reviewed opening-stock document, not bypass the stock ledger.
+**Import:** the demo now selects and reads local CSV files (including drag/drop); the fixed sample is optional. Required headers are `name`, `sku`, `barcode`, `category`, `price`, `stock`, `reorder_threshold`, with explicitly supported aliases. Missing/duplicate logical headers, malformed quoting, inconsistent cell counts, invalid categories, non-positive or over-precision prices, non-integer/negative stock or reorder values, and duplicate SKU/barcodes yield actionable errors rather than positional fallback or crashes. BOM, CRLF, quoted commas/newlines and escaped quotes are supported. Blank barcode cells receive generated values checked against the catalogue and all supplied/generated file values. The UI explicitly imports valid rows and skips invalid ones; preview schema/header failures block import. Replacing an invalid file clears the previous preview and stale asynchronous reads cannot replace a newer selection.
+
+Repeat every check on the server at preview and commit; a client preview is not trusted validation. The current demo creates products and rejects existing SKUs. Update-by-SKU is a proposed import mode and must be explicit (`mode:create_only|upsert`) with row outcomes and concurrency/version checks, not an implicit overwrite. Production categories are server resources, not the demo's four hardcoded categories. The demo's `stock` column initializes local branch balances directly; production stock import must instead create a separate reviewed opening-stock document and ledger entries.
 
 ## 6. Inventory, opening stock and stock counts
 
@@ -262,17 +284,18 @@ Protect the last active owner from removal/revocation/demotion. Promoting an own
 | GET | `B/inventory/movements` | O/M/S | Immutable signed movements with product/branch, actor, source type/ID, reference, occurrence/posting times and balance revision. Filter by dates, type, product and source. | C |
 | GET | `B/inventory/movements/{movementId}` | O/M/S, assigned branch | Movement plus permitted source/audit details. | P |
 | GET | `B/inventory/alerts` | O/M/S | Low stock and negative balances separately; exclude uninitialized products from ordinary low-stock alerts. | C |
-| GET | `B/inventory/receipts` | O/M/S | Goods-received documents, supplier/delivery reference, branch, posting state and date filters. | P |
-| POST | `B/inventory/receipts` | O/M/S | `{branchId,supplierName?,supplierReference,deliveryReference?,receivedAt,lines:[{productId,quantity,unitCostMinor?}]}` → draft receipt. | C |
-| GET | `B/inventory/receipts/{receiptId}` | O/M/S, assigned branch | Header, lines, state, versions and posted movement references. | P |
+| GET | `B/inventory/receipts` | O/M/S | Goods-received documents, supplier/delivery reference, branch, posting state and date filters. | C |
+| POST | `B/inventory/receipts` | O/M/S | `{branchId,supplierName,supplierReference?,deliveryReference?,receivedAt,lines:[{lineId?,productId,quantity,unitCostMinor}]}` → draft receipt. | C |
+| GET | `B/inventory/receipts/{receiptId}` | O/M/S, assigned branch | Header, lines, state, versions and posted movement references. | C |
 | PATCH | `B/inventory/receipts/{receiptId}` | O/M/S, assigned branch | Edit draft header/lines only. | P |
 | POST | `B/inventory/receipts/{receiptId}/post` | O/M/S, assigned branch | Validate all positive quantities and post the receipt/movements/balances atomically. A first receipt establishes stock history. | C |
 | POST | `B/inventory/receipts/{receiptId}/cancel` | O/M/S, assigned branch | Cancel an unposted receipt with reason. Posted receipts need a compensating adjustment/return, not deletion. | P |
-| POST | `B/inventory/adjustments` | M/O | `{branchId,productId,quantityDelta,expectedBalanceRevision,reasonCode,note,reference?}` → posted adjustment and new balance. Signed, non-zero whole quantity required. | C |
 | GET | `B/inventory/adjustments` | O/M/S | Scoped adjustment history; filters by product, date, reason and approval request. | P |
 | GET | `B/inventory/adjustments/{adjustmentId}` | O/M/S, assigned branch | Immutable adjustment, linked approval where applicable and movement references. | P |
 
-Stockkeepers use `POST B/approval-requests` for adjustments, not `POST B/inventory/adjustments`. Approving an adjustment request posts the movement in the same transaction and marks the request used. Supported reason codes include damage, loss, count variance and correction. Do not expose arbitrary stock-balance PATCH or stock-movement DELETE endpoints.
+The receiving demo posts multiple lines as one delivery, then opens a read-only GRN with supplier/reference, branch, receiver/time, quantities, per-line costs and totals; print and CSV use the same posted data. Supplier is required. A blank delivery reference defaults to the generated GRN reference. Preserve repeated product lines with different unit costs; do not merge quantities and retain only the last cost. Return stable receipt-line IDs and calculate line/document totals from validated minor-unit costs. Validate all lines before posting; no partial stock update when one line fails.
+
+All staff, including managers and owners, submit signed adjustments through `POST B/approval-requests`; the current regular adjustment page no longer posts stock directly. A different assigned manager/owner must record an approval or rejection reason. Approval rechecks the stock revision, posts the movement and marks the request used in one transaction. Do not expose a second direct-post adjustment endpoint that bypasses that review. Supported reason codes include damage, loss, count variance and correction. Keep the adjustment read endpoints for history, linked approval and movement references; do not expose arbitrary stock-balance PATCH or stock-movement DELETE endpoints.
 
 ### 6.2 Shared stock-document resource
 
@@ -399,6 +422,10 @@ Cash sales contribute the charged amount **after change**, not cash tendered. Ca
 | GET | `B/refunds` | M/O assigned; C own refunds | Filters: original sale, branch, posting date, actor, disposition, tender and paying shift. | P |
 | GET | `B/refunds/{refundId}` | M/O assigned; C own | Immutable refund, original lines, approval, paying shift and linked movements. | C |
 
+The demo now prints from POS, sales-list reprint buttons and the sale-detail drawer. Obtain the next copy number once from the reprint command before rendering; use that same updated sale/copy in preview and print, never the stale pre-command object. Shared receipt rendering includes configured trading name/tagline/contact/footer, visibility settings, saved tax/tender/refund totals, sync warnings and the original reference. Escape user/catalogue text in printable HTML. Printing failure/cancellation is not a new sale; audit a requested copy rather than claiming the printer physically succeeded.
+
+Dashboard CSV and HTML invoice downloads are real browser file actions. The prepared receipt/GRN/invoice document opens the browser print dialog; blocked pop-ups use an offscreen document frame, not `window.print()` on the application dashboard. Full HTML invoice documents must not be nested inside another HTML body. No backend endpoint can directly open a browser dialog or operate a local printer; server document generation/download is separate from client printing.
+
 Online checkout request example:
 
 ```json
@@ -449,7 +476,7 @@ Payment methods `cash`, `mobile_money` and `card` can initially record externall
 | GET | `B/approval-requests` | C/S own; M/O assigned | Filters: kind, status, branch, requester, date. Pending stock documents may be returned as linked review work or fetched from the stock-document list. | C |
 | POST | `B/approval-requests` | C checkout/own-refund; S stock adjustment; M/O where needed | `{branchId,kind,reason,target,expectedVersion}`; server builds the authoritative action snapshot/fingerprint. Reject duplicate active equivalent requests. | C |
 | GET | `B/approval-requests/{requestId}` | Requester or M/O assigned | Action details, required quantities/amounts/revisions, requester, decision, review note, reviewer/time and usage. | C |
-| POST | `B/approval-requests/{requestId}/review` | M/O assigned; different person | `{decision:"approve"\|"reject",note}`; reject requires a reason. Revalidate target and atomically record decision or post approved adjustment. | C |
+| POST | `B/approval-requests/{requestId}/review` | M/O assigned; different person | `{decision:"approve"\|"reject",note}`; both approval and rejection require a non-blank reason. Revalidate target and atomically record decision or post approved adjustment. | C |
 | POST | `B/approval-requests/{requestId}/cancel` | Requester pending; M/O assigned for unconsumed approval | `{reason}`; cancel/withdraw unused request or grant. Cannot undo a used approval or posted transaction. | P |
 
 Supported kinds and authoritative targets:
@@ -520,12 +547,12 @@ Report contract:
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| POST | `B/exports` | M assigned reports; O full scope | `{type,format,filters,columns?}` → `202` export job. Types: sales, payments, refunds, shifts, stock_balances, stock_movements, category_mix, business_archive. Archive is O-only. | C |
+| POST | `B/exports` | M assigned reports; O full scope | `{type,format,filters,columns?}` → `202` export job. Types: dashboard_summary, sales, payments, refunds, shifts, stock_balances, stock_movements, category_mix, audit_events, goods_receipts, business_archive. Archive is O-only. | C |
 | GET | `B/exports/{exportId}` | Authorised requester; O as policy permits | Status `queued/running/completed/failed/expired`, applied filters, as-of snapshot, row counts and expiry. Recheck current authorisation. | C |
 | GET | `B/exports/{exportId}/download` | Same scoped authorisation | Stream file or issue a short-lived private download URL. Never place exports in a public asset bucket. | C |
 | DELETE | `B/exports/{exportId}` | Authorised requester; O | Cancel pending work or delete generated download artifact; not source business records. | P |
 
-Report screen CSV buttons and the dashboard export call this shared export contract. A small completed job may be returned immediately, but response semantics stay consistent. Apply the same filter/permission rules as the onscreen report. A full archive is a logical owner export, not a production database snapshot or restore API.
+The demo's dashboard/report/audit/GRN actions generate real local CSV downloads, not message-only actions. Dashboard export uses the selected authorised shops and business-date range; audit export uses the visible/search-filtered scope. On backend integration, route these through the shared export contract with identical filters, columns and applied scope to the screen. Audit exports inherit section 16 access restrictions. A small completed job may be returned immediately, but response semantics stay consistent. A full archive is a logical owner export, not a production database snapshot or restore API.
 
 ## 13. Tills and device authentication
 
@@ -660,35 +687,60 @@ Do not equate HTTP 200 for a batch, a heartbeat, a queued sync request or an int
 | POST | `B/subscription/resume` | O | Resume a cancellable scheduled change or request valid reactivation; do not pretend an unpaid invoice was paid. | P |
 | GET | `B/invoices` | O | Invoice reference/date, plan/cycle, amount/currency, due/paid state and permitted payment records. | C |
 | GET | `B/invoices/{invoiceId}` | O | Invoice lines, totals, billing profile snapshot and payment allocation. | C |
-| GET | `B/invoices/{invoiceId}/download` | O | Private invoice PDF download or short-lived URL. | C |
+| GET | `B/invoices/{invoiceId}/download` | O | Private invoice artifact or short-lived URL; document supported `format=html\|pdf`. The current demo downloads HTML; server-generated PDF remains proposed. | C |
 
-States: `trial`, `active`, `past_due`, `suspended`, `cancelled`, with explicit effective dates and configured grace rules. A downgrade above shop cap is blocked until eligible shops are selected and archived. Active-shop/till/staff creation and entitlement changes must lock/check the same quota records under concurrency.
+States: `trial`, `active`, `past_due`, `grace_period`, `suspended`, `cancelled`, with explicit effective dates and configured grace rules. The demo advances an expired trial to past due with a grace deadline and suspends past-due/grace-period accounts when that deadline expires, including after reload. Production reads and command/authorisation checks must apply effective deadlines even if a scheduler is delayed; record transitions in the authoritative audit history.
+
+| Effective state | Checkout | Creation / reactivation / restoration |
+| --- | --- | --- |
+| `trial`, `active` | Allowed subject to ordinary till/shift/role/stock rules. | Allowed only within shop/till/staff caps. |
+| `past_due`, `grace_period` | Allowed within the configured grace/authorisation window, with notices. | Pause expansion, including branch reactivation, till/staff restoration, new invitations and expired-invitation resend. |
+| `suspended`, `cancelled` | Block new checkout/shift authorisations. | Block expansion. Retain eligible historical sync and owner history/export access. |
+
+Do not describe cancelled demo accounts as universally read-only: the demo blocks checkout/expansion but still exposes other editing workflows. Define any additional production restrictions explicitly. Returning to Active must follow verified billing/operator policy; the demo's owner-facing state buttons and fresh trial/grace windows are not production billing endpoints.
+
+Reject downgrades that exceed active shop, non-revoked till or active/reserved staff capacity. Owner and operator plan changes must use the same quota validation; reject a downgrade when required usage is unknown rather than inventing counts. Creation, reactivation, restoration, invitation acceptance/resend and effective plan changes lock/check the same quota records under concurrency. A pending invitation already reserves its seat; do not double-count it on resend/acceptance.
 
 Pilot subscription collection may be recorded by a platform operator with a payment reference. Retail sales payments and subscription payments are separate records and must not share a fake confirmation shortcut. Collection-provider integration is future scope in section 18.
 
-## 16. Audit history and notifications
+## 16. Audit history, exception reviews and notifications
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `B/audit-events` | O; granted support scope | Filters: actor, action, entity, branch, date and request ID. Redact credentials and sensitive payloads. | P |
-| GET | `B/audit-events/{auditEventId}` | O; granted support scope | Immutable actor/time/action, permitted before/after metadata and source/correlation references. | P |
+| GET | `B/audit-events` | O; M assigned; granted support scope | Filters: actor, action, entity, branch, date and request ID. Redact credentials and sensitive payloads. | C |
+| GET | `B/audit-events/{auditEventId}` | O; M assigned; granted support scope | Immutable actor/time/action, permitted before/after metadata and source/correlation references. | C |
+| GET | `B/exceptions` | O; M assigned; granted support scope | Filter/search/paginate by type, status, severity, branch, source and dates; return actionable source links and full decision history. Scope counts and aggregates before pagination. | C |
+| GET | `B/exceptions/{exceptionId}` | O; M assigned; granted support scope | Original incident, linked sale/balance/approval/sync event, current source state and chronological decisions. | C |
+| POST | `B/sales/{saleId}/disputes` | C own; M/O assigned | `{reason,summary?,evidenceReferences?}`; require an existing accessible sale and reject duplicate open disputes. Derive actor, branch and source IDs server-side. | C |
+| POST | `B/exceptions/{exceptionId}/decisions` | M/O assigned; granted support scope | `{decision:"under_review"\|"resolved"\|"dismissed",reason,outcome?,evidenceReferences?}`; validate transition, current source evidence and resource version; append decision and audit atomically. | C |
 | GET | `B/notifications` | Active staff, own | Own approval outcomes, stock/sync alerts and applicable subscription notices. Filter each message by current role/shop access. | P |
 | PATCH | `B/notifications/{notificationId}` | U, own notification | `{read:true}` or personal read state; cannot edit alert content or other users' inboxes. | P |
 | POST | `B/notifications/read-all` | U, own business inbox | `{throughCreatedAt}`; mark own authorised messages read. | P |
 
-Audit sensitive price, permission, stock, refund, approval, subscription and support actions automatically in domain transactions. There is **no ordinary client POST/PATCH/DELETE audit-event API**. Embedded document/request histories should use the same authoritative audit source. Notifications can use polling initially; realtime transport is optional, not a prerequisite for correct state.
+The demo's `/audit` supports browsable/searchable/category-filtered history and CSV, with managers restricted to assigned shops and operator events separated from retailer views. Approval requests/decisions, stock-document histories and sync accept/investigate decisions feed the same visible audit history. Record actor, role, branch, source reference, reason and time; preserve prior decisions rather than replacing the only note. Production audit events are generated transactionally by domain services; there is **no ordinary client POST/PATCH/DELETE audit-event API**. Local browser history is not an immutable central store.
+
+Exception types are `disputed_sale`, `negative_stock`, `manual_adjustment`, `sync_failure`; statuses are `open`, `under_review`, `resolved`, `dismissed`. Generate stock/sync/adjustment incidents from source records, using stable source IDs and deduplication so derived and persisted views cannot create duplicate cases. A new recurrence may create a new incident. Never join cases by display names alone. Return source links for sale/refund actions, stock-count correction, approval review or the precise till/event queue. Legacy unlinked sample records are not evidence of a real operational failure.
+
+Every decision requires a reason and permission for the source branch. Permit Open to Under Review/Resolved/Dismissed and Under Review to Resolved/Dismissed; reject repeated or terminal-state edits unless a separate authorised reopen workflow is specified. Append `{decision,outcome,reason,actorId,occurredAt,evidenceReferences}` and preserve earlier history. Closing a card must not fabricate correction effects:
+
+- **Disputed sale:** require a linked sale and explicit `refund_posted` or `no_refund` outcome (adapter maps demo hyphenated labels). A refund outcome requires an actually posted linked refund; investigation/decision itself does not issue money or change stock. No-refund decisions retain the evidence/reason.
+- **Negative stock:** retain the incident after the balance is corrected. Resolution/dismissal requires the source balance to be non-negative after an authorised receipt/count/adjustment; reviewing must not clamp or silently rewrite stock.
+- **Manual adjustment:** require its approval to be Used/posted or Rejected before closure; a legacy posted adjustment needs a matching source movement. No self-approval and no blank approval/rejection notes.
+- **Sync failure:** require source-event acknowledgement/acceptance before closure, including dismissal. Retry is not proof of server acknowledgement. Accept/investigate decisions in section 14 retain their own reason/history and never repost sale effects.
+
+Audit sensitive price, permission, stock, refund, approval, subscription and support actions automatically. Embedded document/request histories should use the same authoritative audit source. Notifications remain planned and may use polling initially; realtime transport is optional.
 
 ## 17. Platform administration and support access
 
-These APIs support the planned platform console. A platform operator role must not be assignable through a retailer's staff endpoint.
+These APIs replace the current `/platform` and `/platform/businesses/:id` frontend console data/actions. A platform operator role must not be assignable through a retailer's staff endpoint.
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `P/businesses` | P | Account identity, subscription/entitlement state and operational health metadata; not a bulk dump of retailer receipts. | P |
-| GET | `P/businesses/{businessId}` | P | Account/billing/service summary and support access state. Tenant trading data requires a grant. | P |
+| GET | `P/businesses` | P | Account identity, subscription/entitlement state and operational health metadata; not a bulk dump of retailer receipts. | C |
+| GET | `P/businesses/{businessId}` | P | Account/billing/service summary and support access state. Tenant trading data requires a grant. | C |
 | POST | `P/businesses/{businessId}/suspend` | P | `{reason,effectiveAt}`; audited account restriction, preserve eligible upload/export paths. | P |
 | POST | `P/businesses/{businessId}/reactivate` | P | `{reason}`; restore eligible account status without bypassing subscription/device rules. | P |
-| GET | `P/plans` | P | Draft/published/retired plan versions and effective prices/entitlements. | P |
+| GET | `P/plans` | P | Draft/published/retired plan versions and effective prices/entitlements. | C |
 | POST | `P/plans` | P | Create a draft plan/version with configurable limits and pricing. | P |
 | PATCH | `P/plans/{planId}` | P | Edit draft fields; published commercial terms require a new version/effective change. | P |
 | POST | `P/plans/{planId}/publish` | P | Publish approved plan/version; audit effective dates and availability. | P |
@@ -696,21 +748,26 @@ These APIs support the planned platform console. A platform operator role must n
 | GET | `P/subscriptions` | P | Filter accounts by plan, state, due date and grace/suspension health. | P |
 | GET | `P/businesses/{businessId}/invoices` | P | Account subscription/setup invoices and payment allocation metadata for billing operations; no retail sales data. | P |
 | POST | `P/businesses/{businessId}/invoices` | P | `{type,lines,currency,dueAt,reference,reason}`; create an audited setup/manual subscription invoice from validated billing terms, independently of retail receipts. | P |
-| POST | `P/businesses/{businessId}/subscription-transitions` | P | `{state,effectiveAt,reason}`; validated lifecycle transition with audit and authorisation cutoff effects. | P |
+| POST | `P/businesses/{businessId}/subscription-transitions` | P | `{state,effectiveAt,reason}`; validated lifecycle transition with audit and authorisation cutoff effects. | C |
+| POST | `P/businesses/{businessId}/plan-changes` | P | `{planId,planVersion?,billingCycle?,effectiveAt,reason}`; assign an existing published plan after the same live usage/downgrade checks as owner changes; audit the operator reason. | C |
 | POST | `P/businesses/{businessId}/entitlement-changes` | P | `{limits,effectiveAt,reason}`; audited contracted exception/scheduled change, not direct client quota override. | P |
 | POST | `P/businesses/{businessId}/subscription-payments` | P | `{invoiceId,amountMinor,currency,receivedAt,method,externalReference}`; record/reconcile a pilot manual collection idempotently. | P |
-| GET | `P/device-health` | P | Fleet health metadata, stale devices, sync queue age and versions, with least-privilege detail. | P |
-| GET | `P/service-health` | P | Detailed service/database/job/sync health without secrets. | P |
-| GET | `P/audit-events` | P | Platform operator actions, including support grant use and billing changes. | P |
+| GET | `P/device-health` | P | Fleet health metadata, stale devices, sync queue age and versions, with least-privilege detail. | C |
+| GET | `P/service-health` | P | Detailed service/database/job/sync health without secrets. | C |
+| GET | `P/support-sessions` | P | List permitted support-session metadata, business, reason, grant, expiry and active/expired/revoked state; do not expose tenant trading data. | C |
+| POST | `P/support-sessions/{sessionId}/revoke` | P, own/permitted session | `{reason}`; invalidate session authority immediately and audit the action. | C |
+| GET | `P/audit-events` | P | Platform operator actions, including support grant use and billing changes. | C |
 | POST | `P/support-access-requests` | P | `{businessId,requestedScopes,reason,expiresAt}`; request time-limited retailer support access. Request is not a grant. | P |
 | GET | `P/support-access-requests` | P | Operator's permitted support requests and decision state. | P |
 | GET | `B/support-access-requests` | O | Incoming support access requests with operator identity, reason, scopes and duration. | P |
 | POST | `B/support-access-requests/{requestId}/review` | O + recent authentication | Approve/reject explicit scopes/expiry and create a support grant only on approval. | P |
 | GET | `B/support-grants` | O | Active/expired/revoked grants and usage history. | P |
 | POST | `B/support-grants/{grantId}/revoke` | O | `{reason}`; immediately revoke support-session authority. | P |
-| POST | `P/support-grants/{grantId}/sessions` | P, assigned approved grant | Exchange a valid grant for a short-lived tenant-scoped support session with no wider role than the approved scopes. Record every use. | P |
+| POST | `P/support-grants/{grantId}/sessions` | P, assigned approved grant | Exchange a valid grant for a short-lived tenant-scoped support session with no wider role than the approved scopes. Record every use. | C |
 
-Support sessions use the normal tenant endpoints with grant checks, not an unrestricted impersonation backdoor. Retain the actual operator and grant identity in the audit trail. Demo role-preview UI is not the implementation of support access.
+Only platform operators may open console routes or call `P/*`; retailer owners do not inherit platform administration. Existing plan assignment and subscription changes require operator reasons and quota checks. Creating/editing/publishing/retiring plan definitions, manual billing collection and approved support-request review remain proposed workflows. Device summaries need real device reports; the demo's service uptime/latency values are fixed examples, not live monitoring.
+
+The demo's support-session timer expires records while open and on reload, and revocation changes their displayed state. It does not implement approved grants or enforce scoped access to retailer data. Production session creation must require the approved grant contract above; reject missing/expired/revoked grants on every access even if a cleanup job has not run. Support sessions use normal tenant endpoints with grant checks, not an unrestricted impersonation backdoor. Retain actual operator/grant identity in audit. Demo role-preview and direct local support-session creation are not substitutes for production support authorisation.
 
 ## 18. Service operations and future integrations
 
@@ -742,11 +799,14 @@ Do not add public endpoints for database restore, arbitrary SQL, local printer/s
 | CashierShiftPanel / ShiftSummary | Own shifts, live/closing summaries, manager reconciliation |
 | Approvals & Requests | Approval requests/review and pending stock documents; grants consumed by target operations |
 | Dashboard / Reports | Shared reporting queries and scoped export jobs; C/S workspace summaries |
-| Shops & Branches / Staff & Roles | Branch lifecycle, staff memberships and invitation workflow |
+| Shops & Branches | Archive readiness/source blockers, archive/reactivate, effective subscription and quota checks |
+| Staff & Roles / selected invitation onboarding | Membership details/edit/restore/revoke, assigned shops, invitation inspection/acceptance/expiry/resend and refreshed capabilities |
+| Audit & Exception Reviews | Scoped audit reads/export, linked source exceptions, append-only decisions and correction evidence |
+| CSV import / GRN detail / receipt printing | Import preview/commit, posted receiving documents, private artifacts and canonical receipt/reprint data; local file/print actions stay client-side |
 | Till Devices / Offline & Sync / POS scenario panel | Shared till state, offline permits, ordered push, per-event outcomes, retry and assigned-manager exception review |
 | Subscriptions / invoices | Published plans, subscription/entitlements, change quotes, invoices/downloads |
 | Settings / theme / archive button | Versioned business settings, personal preferences and owner archive export |
-| Planned platform console | `P/*`, support request/grant lifecycle and platform health/audit |
+| Platform operator console (`/platform`, business detail) | `P/*`, support request/grant lifecycle and platform health/audit |
 
 Suggested implementation sequence:
 
@@ -768,6 +828,8 @@ The sequence is a dependency guide, not permission to omit first-release offline
 | Manager exports | Contract preserves the current demo's assigned-shop manager exports; full archive stays owner-only. The product specification's blanket owner-only export wording needs reconciliation. |
 | Catalogue permissions | Contract follows current role demos: owner-only business-wide price/product/import writes; M/S read-only. The specification's broader staff product-entry wording needs confirmation if stockkeepers should gain a narrower capability. |
 | Platform operator | Current demo role map grants broad tenant capabilities. Production must use explicit time-limited support grants instead of unconditional tenant access. |
+| CSV initial stock | Demo imports can initialize local balances. Production imports must create reviewed opening-stock documents; define import job/document linking and partial-row policy before integration. |
+| Manager audit access | Contract follows the updated demo: managers browse/export only assigned-shop audit/exception records; owners see business-wide tenant records and operator events stay platform-only. |
 | Count approval | Current demo always requires approval/posting, while settings contain `requireCountApproval`. Define when, if ever, that setting permits a bypass. |
 | Transfer scope | Current demo creation requires both shops assigned. Decide whether managers should be able to propose a transfer to another business shop with source-only access and destination acceptance. Current receipt rights remain destination-scoped. |
 | Plan prices and limits | Demo Starter/Growth/Enterprise numbers are examples. Store published/effective values server-side and confirm taxes, billing cycles and proration policy. |
@@ -785,7 +847,7 @@ The sequence is a dependency guide, not permission to omit first-release offline
 - Opening a shift and posting a sale update sale, payment, stock ledger/balance, shift totals, basket and approval consumption exactly once.
 - Concurrent/duplicate/over-quantity refunds never exceed the original charged quantities/amounts. Sellable returns restore stock; damaged returns do not. Later refunds affect the paying shift and posting-date report.
 - Discounts and basket clears require exact, current, unconsumed manager approval when policy requires it. No self-approval, cross-cashier reuse or direct status PATCH can bypass this.
-- Stockkeeper adjustments require manager review; stale count/adjustment revisions block all posting and require fresh review.
+- All signed adjustment requests, including manager/owner requests, require a different assigned reviewer and a non-blank approve/reject reason; stale count/adjustment revisions block posting and require fresh review.
 - Transfer dispatch/receipt/write-off/return operations conserve source, destination and in-transit quantities under retries and concurrency.
 - Reports, dashboard and exports reconcile to the same sales/refund/stock ledger snapshots, honour identical filters and clearly mark provisional sync-dependent figures.
 - Offline sale plus restart preserves sale UUID, receipt reference and outbox. Lost server response/replay creates exactly one sale/payment/stock effect.
@@ -793,6 +855,12 @@ The sequence is a dependency guide, not permission to omit first-release offline
 - Two offline tills selling the last unit preserve both eligible receipts and create a negative-stock review exception.
 - Printer failure reprints the original saved receipt instead of creating a second sale. A queued force-sync command does not fabricate device acknowledgements.
 - Subscription lapse and device revocation during an outage reconcile eligible prior events while preventing new checkout authority after the effective cutoff.
+- Archive checks detect canonical/legacy-mapped demo shifts and transfers on both sides; accepted events never block, revoked pending events do, and duplicate queue summaries do not inflate blockers. Completing the source workflow clears the blocker while retaining history.
+- Pending/expired/accepted/revoked invitation flows preserve assigned membership roles/branches, reject expired or reused acceptance, invalidate affected sessions and respect reserved-seat caps on resend/restore.
+- Trial/grace expiry is enforced at read/command time and after restart; Past Due/Grace pauses expansion, Suspended/Cancelled stops new checkout, and owner/operator downgrades use identical quota checks.
+- Dispute closure requires an explicit recorded refund/no-refund decision; negative-stock, adjustment and sync closure validates real source correction/approval/acknowledgement. Blank reasons, self-approval, cross-branch review and terminal-state rewrites fail without changing records.
+- CSV preview rejects missing/duplicate headers, short rows, malformed quoting, invalid numerics and SKU/barcode collisions; generated codes remain unique against both catalogue and file. Commit revalidates and does not bypass opening-stock review.
+- Dashboard/audit/GRN exports use the same scoped data and filters as their screens; invoice HTML/PDF format is explicit. Receipt preview/print use the same branding and current copy number, and blocked pop-ups print the prepared document rather than the app page.
 - Backup restoration and a supported till upgrade preserve authoritative history and pending transactions; audit records identify actual actors and any support grant used.
 
 ### 20.3 Source references
@@ -807,5 +875,17 @@ The sequence is a dependency guide, not permission to omit first-release offline
 - [Sales and shift models](src/features/sales/types.ts)
 - [Settings models](src/features/settings/types.ts)
 - [Shared reporting definitions](src/features/demo/lib/reporting.ts)
+- [Workspace demo integrations](src/app/context/WorkspaceDataProvider.tsx)
+- [Platform console](src/features/platform/pages/PlatformConsolePage.tsx)
+- [Multi-line receiving](src/features/inventory/pages/ReceiveDeliveryPage.tsx)
+- [Posted GRN](src/features/inventory/pages/DeliveryDetailPage.tsx)
+- [Staff access and invitation expiry](src/features/staff/lib/staffAccess.ts)
+- [Selected-invitation onboarding](src/features/auth/pages/AcceptInvitePage.tsx)
+- [Subscription deadline and quota rules](src/features/subscriptions/lib/lifecycle.ts)
+- [Connected audit and exception reviews](src/features/audit/lib/reviews.ts)
+- [Branch archive identity and blockers](src/features/branches/lib/archive.ts)
+- [CSV validation](src/features/catalogue/lib/csvImport.ts)
+- [Download, CSV parsing and print fallback](src/shared/lib/exportUtils.ts)
+- [Shared receipt rendering](src/features/sales/lib/receiptHtml.ts)
 
 This document defines the proposed HTTP boundary. The backend developer still needs database migrations, transactional domain services, an OpenAPI schema, production authentication, device protocol tests and deployment/operational configuration behind these routes.
