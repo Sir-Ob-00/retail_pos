@@ -1,40 +1,72 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { Input } from '../../../shared/ui/Input'
 import { useAuth } from '../../auth/context/useAuth'
 import { expectedCash, roundCash } from '../context/shiftLedger'
 import { useSales } from '../context/useSales'
 import { formatMoney } from '../data/mockSales'
 import type { CashierShift } from '../types'
 
-const actionClass = 'rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer'
-const secondaryClass = 'rounded-lg border border-divider px-4 py-2.5 text-sm font-semibold text-ink hover:bg-app cursor-pointer'
-
 export function ShiftSummary({ shift, timezone }: { shift: CashierShift; timezone?: string }) {
   const money = (value: number) => `${shift.currency} ${formatMoney(value)}`
-  const variance = shift.countedCash === undefined ? undefined : roundCash(shift.countedCash - expectedCash(shift))
-  const date = (value: string) => new Date(value).toLocaleString('en-GB', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' })
+  const variance =
+    shift.countedCash === undefined
+      ? undefined
+      : roundCash(shift.countedCash - expectedCash(shift))
+  const date = (value: string) =>
+    new Date(value).toLocaleString('en-GB', {
+      timeZone: timezone,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })
+
   const rows: [string, string][] = [
     ['Opening float', money(shift.openingFloat)],
-    ['Cash sales (after change)', money(shift.cashSales)],
-    ['Cash refunds paid', money(shift.cashRefunds)],
+    ['Cash sales', money(shift.cashSales)],
+    ['Cash refunds', money(shift.cashRefunds)],
     ['Expected cash', money(expectedCash(shift))],
-    ['Card / Mobile Money sales', money(shift.nonCashSales)],
+    ['Card / MoMo', money(shift.nonCashSales)],
     ['Completed sales', String(shift.saleCount)],
   ]
   if (shift.countedCash !== undefined) rows.push(['Counted cash', money(shift.countedCash)])
+
   return (
     <div className="space-y-3">
-      <p className="text-xs text-ink-muted break-words">{shift.id} · {shift.branchName} · {shift.tillCode} · {shift.cashierName}</p>
-      <p className="text-xs text-ink-muted">Opened {date(shift.openedAt)}{shift.closedAt ? ` · Closed ${date(shift.closedAt)}` : ''}</p>
-      {shift.syncNote && <p className="text-sm text-amber-700">{shift.syncNote}</p>}
-      <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {rows.map(([label, value]) => <div key={label} className="rounded-lg bg-app p-3"><dt className="text-xs text-ink-muted">{label}</dt><dd className="mt-1 text-sm font-bold text-ink tabular-nums">{value}</dd></div>)}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+        <span className="font-mono">
+          {shift.id} · {shift.tillCode} · {shift.cashierName}
+        </span>
+        <span>
+          Opened {date(shift.openedAt)}
+          {shift.closedAt ? ` · Closed ${date(shift.closedAt)}` : ''}
+        </span>
+      </div>
+      {shift.syncNote && <p className="text-xs text-amber-800">{shift.syncNote}</p>}
+      <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="rounded-lg border border-divider/70 bg-app/50 px-3 py-2">
+            <dt className="text-[11px] text-ink-muted">{label}</dt>
+            <dd className="mt-0.5 text-xs sm:text-sm font-bold text-ink tabular-nums">{value}</dd>
+          </div>
+        ))}
       </dl>
-      {variance !== undefined && <p className={`rounded-lg border p-3 text-sm font-semibold ${variance === 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
-        {variance === 0 ? 'Balanced — counted cash matches expected cash.' : `${variance < 0 ? 'Shortage' : 'Surplus'}: ${money(Math.abs(variance))}`}
-      </p>}
-      {shift.closingNote && <p className="text-sm text-ink whitespace-pre-wrap break-words"><strong>Closing note:</strong> {shift.closingNote}</p>}
+      {variance !== undefined && (
+        <p
+          className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+            variance === 0
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}
+        >
+          {variance === 0
+            ? 'Balanced — counted cash matches expected cash.'
+            : `${variance < 0 ? 'Shortage' : 'Surplus'}: ${money(Math.abs(variance))}`}
+        </p>
+      )}
+      {shift.closingNote && (
+        <p className="text-xs text-ink">
+          <strong>Closing note:</strong> {shift.closingNote}
+        </p>
+      )}
     </div>
   )
 }
@@ -45,72 +77,232 @@ export function CashierShiftPanel({ hasBasket }: { hasBasket: boolean }) {
   const [floatInput, setFloatInput] = useState('')
   const [countedInput, setCountedInput] = useState('')
   const [note, setNote] = useState('')
+  const [showDetails, setShowDetails] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [showLastClosed, setShowLastClosed] = useState(false)
   const [error, setError] = useState('')
+
   const business = session?.activeBusiness
   const branch = session?.activeBranch || business?.branches[0]
   const currency = activeShift?.currency || business?.currency || 'GHS'
-  const lastClosed = shifts.find((s) => s.closedAt && s.businessId === business?.businessId && s.branchId === branch?.id && s.cashierId === user?.id)
-  const variance = activeShift && countedInput.trim() && Number.isFinite(Number(countedInput))
-    ? roundCash(Number(countedInput) - expectedCash(activeShift)) : undefined
+  const lastClosed = shifts.find(
+    (s) =>
+      s.closedAt &&
+      s.businessId === business?.businessId &&
+      s.branchId === branch?.id &&
+      s.cashierId === user?.id,
+  )
+  const variance =
+    activeShift && countedInput.trim() && Number.isFinite(Number(countedInput))
+      ? roundCash(Number(countedInput) - expectedCash(activeShift))
+      : undefined
 
   const handleOpen = (event: FormEvent) => {
     event.preventDefault()
     setError('')
     try {
-      if (!floatInput.trim()) throw new Error('Enter the opening float, including 0 if no float is needed.')
+      if (!floatInput.trim()) throw new Error('Enter the opening float (use 0 if none).')
       openCashierShift(Number(floatInput))
       setFloatInput('')
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not open shift.') }
+      setShowLastClosed(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open shift.')
+    }
   }
+
   const handleClose = (event: FormEvent) => {
     event.preventDefault()
     setError('')
     try {
-      if (hasBasket) throw new Error('Complete or clear the current basket before closing the shift.')
+      if (hasBasket) throw new Error('Complete or clear the cart before closing the shift.')
       if (!countedInput.trim()) throw new Error('Enter the cash counted in the drawer.')
       closeCashierShift(Number(countedInput), note)
       setClosing(false)
+      setShowDetails(false)
       setCountedInput('')
       setNote('')
-    } catch (err) { setError(err instanceof Error ? err.message : 'Could not close shift.') }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not close shift.')
+    }
   }
 
   return (
-    <section aria-label="Cashier shift" className="mb-4 rounded-xl border border-primary/25 bg-surface p-4 sm:p-5 shadow-2xs space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-base font-bold text-ink">{activeShift ? 'Shift open' : 'Open your cashier shift'}</h1>
-          <p className="mt-1 text-xs text-ink-muted">{branch?.name || 'Select a shop'} · {user?.fullName || 'Sign in to begin'}</p>
+    <section
+      aria-label="Cashier shift"
+      className="mb-3.5 rounded-xl border border-divider bg-surface px-4 py-2.5 space-y-3"
+    >
+      {activeShift ? (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm min-w-0">
+            <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+              Shift Open
+            </span>
+            <span className="font-mono text-xs text-ink-muted">{activeShift.tillCode}</span>
+            <span className="text-ink tabular-nums">
+              Expected cash:{' '}
+              <strong className="text-black">
+                {currency} {formatMoney(expectedCash(activeShift))}
+              </strong>
+            </span>
+            <span className="text-xs text-ink-muted tabular-nums">
+              {activeShift.saleCount} {activeShift.saleCount === 1 ? 'sale' : 'sales'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setShowDetails((prev) => !prev)
+                setClosing(false)
+              }}
+              className="h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-medium text-ink hover:bg-app transition cursor-pointer"
+            >
+              {showDetails ? 'Hide Details' : 'Shift Details'}
+            </button>
+            <button
+              type="button"
+              disabled={hasBasket}
+              title={hasBasket ? 'Clear or complete the cart before closing shift' : undefined}
+              onClick={() => {
+                setClosing((prev) => !prev)
+                setShowDetails(false)
+                setError('')
+              }}
+              className="h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:border-rose-300 hover:text-rose-700 disabled:opacity-45 transition cursor-pointer"
+            >
+              {closing ? 'Cancel' : 'Close Shift'}
+            </button>
+          </div>
         </div>
-        {activeShift && <button type="button" className={secondaryClass} disabled={hasBasket} onClick={() => { setClosing(!closing); setError('') }}>
-          {closing ? 'Cancel closing' : 'Close shift'}
-        </button>}
-      </div>
-      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-      {activeShift ? <>
-        <ShiftSummary shift={activeShift} timezone={business?.timezone} />
-        {hasBasket && <p className="text-xs text-ink-muted">Complete or clear the basket before closing this shift.</p>}
-        {closing && <form onSubmit={handleClose} className="border-t border-divider pt-4 space-y-3">
-          <h2 className="text-sm font-bold text-ink">Count the cash drawer</h2>
-          <p className="text-xs text-ink-muted">Include the opening float. Card and Mobile Money payments are excluded from expected cash.</p>
-          <Input label={`Counted cash (${currency})`} type="number" min="0" max="999999999" step="0.01" required value={countedInput} onChange={(e) => setCountedInput(e.target.value)} />
-          {variance !== undefined && <p role="status" className={`text-sm font-semibold ${variance === 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
-            {variance === 0 ? 'Balanced' : `${variance < 0 ? 'Shortage' : 'Surplus'}: ${currency} ${formatMoney(Math.abs(variance))}`}
-          </p>}
-          <label className="block text-xs font-semibold text-ink" htmlFor="shift-closing-note">Closing note {variance !== undefined && variance !== 0 ? '(required for variance)' : '(optional)'}</label>
-          <textarea id="shift-closing-note" maxLength={1000} required={variance !== undefined && variance !== 0} value={note} onChange={(e) => setNote(e.target.value)} className="w-full rounded-lg border border-divider bg-surface p-3 text-sm text-ink focus:outline-primary" rows={2} />
-          <p className="text-xs text-ink-muted">Confirming closes this shift. New sales will require a new shift.</p>
-          <button className={actionClass} disabled={hasBasket} type="submit">Confirm &amp; close shift</button>
-        </form>}
-      </> : <>
-        {lastClosed && <div className="rounded-lg border border-divider p-3 space-y-3"><h2 className="text-sm font-bold text-ink">Last shift closing summary</h2><ShiftSummary shift={lastClosed} timezone={business?.timezone} /><Link to="/reports" className="inline-block text-xs font-semibold text-primary underline">View shift reports</Link></div>}
-        <form onSubmit={handleOpen} className="flex flex-col sm:flex-row sm:items-end gap-3">
-          <div className="sm:max-w-xs w-full"><Input label={`Opening float (${currency})`} helperText="Cash already in the drawer before trading. Enter 0 if none." type="number" min="0" max="999999999" step="0.01" required value={floatInput} onChange={(e) => setFloatInput(e.target.value)} /></div>
-          <button className={actionClass} type="submit" disabled={!user || !branch}>Open shift</button>
+      ) : (
+        <form
+          onSubmit={handleOpen}
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
+            <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+              Shift Closed
+            </span>
+            <span className="font-medium text-ink">{branch?.name || 'Select a shop'}</span>
+            {lastClosed && (
+              <button
+                type="button"
+                onClick={() => setShowLastClosed((prev) => !prev)}
+                className="text-xs font-medium text-primary hover:underline cursor-pointer"
+              >
+                {showLastClosed ? 'Hide last shift' : 'Last shift summary'}
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              aria-label={`Opening float (${currency})`}
+              type="number"
+              min="0"
+              max="999999999"
+              step="0.01"
+              required
+              placeholder={`Opening float (${currency})`}
+              value={floatInput}
+              onChange={(e) => setFloatInput(e.target.value)}
+              className="h-8.5 w-44 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm text-ink tabular-nums placeholder:text-xs focus:border-primary focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!user || !branch}
+              className="h-8.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-40 transition cursor-pointer whitespace-nowrap"
+            >
+              Open Shift
+            </button>
+          </div>
         </form>
-        <p className="text-xs text-ink-muted">Open a shift before completing a sale. Shifts, receipts and queued events are saved in this browser across refreshes.</p>
-      </>}
+      )}
+
+      {error && (
+        <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+          {error}
+        </p>
+      )}
+
+      {activeShift && showDetails && (
+        <div className="border-t border-divider/70 pt-3">
+          <ShiftSummary shift={activeShift} timezone={business?.timezone} />
+        </div>
+      )}
+
+      {!activeShift && lastClosed && showLastClosed && (
+        <div className="border-t border-divider/70 pt-3 space-y-2">
+          <ShiftSummary shift={lastClosed} timezone={business?.timezone} />
+          <Link to="/reports" className="inline-block text-xs font-semibold text-primary hover:underline">
+            View shift reports →
+          </Link>
+        </div>
+      )}
+
+      {activeShift && closing && (
+        <form onSubmit={handleClose} className="border-t border-divider/70 pt-3 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div className="sm:col-span-4 space-y-1">
+              <label htmlFor="shift-counted-cash" className="text-xs font-semibold text-ink">
+                Counted Drawer Cash ({currency})
+              </label>
+              <input
+                id="shift-counted-cash"
+                type="number"
+                min="0"
+                max="999999999"
+                step="0.01"
+                required
+                placeholder={expectedCash(activeShift).toFixed(2)}
+                value={countedInput}
+                onChange={(e) => setCountedInput(e.target.value)}
+                className="h-9 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink tabular-nums focus:border-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-5 space-y-1">
+              <label htmlFor="shift-closing-note" className="text-xs font-semibold text-ink">
+                Closing Note {variance !== undefined && variance !== 0 ? '(required)' : '(optional)'}
+              </label>
+              <input
+                id="shift-closing-note"
+                type="text"
+                maxLength={500}
+                required={variance !== undefined && variance !== 0}
+                placeholder="Notes on drawer count or variance..."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="h-9 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <button
+                type="submit"
+                disabled={hasBasket}
+                className="h-9 w-full rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-40 transition cursor-pointer"
+              >
+                Confirm &amp; Close
+              </button>
+            </div>
+          </div>
+
+          {variance !== undefined && (
+            <p
+              role="status"
+              className={`text-xs font-semibold ${
+                variance === 0 ? 'text-emerald-700' : 'text-amber-800'
+              }`}
+            >
+              {variance === 0
+                ? 'Balanced — matches expected cash.'
+                : `${variance < 0 ? 'Shortage' : 'Surplus'}: ${currency} ${formatMoney(Math.abs(variance))}`}
+            </p>
+          )}
+        </form>
+      )}
     </section>
   )
 }

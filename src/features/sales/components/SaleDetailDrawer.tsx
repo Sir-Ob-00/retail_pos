@@ -208,6 +208,16 @@ export function SaleDetailDrawer({
                   </div>
                 </div>
 
+                {(sale.customerName || sale.customerPhone) && (
+                  <div className="col-span-2 flex items-center justify-between gap-2 pb-2 border-b border-divider/50">
+                    <span className="text-ink-muted">Customer</span>
+                    <span className="font-semibold text-ink text-right">
+                      {sale.customerName || 'Walk-in'}
+                      {sale.customerPhone ? ` · ${sale.customerPhone}` : ''}
+                    </span>
+                  </div>
+                )}
+
                 <div>
                   <div className="text-ink-muted">Sync Status</div>
                   <div className="font-semibold text-ink mt-0.5">

@@ -106,6 +106,11 @@ export function DashboardSidebar({
           icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
         },
         {
+          name: 'Customers',
+          href: '/customers',
+          icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
+        {
           name: 'Till Devices',
           href: '/tills',
           icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,

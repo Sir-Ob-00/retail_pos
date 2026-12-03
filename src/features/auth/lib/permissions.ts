@@ -23,7 +23,9 @@ export function requireCapability(role: UserRole | undefined, capability: Capabi
 export const landingPath = (role?: UserRole) => role === 'cashier' ? '/pos' : role === 'stockkeeper' ? '/inventory' : '/dashboard'
 
 const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
-  '/dashboard': 'all', '/pos': 'checkout', '/sales': 'sales.view', '/catalogue': 'stock.read',
+  '/dashboard': 'all', '/pos': 'checkout', '/sales': 'sales.view',
+  '/customers': 'sales.view', '/customers/new': 'sales.view',
+  '/catalogue': 'stock.read',
   '/catalogue/new': 'catalogue.write', '/catalogue/import': 'catalogue.write', '/catalogue/options': 'catalogue.write',
   '/inventory': 'stock.read', '/inventory/receive': 'stock.receive', '/inventory/adjust': 'stock.prepare',
   '/inventory/opening-stock': 'stock.prepare', '/inventory/counts': 'stock.prepare',
@@ -38,6 +40,7 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
 
 function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 'stock.read' | undefined {
   if (routeCapabilities[normalizedPath]) return routeCapabilities[normalizedPath]
+  if (/^\/customers\/[^/]+(\/edit)?$/.test(normalizedPath)) return 'sales.view'
   if (/^\/catalogue\/[^/]+\/edit$/.test(normalizedPath)) return 'catalogue.write'
   if (/^\/inventory\/deliveries\/[^/]+$/.test(normalizedPath)) return 'stock.read'
   if (/^\/branches\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'

@@ -20,6 +20,7 @@ import {
   type BranchArchiveBlocker,
   type BranchRow,
   type CatalogueItem,
+  type CustomerRecord,
   type DeliveryLine,
   type ExceptionItem,
   type ExceptionStatus,
@@ -601,12 +602,52 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
   },
 ]
 
+const INITIAL_CUSTOMERS: CustomerRecord[] = [
+  {
+    id: 'cust_01',
+    name: 'Nana Yaw Boateng',
+    phone: '+233 24 551 2098',
+    email: 'nyboateng@goldcoaststudios.example',
+    company: 'Gold Coast Studios',
+    notes: 'Prefers Apple & Dell Pro hardware with 2-year warranty.',
+    createdAt: '2026-09-14T10:00:00Z',
+  },
+  {
+    id: 'cust_02',
+    name: 'Abena Mensah',
+    phone: '+233 20 812 4431',
+    email: 'abena@accrafintech.example',
+    company: 'Accra FinTech Labs',
+    notes: 'Bulk ThinkPad & monitor orders for engineering team.',
+    createdAt: '2026-10-02T14:20:00Z',
+  },
+  {
+    id: 'cust_03',
+    name: 'Kojo Darko',
+    phone: '+233 55 309 7712',
+    email: 'kojo.darko@gmail.example',
+    company: '',
+    notes: 'Walk-in gaming PC and accessories buyer.',
+    createdAt: '2026-11-08T11:45:00Z',
+  },
+  {
+    id: 'cust_04',
+    name: 'Efua Sackey',
+    phone: '+233 27 901 6620',
+    email: 'procurement@cantonmentsmed.example',
+    company: 'Cantonments Medical Clinic',
+    notes: 'Desktop PCs and networking gear for clinic reception.',
+    createdAt: '2026-11-21T09:15:00Z',
+  },
+]
+
 interface PersistedWorkspace {
   tills: TillDevice[]
   deliveries: StockDelivery[]
   transfers: StockTransfer[]
   branches: BranchRow[]
   staff: StaffMember[]
+  customers: CustomerRecord[]
   subscription: SubscriptionState
   auditLogs: AuditEntry[]
   exceptions: ExceptionItem[]
@@ -621,6 +662,7 @@ function defaultWorkspace(): PersistedWorkspace {
     transfers: INITIAL_TRANSFERS,
     branches: INITIAL_BRANCHES,
     staff: expireStaffInvites(INITIAL_STAFF),
+    customers: INITIAL_CUSTOMERS,
     subscription: INITIAL_SUBSCRIPTION,
     auditLogs: INITIAL_AUDIT_LOGS,
     exceptions: INITIAL_EXCEPTIONS.filter((e) => e.status === 'Resolved' || e.status === 'Dismissed'),
@@ -643,6 +685,7 @@ function loadWorkspace(): PersistedWorkspace {
       transfers: parsed.transfers ?? base.transfers,
       branches: parsed.branches ?? base.branches,
       staff: expireStaffInvites(parsed.staff ?? base.staff),
+      customers: parsed.customers ?? base.customers,
       subscription,
       auditLogs: parsed.auditLogs ?? base.auditLogs,
       exceptions: (parsed.exceptions ?? base.exceptions).filter((e) => !['EXC-401', 'EXC-402', 'EXC-403'].includes(e.id) || Boolean(e.decisionNote || e.history?.length)),
@@ -1782,6 +1825,74 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  // --- Customers ---
+  const addCustomer: WorkspaceDataContextValue['addCustomer'] = (input) => {
+    const created: CustomerRecord = {
+      id: `cust_${Date.now()}`,
+      name: input.name.trim(),
+      phone: input.phone?.trim() || undefined,
+      email: input.email?.trim() || undefined,
+      company: input.company?.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    }
+    setWs((prev) => ({ ...prev, customers: [created, ...prev.customers] }))
+    logAudit({
+      category: 'Sales',
+      action: 'Customer Added',
+      summary: `Added customer "${created.name}"${created.company ? ` (${created.company})` : ''}`,
+      branchName: session?.activeBranch?.name || 'All Branches',
+      entityRef: created.id,
+    })
+    return created
+  }
+
+  const updateCustomer: WorkspaceDataContextValue['updateCustomer'] = (id, input) => {
+    setWs((prev) => ({
+      ...prev,
+      customers: prev.customers.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              ...input,
+              name: input.name !== undefined ? input.name.trim() : c.name,
+              phone: input.phone !== undefined ? input.phone.trim() || undefined : c.phone,
+              email: input.email !== undefined ? input.email.trim() || undefined : c.email,
+              company: input.company !== undefined ? input.company.trim() || undefined : c.company,
+              notes: input.notes !== undefined ? input.notes.trim() || undefined : c.notes,
+            }
+          : c,
+      ),
+    }))
+    logAudit({
+      category: 'Sales',
+      action: 'Customer Updated',
+      summary: `Updated customer ${input.name || id}`,
+      branchName: session?.activeBranch?.name || 'All Branches',
+      entityRef: id,
+    })
+  }
+
+  const upsertCustomerFromSale: WorkspaceDataContextValue['upsertCustomerFromSale'] = (
+    name,
+    phone,
+  ) => {
+    const cleanName = name.trim()
+    const cleanPhone = phone?.trim() || undefined
+    const existing = ws.customers.find(
+      (c) =>
+        c.name.toLowerCase() === cleanName.toLowerCase() ||
+        (cleanPhone && c.phone && c.phone.replace(/\s+/g, '') === cleanPhone.replace(/\s+/g, '')),
+    )
+    if (existing) {
+      if (cleanPhone && !existing.phone) {
+        updateCustomer(existing.id, { phone: cleanPhone })
+      }
+      return existing
+    }
+    return addCustomer({ name: cleanName, phone: cleanPhone })
+  }
+
   // --- Reset Demo Data ---
   const resetDemoData = () => {
     try {
@@ -1835,6 +1946,10 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         resendStaffInvite,
         acceptStaffInvite,
         toggleRevokeStaff,
+        customers: ws.customers,
+        addCustomer,
+        updateCustomer,
+        upsertCustomerFromSale,
         plans: SUBSCRIPTION_PLANS,
         subscription: ws.subscription,
         currentPlan,

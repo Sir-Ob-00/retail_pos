@@ -150,6 +150,16 @@ export interface StaffMember {
   acceptedAt?: string
 }
 
+export interface CustomerRecord {
+  id: string
+  name: string
+  phone?: string
+  email?: string
+  company?: string
+  notes?: string
+  createdAt: string
+}
+
 export type SubscriptionPlanId = 'starter' | 'growth' | 'enterprise'
 export type SubscriptionStatus =
   | 'Trial'
@@ -344,6 +354,12 @@ export interface WorkspaceDataContextValue {
   resendStaffInvite: (id: string) => void
   acceptStaffInvite: (id: string, name?: string) => StaffMember
   toggleRevokeStaff: (id: string) => StaffStatus | null
+
+  // Customers
+  customers: CustomerRecord[]
+  addCustomer: (input: Omit<CustomerRecord, 'id' | 'createdAt'>) => CustomerRecord
+  updateCustomer: (id: string, input: Partial<Omit<CustomerRecord, 'id' | 'createdAt'>>) => void
+  upsertCustomerFromSale: (name: string, phone?: string) => CustomerRecord
 
   // Subscription Lifecycle
   plans: SubscriptionPlan[]

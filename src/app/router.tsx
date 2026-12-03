@@ -19,6 +19,9 @@ import CatalogueImportPage from '../features/catalogue/pages/CatalogueImportPage
 import CataloguePage from '../features/catalogue/pages/CataloguePage'
 import CatalogueOptionsPage from '../features/catalogue/pages/CatalogueOptionsPage'
 import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
+import CustomerDetailPage from '../features/customers/pages/CustomerDetailPage'
+import CustomerFormPage from '../features/customers/pages/CustomerFormPage'
+import CustomersPage from '../features/customers/pages/CustomersPage'
 import HomePage from '../features/home/pages/HomePage'
 import DeliveryDetailPage from '../features/inventory/pages/DeliveryDetailPage'
 import InventoryPage from '../features/inventory/pages/InventoryPage'
@@ -102,6 +105,38 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <SalesPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/customers"
+            element={
+              <DashboardLayout>
+                <CustomersPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/customers/new"
+            element={
+              <DashboardLayout>
+                <CustomerFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/customers/:id"
+            element={
+              <DashboardLayout>
+                <CustomerDetailPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/customers/:id/edit"
+            element={
+              <DashboardLayout>
+                <CustomerFormPage />
               </DashboardLayout>
             }
           />

@@ -62,6 +62,8 @@ export interface SaleRecord {
   shiftId: string
   cashierName: string
   cashierAvatar: string
+  customerName?: string
+  customerPhone?: string
   date: string
   dateLabel: string
   time: string

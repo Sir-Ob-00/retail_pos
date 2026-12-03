@@ -46,7 +46,7 @@ function PosWorkspace() {
   const { session, user } = useAuth()
   const { settings } = useSettings()
   const { products, addSale, reprintSale, activeShift } = useSales()
-  const { subscription, isCheckoutBlocked } = useWorkspaceData()
+  const { subscription, isCheckoutBlocked, customers, upsertCustomerFromSale } = useWorkspaceData()
   const [checkoutError, setCheckoutError] = useState('')
 
   const activeBusiness = session?.activeBusiness
@@ -67,7 +67,12 @@ function PosWorkspace() {
   const [showVoidApproval, setShowVoidApproval] = useState(false)
   const [tender, setTender] = useState<PaymentTender>('Cash')
   const [tenderedInput, setTenderedInput] = useState('')
+  const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [showCustomerFields, setShowCustomerFields] = useState(false)
+  const [showSaleApprovalAlert, setShowSaleApprovalAlert] = useState(false)
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false)
+  const [showSyncControls, setShowSyncControls] = useState(false)
 
   // Post-sale receipt modal
   const [completedSale, setCompletedSale] = useState<SaleRecord | null>(null)
@@ -126,6 +131,9 @@ function PosWorkspace() {
     try {
       voidBasket()
       setTenderedInput('')
+      setCustomerName('')
+      setCustomerPhone('')
+      setShowCustomerFields(false)
       setShowVoidApproval(false)
       setCheckoutError('')
     } catch (err) {
@@ -211,6 +219,8 @@ function PosWorkspace() {
       shiftId: activeShift.id,
       cashierName: user?.fullName || 'Store Owner',
       cashierAvatar: STAFF_AVATARS.kofi,
+      customerName: customerName.trim() || undefined,
+      customerPhone: customerPhone.trim() || undefined,
       date: businessDate(new Date(), sync.offline ? activeShift?.timezone || activeBusiness?.timezone : activeBusiness?.timezone),
       dateLabel: 'Today',
       time: new Date().toLocaleTimeString('en-GB', { timeZone: sync.offline ? activeShift?.timezone || activeBusiness?.timezone : activeBusiness?.timezone, hour: '2-digit', minute: '2-digit' }),
@@ -246,9 +256,17 @@ function PosWorkspace() {
 
     try {
       const completed = completeSaleWithReceipt(newSale, addSale, currency, settings)
+      if (customerName.trim()) {
+        upsertCustomerFromSale(customerName.trim(), customerPhone.trim() || undefined)
+      }
       setCompletedSale(completed.sale)
       setPrintFeedback(completed.printMessage)
+      setCustomerName('')
+      setCustomerPhone('')
+      setShowCustomerFields(false)
+      setShowSaleApprovalAlert(false)
     } catch (err) {
+      setShowSaleApprovalAlert(false)
       setCheckoutError(err instanceof Error ? err.message : 'Could not complete sale.')
       return
     }
@@ -268,13 +286,12 @@ function PosWorkspace() {
 
   // Reusable Checkout Panel Content (Desktop right column + Mobile drawer)
   const renderCartPanel = () => (
-    <div className="flex h-full flex-col rounded-xl border border-primary/20 bg-surface shadow-2xs overflow-hidden">
+    <div className="flex h-full flex-col rounded-xl border border-divider bg-surface overflow-hidden">
       {/* Cart Header */}
-      <div className="flex items-center justify-between border-b border-primary/15 bg-selected/55 px-4 py-3">
+      <div className="flex items-center justify-between border-b border-divider px-4 py-3">
         <div className="flex items-center gap-2">
-          <ShoppingCartIcon className="h-4.5 w-4.5 text-primary" />
-          <h2 className="font-heading text-sm sm:text-base font-bold text-ink">Current Sale</h2>
-          <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-on-primary tabular-nums">
+          <h2 className="font-heading text-sm sm:text-base font-bold text-black">Current Sale</h2>
+          <span className="rounded-full bg-app border border-divider px-2 py-0.5 text-[11px] font-bold text-ink tabular-nums">
             {totalItems}
           </span>
         </div>
@@ -298,6 +315,69 @@ function PosWorkspace() {
             <XIcon className="h-4.5 w-4.5" />
           </button>
         </div>
+      </div>
+
+      {/* Optional Customer Section */}
+      <div className="border-b border-divider/70 bg-app/25 px-3.5 py-2">
+        {!showCustomerFields && !customerName && !customerPhone ? (
+          <button
+            type="button"
+            onClick={() => setShowCustomerFields(true)}
+            className="text-xs font-medium text-ink-muted hover:text-primary transition cursor-pointer"
+          >
+            + Add customer (optional)
+          </button>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-semibold text-ink">Customer (Optional)</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerName('')
+                  setCustomerPhone('')
+                  setShowCustomerFields(false)
+                }}
+                className="text-ink-muted hover:text-rose-700 cursor-pointer"
+              >
+                Remove
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                list="pos-saved-customers"
+                aria-label="Customer name"
+                placeholder="Search or enter name"
+                maxLength={80}
+                value={customerName}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setCustomerName(val)
+                  const matched = customers.find(
+                    (c) => c.name.toLowerCase() === val.trim().toLowerCase(),
+                  )
+                  if (matched?.phone) setCustomerPhone(matched.phone)
+                }}
+                className="h-8 w-full rounded-md border border-divider bg-surface px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+              />
+              <datalist id="pos-saved-customers">
+                {customers.map((c) => (
+                  <option key={c.id} value={c.name} />
+                ))}
+              </datalist>
+              <input
+                type="tel"
+                aria-label="Customer phone"
+                placeholder="Phone (optional)"
+                maxLength={30}
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                className="h-8 w-full rounded-md border border-divider bg-surface px-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Cart Items */}
@@ -327,7 +407,8 @@ function PosWorkspace() {
                     {product.name}
                   </div>
                   <div className="text-xs text-ink-muted tabular-nums">
-                    {currency} {formatMoney(product.price)} / {product.unit || 'Each'}
+                    {currency} {formatMoney(product.price)}
+                    {product.unit && product.unit !== 'Each' ? ` / ${product.unit}` : ''}
                   </div>
                 </div>
               </div>
@@ -483,12 +564,13 @@ function PosWorkspace() {
         <button
           type="button"
           disabled={!canComplete}
-          onClick={handleCompleteSale}
+          onClick={() => setShowSaleApprovalAlert(true)}
           className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-bold text-on-primary shadow-xs hover:bg-primary-hover transition disabled:opacity-40 cursor-pointer"
         >
           <CheckCircleIcon className="h-4.5 w-4.5" />
           <span>
-            {activeShift ? 'Complete Sale' : 'Open a shift to complete sale'} {totalDue > 0 ? `Â· ${currency} ${formatMoney(totalDue)}` : ''}
+            {activeShift ? 'Complete Sale' : 'Open Shift to Sell'}
+            {totalDue > 0 ? ` · ${currency} ${formatMoney(totalDue)}` : ''}
           </span>
         </button>
       </div>
@@ -498,75 +580,108 @@ function PosWorkspace() {
   return (
     <div className="pb-24 lg:pb-6">
       {isCheckoutBlocked && (
-        <Alert variant="danger" className="mb-3.5 text-sm">
+        <Alert variant="danger" className="mb-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>Checkout suspended:</strong> Your subscription is currently <strong>{subscription.status}</strong>. Sales cannot be completed until billing is restored.
+              <strong>Checkout suspended:</strong> Subscription is <strong>{subscription.status}</strong>.
             </span>
             <Link to="/subscriptions" className="font-bold underline shrink-0">
-              Manage subscription â†’
+              Manage subscription →
             </Link>
           </div>
         </Alert>
       )}
       {!isCheckoutBlocked && (subscription.status === 'Past Due' || subscription.status === 'Grace Period') && (
-        <Alert variant="warning" className="mb-3.5 text-sm">
+        <Alert variant="warning" className="mb-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>Subscription {subscription.status}:</strong> Checkout remains active during the grace window (until {new Date(subscription.graceEndsAt).toLocaleString()}), after which till checkout will lock. New shops, staff, and tills are paused.
+              <strong>Subscription {subscription.status}:</strong> Grace window ends{' '}
+              {new Date(subscription.graceEndsAt).toLocaleDateString()}.
             </span>
             <Link to="/subscriptions" className="font-bold underline shrink-0">
-              Review billing â†’
+              Review billing →
             </Link>
           </div>
         </Alert>
       )}
-      <SyncScenarioPanel />
-      {currencyChanged && <Alert variant="warning">Business currency changed. Close the current {activeShift?.currency} shift and open a new shift to use {activeBusiness?.currency}. Basket prices are not converted.</Alert>}
+
+      {showSyncControls && <SyncScenarioPanel />}
+      {currencyChanged && (
+        <Alert variant="warning" className="mb-3 text-sm">
+          Currency changed to {activeBusiness?.currency}. Close the current {activeShift?.currency} shift and open a new shift.
+        </Alert>
+      )}
       <CashierShiftPanel key={`${activeBusiness?.businessId}-${activeBranch?.id}-${user?.id}`} hasBasket={cart.length > 0} />
-      {checkoutError && <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{checkoutError}</p>}
+      {checkoutError && <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">{checkoutError}</p>}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-start">
         {/* LEFT PANE: Product Search, Categories & Product Grid */}
-        <div className="lg:col-span-7 xl:col-span-8 space-y-3.5 min-w-0">
-          {/* Search & Category Bar */}
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 min-w-0">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-muted" />
-              <input
-                type="text"
-                placeholder="Search products, SKU or scan barcode..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                className="h-10 w-full rounded-xl border border-divider/90 bg-surface pl-9.5 pr-4 text-sm text-ink shadow-2xs placeholder:text-xs placeholder:text-ink-muted/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
-              />
-            </div>
+        <div className="lg:col-span-7 xl:col-span-8 space-y-3 min-w-0">
+          {/* Sticky Search & Category Filter Bar */}
+          <div className="sticky -top-4 sm:-top-5 lg:-top-6 z-20 -mx-1 px-1 pt-2 pb-2.5 bg-app/95 backdrop-blur-xs space-y-2.5 border-b border-divider/50">
+            {/* Search & Actions Bar */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[200px]">
+                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-muted" />
+                <input
+                  type="text"
+                  placeholder="Search laptops, PCs, SKU or scan barcode..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  className="h-9.5 w-full rounded-lg border border-divider bg-surface pl-9.5 pr-8 text-sm text-ink placeholder:text-xs placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-md text-ink-muted hover:bg-app hover:text-ink cursor-pointer"
+                  >
+                    <XIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
 
-            <Link
-              to="/sales"
-              className="hidden sm:inline-flex items-center gap-1.5 h-10 rounded-xl border border-divider/90 bg-surface px-3.5 text-xs font-semibold text-ink shadow-2xs hover:border-primary/40 hover:text-primary transition shrink-0 whitespace-nowrap"
-            >
-              <ReceiptIcon className="h-4 w-4" />
-              <span>Sales History</span>
-            </Link>
-          </div>
-
-          {/* Category Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {(['All', ...new Set(products.map((p) => p.category))] as ProductCategory[]).map((category) => (
               <button
-                key={category}
                 type="button"
-                onClick={() => setSelectedCategory(category)}
-                className={`rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  selectedCategory === category
-                    ? 'bg-primary text-on-primary shadow-2xs'
-                    : 'border border-divider/80 bg-surface text-ink-muted hover:text-ink hover:border-primary/30'
+                onClick={() => setShowSyncControls((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 h-9.5 rounded-lg border px-3 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+                  sync.offline
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                    : 'border-divider bg-surface text-ink-muted hover:text-ink'
                 }`}
               >
-                {category}
+                <span>{sync.offline ? 'Offline' : 'Till Online'}</span>
+                <span className="text-[10px] opacity-70">{showSyncControls ? '▲' : '▼'}</span>
               </button>
-            ))}
+
+              <Link
+                to="/sales"
+                className="inline-flex items-center gap-1.5 h-9.5 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition shrink-0 whitespace-nowrap"
+              >
+                <ReceiptIcon className="h-3.5 w-3.5 text-ink-muted" />
+                <span className="hidden sm:inline">Sales</span>
+              </Link>
+            </div>
+
+            {/* Category Filter Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['All', ...new Set(products.map((p) => p.category))] as ProductCategory[]).map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setSelectedCategory(category)}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    selectedCategory === category
+                      ? 'bg-primary text-on-primary shadow-2xs'
+                      : 'border border-divider/80 bg-surface text-ink-muted hover:text-ink hover:border-primary/30'
+                  }`}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Product Grid */}
@@ -618,7 +733,7 @@ function PosWorkspace() {
                               : 'bg-black/60 text-white'
                         }`}
                       >
-                        {isOut ? 'Out' : `${product.stock} ${product.unit || 'Each'} left`}
+                        {isOut ? 'Out' : `${product.stock} left`}
                       </span>
                     </div>
 
@@ -628,7 +743,8 @@ function PosWorkspace() {
                         {product.name}
                       </div>
                       <div className="font-heading text-sm sm:text-base font-extrabold text-primary tabular-nums">
-                        {currency} {formatMoney(product.price)} / {product.unit || 'Each'}
+                        {currency} {formatMoney(product.price)}
+                        {product.unit && product.unit !== 'Each' ? ` / ${product.unit}` : ''}
                       </div>
                     </div>
                   </button>
@@ -678,6 +794,101 @@ function PosWorkspace() {
           />
           <div className="relative z-10 w-full max-w-lg max-h-[90dvh] p-2">
             {renderCartPanel()}
+          </div>
+        </div>
+      )}
+
+      {/* SALE APPROVAL CONFIRMATION ALERT DIALOG */}
+      {showSaleApprovalAlert && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="approve-sale-title"
+        >
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            onClick={() => setShowSaleApprovalAlert(false)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 id="approve-sale-title" className="font-heading text-base font-bold text-black">
+                  Confirm &amp; Approve Sale
+                </h3>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Verify payment details before issuing receipt and deducting stock.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSaleApprovalAlert(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted hover:bg-app cursor-pointer"
+                aria-label="Cancel sale approval"
+              >
+                <XIcon className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-divider/80 bg-app/45 p-3.5 space-y-2 text-xs sm:text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="text-ink-muted">Customer</span>
+                <span className="font-semibold text-ink">
+                  {customerName.trim() || 'Walk-in Customer'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-ink-muted">Items</span>
+                <span className="font-semibold text-ink tabular-nums">
+                  {totalItems} {totalItems === 1 ? 'item' : 'items'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-ink-muted">Payment Method</span>
+                <span className="font-semibold text-ink">{tender}</span>
+              </div>
+              {discountAmount > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-ink-muted">Discount</span>
+                  <span className="font-semibold text-rose-700 tabular-nums">
+                    -{currency} {formatMoney(discountAmount)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between gap-2 pt-2 border-t border-divider/70 text-sm">
+                <span className="font-bold text-black">Total Due</span>
+                <span className="font-heading font-extrabold text-primary tabular-nums">
+                  {currency} {formatMoney(totalDue)}
+                </span>
+              </div>
+              {tender === 'Cash' && (
+                <div className="flex justify-between gap-2 text-xs pt-1 text-ink-muted tabular-nums">
+                  <span>Received: {currency} {formatMoney(parsedTendered)}</span>
+                  <span className="font-semibold text-emerald-700">
+                    Change: {currency} {formatMoney(changeDue)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowSaleApprovalAlert(false)}
+                className="h-9.5 rounded-lg border border-divider bg-surface px-4 text-xs sm:text-sm font-semibold text-ink hover:bg-app transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleCompleteSale}
+                className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+              >
+                <CheckCircleIcon className="h-4 w-4" />
+                <span>Approve &amp; Complete</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
