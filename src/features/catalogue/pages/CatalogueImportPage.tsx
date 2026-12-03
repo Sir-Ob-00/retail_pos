@@ -14,20 +14,7 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { formatMoney } from '../../sales/data/mockSales'
-
-interface ParsedCsvRow {
-  rowNumber: number
-  name: string
-  sku: string
-  barcode: string
-  category: CategoryType
-  price: number
-  stock: number
-  reorderThreshold: number
-  errors: string[]
-}
-
-const VALID_CATEGORIES: CategoryType[] = ['Laptops', 'Desktops', 'Monitors', 'Accessories']
+import { validateCatalogueCsv } from '../lib/csvImport'
 
 function pickImageForCategory(category: CategoryType): string {
   if (category === 'Laptops') return PRODUCT_IMAGES.thinkpad
@@ -48,82 +35,28 @@ export function CatalogueImportPage() {
   const [parseError, setParseError] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
-  const validatedRows: ParsedCsvRow[] = useMemo(() => {
-    if (rawRows.length < 2) return []
-    const headers = rawRows[0].map((h) => h.trim().toLowerCase())
-    const idx = (names: string[]) => headers.findIndex((h) => names.includes(h))
-
-    const nameIdx = idx(['name', 'product', 'product_name', 'title'])
-    const skuIdx = idx(['sku', 'code'])
-    const barcodeIdx = idx(['barcode', 'ean', 'upc'])
-    const catIdx = idx(['category', 'type'])
-    const priceIdx = idx(['price', 'selling_price', 'unit_price'])
-    const stockIdx = idx(['stock', 'qty', 'quantity', 'initial_stock'])
-    const reorderIdx = idx(['reorder', 'reorder_threshold', 'min_stock'])
-
-    const existingSkus = new Set(catalogue.map((c) => c.sku.toLowerCase()))
-    const existingBarcodes = new Set(catalogue.map((c) => c.barcode.toLowerCase()))
-    const seenSkus = new Set<string>()
-    const seenBarcodes = new Set<string>()
-
-    return rawRows.slice(1).map((cols, i) => {
-      const errors: string[] = []
-      const name = (nameIdx >= 0 ? cols[nameIdx] : cols[0] || '').trim()
-      const sku = (skuIdx >= 0 ? cols[skuIdx] : cols[1] || '').trim().toUpperCase()
-      const barcode = (barcodeIdx >= 0 ? cols[barcodeIdx] : cols[2] || '').trim()
-      const rawCat = (catIdx >= 0 ? cols[catIdx] : cols[3] || 'Accessories').trim()
-      const matchedCat =
-        VALID_CATEGORIES.find((c) => c.toLowerCase() === rawCat.toLowerCase()) || 'Accessories'
-      const price = Number(priceIdx >= 0 ? cols[priceIdx] : cols[4] || '')
-      const stock = Number(stockIdx >= 0 ? cols[stockIdx] : cols[5] || '0')
-      const reorderThreshold = Number(reorderIdx >= 0 ? cols[reorderIdx] : cols[6] || '5')
-
-      if (!name) errors.push('Missing product name')
-      if (!sku) errors.push('Missing SKU')
-      if (sku && existingSkus.has(sku.toLowerCase())) errors.push(`SKU ${sku} already exists`)
-      if (sku && seenSkus.has(sku.toLowerCase())) errors.push(`Duplicate SKU ${sku} in file`)
-      if (barcode && existingBarcodes.has(barcode.toLowerCase())) {
-        errors.push(`Barcode ${barcode} already exists`)
-      }
-      if (barcode && seenBarcodes.has(barcode.toLowerCase())) {
-        errors.push(`Duplicate barcode ${barcode} in file`)
-      }
-      if (!VALID_CATEGORIES.some((c) => c.toLowerCase() === rawCat.toLowerCase())) {
-        errors.push(`Invalid category "${rawCat}" (use Laptops, Desktops, Monitors, or Accessories)`)
-      }
-      if (!Number.isFinite(price) || price <= 0) errors.push('Price must be > 0')
-      if (!Number.isInteger(stock) || stock < 0) errors.push('Stock must be an integer >= 0')
-
-      if (sku) seenSkus.add(sku.toLowerCase())
-      if (barcode) seenBarcodes.add(barcode.toLowerCase())
-
-      return {
-        rowNumber: i + 2,
-        name,
-        sku,
-        barcode: barcode || `5900000${String(i + 1).padStart(6, '0')}`,
-        category: matchedCat,
-        price: Number.isFinite(price) ? price : 0,
-        stock: Number.isFinite(stock) ? stock : 0,
-        reorderThreshold: Number.isFinite(reorderThreshold) && reorderThreshold >= 0 ? reorderThreshold : 5,
-        errors,
-      }
-    })
-  }, [rawRows, catalogue])
+  const validation = useMemo(() => validateCatalogueCsv(rawRows, catalogue), [rawRows, catalogue])
+  const validatedRows = validation.rows
+  const readVersion = useRef(0)
 
   const validRows = validatedRows.filter((r) => r.errors.length === 0)
   const invalidRows = validatedRows.filter((r) => r.errors.length > 0)
 
   const processFile = (file: File) => {
+    const version = ++readVersion.current
     setParseError(null)
+    setRawRows([])
+    setFileName(null)
     if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
       setParseError('Please select a valid .csv file.')
       return
     }
     const reader = new FileReader()
     reader.onload = () => {
-      const text = String(reader.result || '')
-      const parsed = parseCsvText(text)
+      if (version !== readVersion.current) return
+      let parsed: string[][]
+      try { parsed = parseCsvText(String(reader.result || '')) }
+      catch (cause) { setParseError(cause instanceof Error ? cause.message : 'Invalid CSV file.'); return }
       if (parsed.length < 2) {
         setParseError('CSV file must include a header row and at least one product row.')
         setRawRows([])
@@ -133,7 +66,7 @@ export function CatalogueImportPage() {
       setRawRows(parsed)
     }
     reader.onerror = () => {
-      setParseError('Could not read the selected file.')
+      if (version === readVersion.current) setParseError('Could not read the selected file.')
     }
     reader.readAsText(file)
   }
@@ -141,6 +74,7 @@ export function CatalogueImportPage() {
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) processFile(file)
+    e.target.value = ''
   }
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -160,6 +94,7 @@ export function CatalogueImportPage() {
   }
 
   const handleLoadSampleInBrowser = () => {
+    readVersion.current += 1
     setFileName('sample_hardware_catalogue.csv')
     setParseError(null)
     setRawRows([
@@ -229,6 +164,7 @@ export function CatalogueImportPage() {
         </Alert>
       )}
 
+      {validation.errors.length > 0 && <Alert variant="danger">{validation.errors.join('; ')}</Alert>}
       {/* Local File Upload / Dropzone */}
       <div
         onDragOver={(e) => {

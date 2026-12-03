@@ -184,7 +184,7 @@ export function DashboardSidebar({
           name: 'Platform Console',
           href: '/platform',
           icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'platform_operator'],
+          roles: ['platform_operator'],
         },
         {
           name: 'Settings',

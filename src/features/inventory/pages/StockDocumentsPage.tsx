@@ -13,7 +13,7 @@ const selectClass = 'h-10 rounded-lg border border-divider bg-surface px-3 text-
 export function StockDocumentsPage({ kind }: { kind: StockDocumentKind }) {
   const { session } = useAuth()
   const [query] = useSearchParams()
-  return <StockDocumentsWorkspace key={`${session?.user?.id}-${session?.activeBusiness.businessId}-${kind}-${query.get('entry')}`} kind={kind} />
+  return <StockDocumentsWorkspace key={`${session?.user?.id}-${session?.activeBusiness.businessId}-${kind}-${query.get('entry')}-${query.get('branchId')}`} kind={kind} />
 }
 
 function StockDocumentsWorkspace({ kind }: { kind: StockDocumentKind }) {
@@ -22,7 +22,7 @@ function StockDocumentsWorkspace({ kind }: { kind: StockDocumentKind }) {
   const { balances, documents, createDocument, canEdit } = useInventory()
   const branches = session?.activeBusiness.branches ?? []
   const linked = documents.find((d) => d.id === query.get('entry') && d.kind === kind)
-  const [branchId, setBranchId] = useState(linked?.branchId || session?.activeBranch?.id || branches[0]?.id || '')
+  const [branchId, setBranchId] = useState(linked?.branchId || branches.find((b) => b.id === query.get('branchId'))?.id || session?.activeBranch?.id || branches[0]?.id || '')
   const [status, setStatus] = useState<StockDocumentStatus | 'all'>('all')
   const [creating, setCreating] = useState(false)
   const [selectedProducts, setSelectedProducts] = useState<string[]>([])

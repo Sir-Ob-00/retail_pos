@@ -27,7 +27,7 @@ export function TillsPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [syncingId, setSyncingId] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'warning'; message: string } | null>(
     null,
   )
 
@@ -85,7 +85,9 @@ export function TillsPage() {
   }
 
   const handleToggleRevoke = (till: TillDevice) => {
-    const nextStatus = toggleRevokeTill(till.id)
+    let nextStatus
+    try { nextStatus = toggleRevokeTill(till.id) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to restore till.' }); return }
     setFeedback({
       variant: 'info',
       message:
@@ -307,7 +309,7 @@ export function TillsPage() {
                     <strong className="text-ink">{till.queuedEvents}</strong>
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {till.status !== 'Revoked' && (
+                    {(till.status !== 'Revoked' || till.queuedEvents > 0) && (
                       <button
                         type="button"
                         onClick={() => handleForceSync(till)}
@@ -377,7 +379,7 @@ export function TillsPage() {
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        {till.status !== 'Revoked' && (
+                        {(till.status !== 'Revoked' || till.queuedEvents > 0) && (
                           <button
                             type="button"
                             onClick={() => handleForceSync(till)}

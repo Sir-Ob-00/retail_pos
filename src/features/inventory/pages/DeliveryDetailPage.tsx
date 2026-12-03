@@ -221,8 +221,8 @@ export function DeliveryDetailPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-divider/60 text-sm">
-              {delivery.lines.map((line) => (
-                <tr key={line.productId} className="hover:bg-selected/20 transition-colors">
+              {delivery.lines.map((line, index) => (
+                <tr key={`${line.productId}-${index}`} className="hover:bg-selected/20 transition-colors">
                   <td className="py-3 pl-4 pr-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <ThumbnailImage

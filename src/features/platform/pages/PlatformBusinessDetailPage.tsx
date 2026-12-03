@@ -57,7 +57,8 @@ export function PlatformBusinessDetailPage() {
       setFeedback({ variant: 'warning', message: 'Enter an operator audit reason before saving.' })
       return
     }
-    updatePlatformBusiness(biz.id, { planId, status }, changeReason.trim())
+    try { updatePlatformBusiness(biz.id, { planId, status }, changeReason.trim()) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to change plan.' }); return }
     setChangeReason('')
     setFeedback({
       variant: 'success',

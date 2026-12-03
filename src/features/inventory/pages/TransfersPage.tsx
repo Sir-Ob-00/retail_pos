@@ -27,7 +27,7 @@ export function TransfersPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'warning'; message: string } | null>(
     navNotice ? { variant: 'success', message: navNotice } : null,
   )
 
@@ -72,7 +72,8 @@ export function TransfersPage() {
   const paginated = visibleTransfers.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const handleDispatch = (trf: StockTransfer) => {
-    dispatchTransfer(trf.id)
+    try { dispatchTransfer(trf.id) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to dispatch transfer.' }); return }
     setFeedback({
       variant: 'info',
       message: `${trf.id} dispatched (${trf.dispatchedQty} units in transit to ${trf.toBranch}).`,
@@ -87,8 +88,11 @@ export function TransfersPage() {
   const handleConfirmReceive = (e: React.FormEvent) => {
     e.preventDefault()
     if (!receivingTransfer) return
-    const accepted = Number.parseInt(acceptedQty, 10) || 0
-    const { isShortfall, shortfall } = receiveTransfer(receivingTransfer.id, accepted)
+    const accepted = Number(acceptedQty)
+    let result
+    try { result = receiveTransfer(receivingTransfer.id, accepted) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to receive transfer.' }); return }
+    const { isShortfall, shortfall } = result
     setFeedback({
       variant: isShortfall ? 'info' : 'success',
       message: isShortfall
@@ -99,7 +103,8 @@ export function TransfersPage() {
   }
 
   const handleResolveShortfall = (trf: StockTransfer) => {
-    resolveShortfall(trf.id)
+    try { resolveShortfall(trf.id) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to reconcile shortfall.' }); return }
     setFeedback({
       variant: 'success',
       message: `Shortfall on ${trf.id} resolved and written off.`,

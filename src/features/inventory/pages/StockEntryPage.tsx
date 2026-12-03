@@ -4,6 +4,7 @@ import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { Alert } from '../../../shared/ui/Alert'
 
 export interface StockEntryPageProps {
   mode: 'receive' | 'adjust'
@@ -25,31 +26,37 @@ export function StockEntryPage({ mode }: StockEntryPageProps) {
   const [reason, setReason] = useState(
     mode === 'receive' ? 'Supplier Delivery' : 'Count Variance',
   )
+  const [explanation, setExplanation] = useState('')
+  const [error, setError] = useState('')
 
   const selected = balances.find((b) => b.id === balanceId)
-  const parsedQty = Number.parseInt(qty, 10) || 0
+  const parsedQty = Number(qty)
   const delta = mode === 'receive' ? Math.abs(parsedQty) : parsedQty
   const projectedBalance = (selected?.onHand ?? 0) + delta
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selected || parsedQty === 0) return
+    if (!selected || !Number.isSafeInteger(parsedQty) || parsedQty === 0) { setError('Enter a non-zero whole quantity.'); return }
+    if (mode === 'adjust' && !explanation.trim()) { setError('Explain why this adjustment is needed.'); return }
 
+    try {
     const res = postStockMovement({
       balanceId: selected.id,
       mode,
       qty: parsedQty,
-      reason,
+      reason: mode === 'adjust' ? `${reason}: ${explanation.trim()}` : reason,
       actor: user?.fullName || 'Owner',
     })
 
     if (res) {
+      if (res.pendingApproval) { navigate('/approvals'); return }
       navigate('/inventory', {
         state: {
           notice: `${res.ref} posted: ${res.delta > 0 ? `+${res.delta}` : res.delta} ${res.productName} (${res.branchName}). Balance: ${res.newBalance}.`,
         },
       })
     }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to submit stock entry.') }
   }
 
   return (
@@ -74,6 +81,8 @@ export function StockEntryPage({ mode }: StockEntryPageProps) {
         </div>
       </div>
 
+      {error && <Alert variant="danger">{error}</Alert>}
+      {mode === 'adjust' && <Alert variant="info">Submit this adjustment for review. A different manager must approve it before stock changes.</Alert>}
       <form
         onSubmit={handleSubmit}
         className="rounded-xl border border-divider bg-surface p-5 sm:p-6 shadow-2xs space-y-5"
@@ -156,6 +165,7 @@ export function StockEntryPage({ mode }: StockEntryPageProps) {
           </div>
         </div>
 
+        {mode === 'adjust' && <label className="block text-xs font-semibold text-ink">Adjustment explanation<textarea required value={explanation} onChange={(e) => setExplanation(e.target.value)} className="mt-2 w-full rounded-lg border border-divider bg-surface p-3 text-sm" /></label>}
         <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-divider">
           <Link
             to="/inventory"
@@ -169,7 +179,7 @@ export function StockEntryPage({ mode }: StockEntryPageProps) {
             className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition disabled:opacity-40 cursor-pointer"
           >
             <CheckCircleIcon className="h-4 w-4" />
-            <span>Post Ledger Entry</span>
+            <span>{mode === 'adjust' ? 'Submit for Approval' : 'Post Ledger Entry'}</span>
           </button>
         </div>
       </form>

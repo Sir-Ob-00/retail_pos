@@ -29,10 +29,10 @@ const LIFECYCLE_STATES: {
 }[] = [
   { status: 'Trial', badge: 'bg-sky-100 text-sky-900', effect: '14-day evaluation · full checkout & creation enabled' },
   { status: 'Active', badge: 'bg-emerald-100 text-emerald-800', effect: 'Normal billing · all entitlements active' },
-  { status: 'Past Due', badge: 'bg-amber-100 text-amber-900', effect: 'Payment overdue · warning banner shown at POS' },
-  { status: 'Grace Period', badge: 'bg-orange-100 text-orange-900', effect: 'Final 7-day window before checkout locks' },
+  { status: 'Past Due', badge: 'bg-amber-100 text-amber-900', effect: 'Payment overdue · checkout allowed; expansion paused' },
+  { status: 'Grace Period', badge: 'bg-orange-100 text-orange-900', effect: '7-day checkout window · expansion paused' },
   { status: 'Suspended', badge: 'bg-rose-100 text-rose-800', effect: 'POS checkout & new shop/staff/till creation BLOCKED' },
-  { status: 'Cancelled', badge: 'bg-slate-200 text-slate-800', effect: 'Account cancelled · read-only access, checkout BLOCKED' },
+  { status: 'Cancelled', badge: 'bg-slate-200 text-slate-800', effect: 'Checkout and expansion blocked · history and exports available' },
 ]
 
 export function SubscriptionsPage() {
@@ -196,6 +196,9 @@ export function SubscriptionsPage() {
             </h2>
             <p className="text-xs text-ink-muted">
               Test how each billing state affects POS checkout, shop creation, till enrolment, and staff invites
+            </p>
+            <p className="text-xs text-ink-muted mt-1">
+              Trial ends: {new Date(subscription.trialEndsAt).toLocaleString()} · Grace ends: {new Date(subscription.graceEndsAt).toLocaleString()}. Expired trials enter Past Due; expired grace periods suspend checkout automatically. Selecting a different Trial or overdue state starts a fresh demo window.
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs">

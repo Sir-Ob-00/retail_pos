@@ -24,7 +24,7 @@ export function StaffPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'warning'; message: string } | null>(
     navNotice ? { variant: 'success', message: navNotice } : null,
   )
 
@@ -56,7 +56,9 @@ export function StaffPage() {
   )
 
   const handleToggleRevoke = (member: StaffMember) => {
-    const next = toggleRevokeStaff(member.id)
+    let next
+    try { next = toggleRevokeStaff(member.id) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to restore staff.' }); return }
     if (!next) return
     setFeedback({
       variant: 'info',
@@ -65,7 +67,8 @@ export function StaffPage() {
   }
 
   const handleResendInvite = (member: StaffMember) => {
-    resendStaffInvite(member.id)
+    try { resendStaffInvite(member.id) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to resend invitation.' }); return }
     setFeedback({
       variant: 'success',
       message: `Invitation resent to ${member.email}. Link valid for 7 days.`,
@@ -73,7 +76,12 @@ export function StaffPage() {
   }
 
   const handleAcceptInvite = (member: StaffMember) => {
-    acceptStaffInvite(member.id)
+    try {
+      acceptStaffInvite(member.id)
+    } catch (cause) {
+      setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to accept invitation.' })
+      return
+    }
     setFeedback({
       variant: 'success',
       message: `${member.name} accepted invitation and is now Active.`,
@@ -226,6 +234,7 @@ export function StaffPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-divider/40 text-xs">
+                <span className="rounded-full bg-app border border-divider px-2 py-0.5 font-semibold">{m.status === 'Invited' ? 'Pending Invite' : m.status}</span>
                 <span className="text-ink-muted truncate">{m.branches.join(', ')}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Link
@@ -242,6 +251,9 @@ export function StaffPage() {
                     >
                       Resend
                     </button>
+                  )}
+                  {m.status === 'Invited' && (
+                    <Link to={`/auth/invite?invite=${encodeURIComponent(m.id)}`} className="text-primary underline">Open invite</Link>
                   )}
                   {m.status === 'Invited' && (
                     <button
@@ -345,6 +357,9 @@ export function StaffPage() {
                         >
                           Resend
                         </button>
+                      )}
+                      {m.status === 'Invited' && (
+                        <Link to={`/auth/invite?invite=${encodeURIComponent(m.id)}`} className="text-xs text-primary underline">Open invite</Link>
                       )}
                       {m.status === 'Invited' && (
                         <button

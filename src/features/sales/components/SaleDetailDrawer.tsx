@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
   AlertTriangleIcon,
@@ -11,7 +11,6 @@ import {
   XIcon,
 } from '../../../shared/ui/icons'
 import { formatMoney } from '../data/mockSales'
-import { printSaleReceipt } from '../lib/printReceipt'
 import type { SaleRecord } from '../types'
 import { ThermalReceiptView } from './ThermalReceiptView'
 
@@ -26,6 +25,7 @@ export interface SaleDetailDrawerProps {
   onReprint: (sale: SaleRecord) => void
   onOpenRefund: (sale: SaleRecord) => void
   onApproveReview: (sale: SaleRecord) => void
+  onReportDispute?: (sale: SaleRecord, reason: string) => void
 }
 
 export function SaleDetailDrawer({
@@ -39,7 +39,9 @@ export function SaleDetailDrawer({
   onReprint,
   onOpenRefund,
   onApproveReview,
+  onReportDispute,
 }: SaleDetailDrawerProps) {
+  const [disputeReason, setDisputeReason] = useState('')
   useEffect(() => {
     if (!sale) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -393,12 +395,12 @@ export function SaleDetailDrawer({
         </div>
 
         {/* Sticky Footer Actions */}
+        {onReportDispute && <div className="border-t border-divider p-4 space-y-2"><label className="block text-xs font-semibold">Customer dispute reason<textarea value={disputeReason} onChange={(e) => setDisputeReason(e.target.value)} className="mt-1 w-full rounded-lg border border-divider bg-surface p-2 text-sm" /></label><button type="button" disabled={!disputeReason.trim()} onClick={() => { onReportDispute(sale, disputeReason.trim()); setDisputeReason('') }} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold disabled:opacity-40">Report sale dispute</button></div>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface px-5 py-3.5">
           <button
             type="button"
             onClick={() => {
               onReprint(sale)
-              printSaleReceipt(sale, currency)
             }}
             className="inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg border border-divider bg-surface px-4 text-xs sm:text-sm font-semibold text-ink hover:bg-app hover:border-primary/40 transition cursor-pointer"
           >

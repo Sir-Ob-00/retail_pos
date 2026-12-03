@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type {
   AuditCategory,
@@ -39,6 +40,7 @@ export function AuditHistoryPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
   const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({})
+  const [outcomes, setOutcomes] = useState<Record<string, string>>({})
   const [feedback, setFeedback] = useState<{ variant: 'success' | 'warning'; message: string } | null>(
     null,
   )
@@ -54,6 +56,7 @@ export function AuditHistoryPage() {
         entry.actor.toLowerCase().includes(q) ||
         entry.entityRef.toLowerCase().includes(q) ||
         entry.branchName.toLowerCase().includes(q)
+        || (entry.details || '').toLowerCase().includes(q)
       )
     })
   }, [auditLogs, categoryFilter, searchQuery])
@@ -112,7 +115,8 @@ export function AuditHistoryPage() {
       })
       return
     }
-    resolveException(exc.id, decision, note)
+    try { resolveException(exc.id, decision, note, outcomes[exc.id]) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to save decision.' }); return }
     setDecisionNotes((prev) => ({ ...prev, [exc.id]: '' }))
     setFeedback({
       variant: 'success',
@@ -152,7 +156,7 @@ export function AuditHistoryPage() {
             Audit History &amp; Exception Reviews
           </h1>
           <p className="text-xs text-ink-muted">
-            Immutable trail of catalogue, stock, sales, shifts, refunds, and exception decisions
+            Recorded history of catalogue, stock, sales, shifts, refunds, approvals, and exception decisions
           </p>
         </div>
 
@@ -373,18 +377,23 @@ export function AuditHistoryPage() {
                       <p className="text-[11px] text-ink-muted">
                         Ref: <span className="font-mono font-semibold text-ink">{exc.referenceId}</span> ·{' '}
                         {exc.branchName} · Reported by {exc.reportedBy} ·{' '}
-                        {new Date(exc.createdAt).toLocaleString()}
+                        {Number.isFinite(Date.parse(exc.createdAt)) ? new Date(exc.createdAt).toLocaleString() : 'Time unavailable'}
                       </p>
                     </div>
                   </div>
 
-                  {exc.decisionNote && (
+                  {exc.actionPath && <Link to={exc.actionPath} className="inline-block text-xs font-semibold text-primary underline">{exc.type === 'Disputed Sale' ? 'Open sale and refund actions' : exc.type === 'Negative Stock' ? 'Recount and correct stock' : exc.type === 'Sync Failure' ? 'Open sync investigation' : 'Review adjustment approval'} →</Link>}
+                  {exc.history && exc.history.length > 0 && <ol className="space-y-2 rounded-lg border border-divider bg-app p-3 text-xs">{exc.history.map((entry, index) => <li key={index}><strong>{entry.status} · {entry.actor}</strong> · {new Date(entry.at).toLocaleString()}<p>{entry.outcome && `${entry.outcome}: `}{entry.note}</p></li>)}</ol>}
+                  {!exc.history?.length && exc.decisionNote && (
                     <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
                       <strong>Recorded Decision ({exc.resolvedBy}):</strong> {exc.decisionNote}
                     </div>
                   )}
 
                   {(exc.status === 'Open' || exc.status === 'Under Review') && (
+                    <div className="space-y-2">
+                    {exc.type === 'Disputed Sale' && <label className="block text-xs font-semibold">Dispute outcome<select value={outcomes[exc.id] || ''} onChange={(e) => setOutcomes((prev) => ({ ...prev, [exc.id]: e.target.value }))} className="ml-2 rounded-lg border border-divider bg-surface p-2"><option value="">Choose before closing</option><option value="refund-posted">Refund posted on sale</option><option value="no-refund">No refund warranted</option></select></label>}
+                    <p className="text-xs text-ink-muted">Complete the linked corrective action before resolving or dismissing. Record the evidence in your decision reason.</p>
                     <div className="flex flex-col sm:flex-row gap-2 pt-1">
                       <input
                         type="text"
@@ -420,6 +429,7 @@ export function AuditHistoryPage() {
                           Dismiss
                         </button>
                       </div>
+                    </div>
                     </div>
                   )}
                 </div>

@@ -37,14 +37,14 @@ export function downloadHtmlFile(filename: string, html: string) {
 
 /**
  * Opens a clean print dialog for a formatted HTML receipt, GRN, or invoice.
- * Falls back gracefully to window.print() if pop-ups are blocked.
+ * Prints the prepared document in an offscreen frame if pop-ups are blocked.
  */
 export function printHtmlDocument(title: string, bodyHtml: string) {
-  const fullHtml = `<!doctype html>
+  const fullHtml = /^\s*(?:<!doctype\s+html|<html\b)/i.test(bodyHtml) ? bodyHtml : `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; color: #0f172a; margin: 24px; line-height: 1.45; }
@@ -69,7 +69,17 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
 
   const printWin = window.open('', '_blank', 'width=820,height=720')
   if (!printWin) {
-    window.print()
+    const frame = document.createElement('iframe')
+    frame.title = title
+    frame.style.cssText = 'position:fixed;width:820px;height:720px;border:0;left:-10000px;top:0;'
+    document.body.appendChild(frame)
+    const target = frame.contentWindow
+    if (!target) { frame.remove(); throw new Error('Unable to prepare the print document.') }
+    target.addEventListener('afterprint', () => frame.remove(), { once: true })
+    target.document.open()
+    target.document.write(fullHtml)
+    target.document.close()
+    window.setTimeout(() => { target.focus(); target.print() }, 200)
     return
   }
   printWin.document.open()
@@ -81,54 +91,40 @@ export function printHtmlDocument(title: string, bodyHtml: string) {
   }, 200)
 }
 
-/**
- * RFC-4180 compliant lightweight CSV parser supporting quoted values & commas.
- */
+export function escapeHtml(value: string | number) {
+  return String(value).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!)
+}
+
+/** Parse quoted CSV fields and reject malformed quoting. */
 export function parseCsvText(text: string): string[][] {
   const rows: string[][] = []
-  let currentRow: string[] = []
-  let currentField = ''
-  let inQuotes = false
-
-  const normalized = text.replace(/^\uFEFF/, '')
-  for (let i = 0; i < normalized.length; i += 1) {
-    const ch = normalized[i]
-    const next = normalized[i + 1]
-
-    if (inQuotes) {
-      if (ch === '"' && next === '"') {
-        currentField += '"'
-        i += 1
-      } else if (ch === '"') {
-        inQuotes = false
-      } else {
-        currentField += ch
-      }
-    } else if (ch === '"') {
-      inQuotes = true
-    } else if (ch === ',') {
-      currentRow.push(currentField.trim())
-      currentField = ''
-    } else if (ch === '\r' && next === '\n') {
-      currentRow.push(currentField.trim())
-      if (currentRow.some((cell) => cell.length > 0)) rows.push(currentRow)
-      currentRow = []
-      currentField = ''
-      i += 1
-    } else if (ch === '\n' || ch === '\r') {
-      currentRow.push(currentField.trim())
-      if (currentRow.some((cell) => cell.length > 0)) rows.push(currentRow)
-      currentRow = []
-      currentField = ''
+  let row: string[] = []
+  let field = ''
+  let quoted = false
+  let closed = false
+  const input = text.replace(/^\uFEFF/, '')
+  const finishField = () => { row.push(field.trim()); field = ''; closed = false }
+  const finishRow = () => { finishField(); if (row.some((cell) => cell.length)) rows.push(row); row = [] }
+  for (let i = 0; i < input.length; i++) {
+    const character = input[i]
+    if (quoted) {
+      if (character === '"') {
+        if (input[i + 1] === '"') { field += '"'; i++ }
+        else { quoted = false; closed = true }
+      } else field += character
+    } else if (character === ',') finishField()
+    else if (character === '\r' || character === '\n') {
+      finishRow()
+      if (character === '\r' && input[i + 1] === '\n') i++
+    } else if (character === '"') {
+      if (closed || field.trim()) throw new Error('Malformed CSV: unexpected quote in an unquoted field.')
+      quoted = true
     } else {
-      currentField += ch
+      if (closed && character.trim()) throw new Error('Malformed CSV: unexpected text after a closing quote.')
+      field += character
     }
   }
-
-  if (currentField.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentField.trim())
-    if (currentRow.some((cell) => cell.length > 0)) rows.push(currentRow)
-  }
-
+  if (quoted) throw new Error('Malformed CSV: quoted field is not closed.')
+  if (field.length || row.length || closed) finishRow()
   return rows
 }

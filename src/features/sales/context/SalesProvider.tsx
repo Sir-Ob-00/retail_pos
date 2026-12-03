@@ -8,6 +8,7 @@ import { useSettings } from '../../settings/context/useSettings'
 import type { SaleRecord } from '../types'
 import { SalesContext, type SalesContextValue } from './salesContextDef'
 import { requireCapability } from '../../auth/lib/permissions'
+import { advanceSubscription, checkoutBlocked } from '../../subscriptions/lib/lifecycle'
 
 export function SalesProvider({ children }: { children: ReactNode }) {
   const { session, user } = useAuth()
@@ -24,7 +25,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
     products: (offline ? till.catalogue : state.products).filter((p) => p.status === 'Active').map((p) => ({ ...p, stock: offline ? till.cachedStock[p.id] ?? 0 : state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0 })),
     openCashierShift: (openingFloat) => {
       if (!business || !branch || !user) throw new Error('Sign in and select a shop before opening a shift.')
-      if (isCheckoutBlocked) throw new Error(`Checkout is blocked while subscription is ${subscription.status}. Update billing in Subscriptions.`)
+      if (isCheckoutBlocked || checkoutBlocked(advanceSubscription(subscription).status)) throw new Error(`Checkout is blocked. Update billing in Subscriptions.`)
       const prefix = branch.code.split('-')[0] || 'MAIN'
       const id = `SHF-${prefix}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
       mutate((current, actor) => {
@@ -62,7 +63,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
       })
     },
     addSale: (sale) => {
-      if (isCheckoutBlocked) throw new Error(`Checkout is blocked while subscription is ${subscription.status}. Restore your subscription to complete sales.`)
+      if (isCheckoutBlocked || checkoutBlocked(advanceSubscription(subscription).status)) throw new Error(`Checkout is blocked. Restore your subscription to complete sales.`)
       let posted: SaleRecord | undefined
       mutate((current, actor) => {
         const next = recordCheckout(current, sale, actor, new Date().toISOString())

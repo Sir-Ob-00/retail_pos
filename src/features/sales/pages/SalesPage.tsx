@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useSettings } from '../../settings'
+import { printSaleReceipt } from '../lib/printReceipt'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -35,6 +38,9 @@ export function SalesPage() {
 }
 
 function SalesWorkspace() {
+  const { settings } = useSettings()
+  const [params] = useSearchParams()
+  const { addException } = useWorkspaceData()
   const { session, user } = useAuth()
   const activeBusiness = session?.activeBusiness
   const branches = activeBusiness?.branches || []
@@ -59,7 +65,7 @@ function SalesWorkspace() {
   const [pageSize, setPageSize] = useState(5)
 
   // Active drawer / modal states
-  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null)
+  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(params.get('receipt'))
   const [drawerInitialTab, setDrawerInitialTab] = useState<'details' | 'receipt'>('details')
   const [refundTargetId, setRefundTargetId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'danger'; message: string } | null>(
@@ -172,11 +178,12 @@ function SalesWorkspace() {
 
   const handleReprint = (sale: SaleRecord) => {
     const nextCount = reprintSale(sale.id)
+    printSaleReceipt({ ...sale, reprintCount: nextCount }, currency, settings)
     setDrawerInitialTab('receipt')
     setSelectedSaleId(sale.id)
     setFeedback({
       variant: 'info',
-      message: `Receipt ${sale.id} queued for reprint (Copy #${nextCount}) using original reference.`,
+      message: `Receipt ${sale.id} sent to the print dialog (Copy #${nextCount}) using original reference.`,
     })
   }
 
@@ -876,6 +883,13 @@ function SalesWorkspace() {
         currency={currency}
         canRefund={canRefund}
         canRequestRefund={canRequestRefund}
+        onReportDispute={(sale, reason) => {
+          try {
+            addException({ type: 'Disputed Sale', severity: 'Medium', branchId: sale.branchId, branchName: sale.branchName, referenceId: sale.id, summary: `Customer dispute: ${sale.id}`, details: reason, reportedBy: user?.fullName || 'Staff' })
+            setSelectedSaleId(null)
+            setFeedback({ variant: 'info', message: 'Sale dispute recorded. A manager can investigate it in Audit → Exceptions & Reviews.' })
+          } catch (cause) { setFeedback({ variant: 'danger', message: cause instanceof Error ? cause.message : 'Unable to report dispute.' }) }
+        }}
         onClose={() => setSelectedSaleId(null)}
         onReprint={handleReprint}
         onOpenRefund={(sale) => setRefundTargetId(sale.id)}

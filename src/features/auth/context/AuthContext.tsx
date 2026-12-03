@@ -1,4 +1,5 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { STAFF_CHANGED, storedStaffUser } from '../../staff/lib/staffAccess'
 import type { AuthSession, BusinessMembership, BranchAssignment, LoginResult, User } from '../types'
 import { AuthContext } from './authContextDef'
 import { STAFF_DEMO_USERS } from '../data/demoAccounts'
@@ -82,7 +83,9 @@ function getInitialSession(): AuthSession | null {
     const stored = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY)
     if (stored) {
       const parsed = JSON.parse(stored) as AuthSession
-      const canonicalUser = DEMO_USERS[parsed.user.email]
+      const staff = storedStaffUser(parsed.user.email)
+      if (staff === null) return null
+      const canonicalUser = staff || DEMO_USERS[parsed.user.email]
       if (canonicalUser) {
         const membership = canonicalUser.memberships.find((m) => m.businessId === parsed.activeBusiness.businessId)
         if (!membership) return null
@@ -100,6 +103,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthSession | null>(getInitialSession)
   const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    const refresh = () => setSession((current) => {
+      if (!current) return current
+      const updated = storedStaffUser(current.user.email)
+      if (updated === undefined) return current
+      const membership = updated?.memberships.find((m) => m.businessId === current.activeBusiness.businessId)
+      if (updated && !membership) return current
+      const next = updated && membership ? { ...current, user: updated, activeBusiness: membership, activeBranch: membership.branches.find((b) => b.id === current.activeBranch?.id) || membership.branches[0] } : null
+      if (JSON.stringify(next) === JSON.stringify(current)) return current
+      const storage = localStorage.getItem(STORAGE_KEY) ? localStorage : sessionStorage
+      if (next) storage.setItem(STORAGE_KEY, JSON.stringify(next))
+      else { localStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(STORAGE_KEY) }
+      return next
+    })
+    window.addEventListener(STAFF_CHANGED, refresh)
+    window.addEventListener('storage', refresh)
+    return () => { window.removeEventListener(STAFF_CHANGED, refresh); window.removeEventListener('storage', refresh) }
+  }, [])
 
   const persistSession = (newSession: AuthSession, rememberMe = true) => {
     setSession(newSession)
@@ -122,7 +144,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await new Promise((resolve) => setTimeout(resolve, 600))
 
     const normalizedEmail = email.trim().toLowerCase()
-    const foundUser = DEMO_USERS[normalizedEmail]
+    const staff = storedStaffUser(normalizedEmail)
+    if (staff === null) {
+      setIsLoading(false)
+      return { success: false, error: 'Staff access is pending, expired, or revoked. Contact the business owner.' }
+    }
+    const foundUser = staff || DEMO_USERS[normalizedEmail]
 
     if (!foundUser) {
       if (password.length < 6) {
@@ -217,9 +244,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'Please enter a valid 6-digit verification code.' }
     }
 
-    const defaultBiz = pendingMfaUser.memberships[0]
+    const currentStaff = storedStaffUser(pendingMfaUser.email)
+    if (currentStaff === null) {
+      setPendingMfaUser(null)
+      setIsLoading(false)
+      return { success: false, error: 'Staff access is no longer active. Contact the business owner.' }
+    }
+    const verifiedUser = currentStaff || pendingMfaUser
+    const defaultBiz = verifiedUser.memberships[0]
     persistSession({
-      user: pendingMfaUser,
+      user: verifiedUser,
       activeBusiness: defaultBiz,
       activeBranch: defaultBiz.branches[0],
       token: `jwt_mock_${Date.now()}`,
@@ -261,7 +295,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const previewDemoAccount = (email: string) => {
-    const demoUser = DEMO_USERS[email]
+    const staff = storedStaffUser(email)
+    if (staff === null) throw new Error('This staff account is not active.')
+    const demoUser = staff || DEMO_USERS[email]
     if (!demoUser || !['owner@retailpos.gh', 'manager@retailpos.gh', 'cashier@retailpos.gh', 'stockkeeper@retailpos.gh'].includes(email)) throw new Error('Choose one of the available role demos.')
     setPendingMfaUser(null)
     persistSession({ user: demoUser, activeBusiness: demoUser.memberships[0], activeBranch: demoUser.memberships[0].branches[0], token: `jwt_mock_${Date.now()}` })
@@ -326,6 +362,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActiveTenant,
         previewDemoAccount,
         registerBusiness,
+        activateStaffSession: (staff) => {
+          const membership = staff.memberships[0]
+          persistSession({ user: staff, activeBusiness: membership, activeBranch: membership.branches[0], token: `jwt_mock_${Date.now()}` })
+        },
       }}
     >
       {children}

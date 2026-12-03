@@ -17,7 +17,7 @@ export function BranchesPage() {
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-  const { branches, planMaxShops, toggleArchiveBranch, getBranchArchiveBlockers, subscription, isCreationBlocked } =
+  const { branches, planMaxShops, currentPlan, toggleArchiveBranch, getBranchArchiveBlockers, subscription, isCreationBlocked } =
     useWorkspaceData()
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
@@ -165,7 +165,7 @@ export function BranchesPage() {
             </span>
           </div>
           <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-            Growth
+            {currentPlan.name}
           </span>
         </div>
       </div>

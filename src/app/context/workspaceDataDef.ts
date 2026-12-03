@@ -125,6 +125,7 @@ export interface BranchArchiveBlocker {
 export type StaffRole = 'Owner' | 'Branch Manager' | 'Stockkeeper' | 'Cashier'
 export type StaffStatus = 'Active' | 'Invited' | 'Expired' | 'Revoked'
 export interface StaffMember {
+  business?: import('../../features/auth/types').BusinessMembership
   id: string
   name: string
   email: string
@@ -188,6 +189,7 @@ export type AuditCategory =
   | 'Platform'
 
 export interface AuditEntry {
+  branchId?: string
   id: string
   timestamp: string
   category: AuditCategory
@@ -209,6 +211,10 @@ export type ExceptionType =
 export type ExceptionStatus = 'Open' | 'Under Review' | 'Resolved' | 'Dismissed'
 
 export interface ExceptionItem {
+  branchId?: string
+  relatedId?: string
+  actionPath?: string
+  history?: { status: ExceptionStatus; note: string; actor: string; at: string; outcome?: string }[]
   id: string
   type: ExceptionType
   severity: 'High' | 'Medium' | 'Low'
@@ -237,6 +243,7 @@ export interface PlatformBusinessAccount {
   activeShops: number
   maxShops: number
   activeTills: number
+  activeStaff?: number
   onlineTills: number
   pendingSyncEvents: number
   mrr: number
@@ -291,7 +298,7 @@ export interface WorkspaceDataContextValue {
     qty: number
     reason: string
     actor: string
-  }) => { ref: string; productName: string; branchName: string; newBalance: number; delta: number } | null
+  }) => { ref: string; productName: string; branchName: string; newBalance: number; delta: number; pendingApproval?: boolean } | null
 
   // Transfers
   transfers: StockTransfer[]
@@ -323,7 +330,7 @@ export interface WorkspaceDataContextValue {
   inviteStaff: (input: { name: string; email: string; role: StaffRole; branches: string[] }) => StaffMember
   updateStaff: (id: string, input: { name: string; role: StaffRole; branches: string[]; mfaEnabled: boolean }) => void
   resendStaffInvite: (id: string) => void
-  acceptStaffInvite: (id: string) => void
+  acceptStaffInvite: (id: string, name?: string) => StaffMember
   toggleRevokeStaff: (id: string) => StaffStatus | null
 
   // Subscription Lifecycle
@@ -341,7 +348,7 @@ export interface WorkspaceDataContextValue {
   logAudit: (entry: Omit<AuditEntry, 'id' | 'timestamp' | 'actor' | 'role'> & { actor?: string; role?: string }) => void
   exceptions: ExceptionItem[]
   addException: (item: Omit<ExceptionItem, 'id' | 'createdAt' | 'status'>) => ExceptionItem
-  resolveException: (id: string, decision: ExceptionStatus, note: string) => void
+  resolveException: (id: string, decision: ExceptionStatus, note: string, outcome?: string) => void
 
   // Platform Operator Console
   platformBusinesses: PlatformBusinessAccount[]

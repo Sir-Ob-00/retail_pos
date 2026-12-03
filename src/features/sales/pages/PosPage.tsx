@@ -173,7 +173,7 @@ function PosWorkspace() {
       : totalDue
   const changeDue = tender === 'Cash' ? roundCash(Math.max(0, parsedTendered - totalDue)) : 0
   const isCashShort = tender === 'Cash' && totalDue > 0 && parsedTendered < totalDue
-  const canComplete = sync.canCheckout && (!sync.offline || tender === 'Cash') && Boolean(activeShift) && cart.length > 0 && totalDue > 0 && !isCashShort && Number.isFinite(parsedTendered) && (!needsDiscountApproval || hasDiscountApproval)
+  const canComplete = !isCheckoutBlocked && sync.canCheckout && (!sync.offline || tender === 'Cash') && Boolean(activeShift) && cart.length > 0 && totalDue > 0 && !isCashShort && Number.isFinite(parsedTendered) && (!needsDiscountApproval || hasDiscountApproval)
 
   // Quick cash preset buttons (Exact + rounded bills)
   const cashPresets = (() => {
@@ -251,7 +251,7 @@ function PosWorkspace() {
     const updated = { ...completedSale, reprintCount: nextCount }
     setCompletedSale(updated)
     setReprintNotice(true)
-    printSaleReceipt(updated, currency)
+    printSaleReceipt(updated, currency, settings)
   }
 
   // Reusable Checkout Panel Content (Desktop right column + Mobile drawer)
@@ -501,7 +501,7 @@ function PosWorkspace() {
         <Alert variant="warning" className="mb-3.5 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>Subscription {subscription.status}:</strong> Checkout remains active during the grace window (until {subscription.graceEndsAt}), after which till checkout will lock.
+              <strong>Subscription {subscription.status}:</strong> Checkout remains active during the grace window (until {new Date(subscription.graceEndsAt).toLocaleString()}), after which till checkout will lock. New shops, staff, and tills are paused.
             </span>
             <Link to="/subscriptions" className="font-bold underline shrink-0">
               Review billing →

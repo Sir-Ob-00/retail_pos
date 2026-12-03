@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { ROLE_LABELS } from '../../features/auth/lib/permissions'
+import { expireSupportSessions } from '../../features/platform/lib/supportAccess'
+import { acceptStaffInvitation, expireStaffInvites, STAFF_CHANGED } from '../../features/staff/lib/staffAccess'
+import { advanceSubscription, checkoutBlocked, expansionBlocked, planLimitError, requireExpansion, selectSubscriptionStatus } from '../../features/subscriptions/lib/lifecycle'
+import { canReadAudit, decideException, demoAuditEntries, liveExceptions } from '../../features/audit/lib/reviews'
+import { requestApproval } from '../../features/demo/lib/approvals'
+import { postManualStockMovement } from '../../features/inventory/context/stockLedger'
+import { requireCapability } from '../../features/auth/lib/permissions'
+import { branchArchiveBlockers, canonicalBranchId } from '../../features/branches/lib/archive'
+import { advanceTransfer } from '../../features/demo/lib/operations'
 import { useDemo } from '../../features/demo/context/useDemo'
 import { DEMO_STORAGE_KEY } from '../../features/demo/sync/persistence'
 import { PRODUCT_IMAGES, STAFF_AVATARS } from '../../shared/lib/productImages'
@@ -498,6 +507,7 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     activeShops: 2,
     maxShops: 3,
     activeTills: 3,
+    activeStaff: 5,
     onlineTills: 2,
     pendingSyncEvents: 6,
     mrr: 1150,
@@ -518,6 +528,7 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     activeShops: 6,
     maxShops: 10,
     activeTills: 14,
+    activeStaff: 28,
     onlineTills: 14,
     pendingSyncEvents: 0,
     mrr: 2800,
@@ -538,6 +549,7 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     activeShops: 1,
     maxShops: 1,
     activeTills: 2,
+    activeStaff: 4,
     onlineTills: 1,
     pendingSyncEvents: 12,
     mrr: 450,
@@ -558,6 +570,7 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     activeShops: 2,
     maxShops: 3,
     activeTills: 2,
+    activeStaff: 4,
     onlineTills: 2,
     pendingSyncEvents: 0,
     mrr: 0,
@@ -606,10 +619,10 @@ function defaultWorkspace(): PersistedWorkspace {
     deliveries: INITIAL_DELIVERIES,
     transfers: INITIAL_TRANSFERS,
     branches: INITIAL_BRANCHES,
-    staff: INITIAL_STAFF,
+    staff: expireStaffInvites(INITIAL_STAFF),
     subscription: INITIAL_SUBSCRIPTION,
     auditLogs: INITIAL_AUDIT_LOGS,
-    exceptions: INITIAL_EXCEPTIONS,
+    exceptions: INITIAL_EXCEPTIONS.filter((e) => e.status === 'Resolved' || e.status === 'Dismissed'),
     platformBusinesses: INITIAL_PLATFORM_BUSINESSES,
     supportSessions: [],
   }
@@ -622,17 +635,18 @@ function loadWorkspace(): PersistedWorkspace {
     if (!raw) return defaultWorkspace()
     const parsed = JSON.parse(raw) as Partial<PersistedWorkspace>
     const base = defaultWorkspace()
+    const subscription = advanceSubscription(parsed.subscription ?? base.subscription)
     return {
       tills: parsed.tills ?? base.tills,
       deliveries: parsed.deliveries ?? base.deliveries,
       transfers: parsed.transfers ?? base.transfers,
       branches: parsed.branches ?? base.branches,
-      staff: parsed.staff ?? base.staff,
-      subscription: parsed.subscription ?? base.subscription,
+      staff: expireStaffInvites(parsed.staff ?? base.staff),
+      subscription,
       auditLogs: parsed.auditLogs ?? base.auditLogs,
-      exceptions: parsed.exceptions ?? base.exceptions,
-      platformBusinesses: parsed.platformBusinesses ?? base.platformBusinesses,
-      supportSessions: parsed.supportSessions ?? base.supportSessions,
+      exceptions: (parsed.exceptions ?? base.exceptions).filter((e) => !['EXC-401', 'EXC-402', 'EXC-403'].includes(e.id) || Boolean(e.decisionNote || e.history?.length)),
+      platformBusinesses: (parsed.platformBusinesses ?? base.platformBusinesses).map((b) => b.id === 'biz_apex_01' ? { ...b, status: subscription.status, healthStatus: checkoutBlocked(subscription.status) ? 'Critical' : expansionBlocked(subscription.status) ? 'Degraded' : 'Healthy' } : b),
+      supportSessions: expireSupportSessions(parsed.supportSessions ?? base.supportSessions),
     }
   } catch {
     return defaultWorkspace()
@@ -658,8 +672,28 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   const [ws, setWs] = useState<PersistedWorkspace>(loadWorkspace)
 
   useEffect(() => {
+    const expire = () => setWs((prev) => {
+      const supportSessions = expireSupportSessions(prev.supportSessions)
+      const staff = expireStaffInvites(prev.staff)
+      const subscription = advanceSubscription(prev.subscription)
+      if (supportSessions === prev.supportSessions && staff === prev.staff && subscription === prev.subscription) return prev
+      return {
+        ...prev, supportSessions, staff, subscription,
+        platformBusinesses: subscription === prev.subscription ? prev.platformBusinesses : prev.platformBusinesses.map((b) => b.id === 'biz_apex_01' ? { ...b, status: subscription.status, healthStatus: subscription.status === 'Suspended' ? 'Critical' : 'Degraded' } : b),
+      }
+    })
+    const timer = window.setInterval(expire, 1000)
+    window.addEventListener('focus', expire)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', expire)
+    }
+  }, [])
+
+  useEffect(() => {
     try {
       window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(ws))
+      window.dispatchEvent(new Event(STAFF_CHANGED))
     } catch {
       // ignore storage quota errors
     }
@@ -669,6 +703,16 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   const currentRole = session?.activeBusiness.role
     ? ROLE_LABELS[session.activeBusiness.role]
     : 'Business owner'
+
+  const reviewCases = useMemo(() => {
+    const cases = new Map(liveExceptions(demoState).map((item) => [item.id, item]))
+    for (const item of ws.exceptions) cases.set(item.id, { ...cases.get(item.id), ...item, details: cases.get(item.id)?.details || item.details, actionPath: cases.get(item.id)?.actionPath || item.actionPath })
+    return [...cases.values()]
+  }, [demoState, ws.exceptions])
+  const visibleAudit = useMemo(() => [...ws.auditLogs, ...demoAuditEntries(demoState)]
+    .filter((item) => canReadAudit(item, session?.activeBusiness))
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)), [ws.auditLogs, demoState, session?.activeBusiness])
+  const visibleExceptions = reviewCases.filter((item) => canReadAudit(item, session?.activeBusiness))
 
   const logAudit = useCallback(
     (
@@ -698,10 +742,8 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     () => SUBSCRIPTION_PLANS.find((p) => p.id === ws.subscription.planId) || SUBSCRIPTION_PLANS[1],
     [ws.subscription.planId],
   )
-  const isCheckoutBlocked =
-    ws.subscription.status === 'Suspended' || ws.subscription.status === 'Cancelled'
-  const isCreationBlocked =
-    ws.subscription.status === 'Suspended' || ws.subscription.status === 'Cancelled'
+  const isCheckoutBlocked = checkoutBlocked(ws.subscription.status)
+  const isCreationBlocked = expansionBlocked(ws.subscription.status)
 
   // Live catalogue bridged from DemoProvider (includes newly created products + live stock totals)
   const catalogue: CatalogueItem[] = useMemo(() => {
@@ -762,8 +804,8 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   // Live branch open shift counts derived from DemoProvider shifts
   const branches: BranchRow[] = useMemo(() => {
     return ws.branches.map((b) => {
-      const openShiftsCount = demoState.shifts.filter((s) => !s.closedAt && s.branchId === b.id).length
-      const activeTillsCount = ws.tills.filter((t) => t.branchId === b.id && t.status !== 'Revoked').length
+      const openShiftsCount = demoState.shifts.filter((s) => !s.closedAt && canonicalBranchId(s.branchId) === canonicalBranchId(b.id)).length
+      const activeTillsCount = ws.tills.filter((t) => canonicalBranchId(t.branchId) === canonicalBranchId(b.id) && t.status !== 'Revoked').length
       const assignedStaffCount = ws.staff.filter(
         (s) => s.status === 'Active' && s.branches.includes(b.name),
       ).length
@@ -778,6 +820,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Tills ---
   const enrolTill: WorkspaceDataContextValue['enrolTill'] = (input) => {
+    requireExpansion(ws.subscription, ws.tills.filter((t) => t.status !== 'Revoked').length, currentPlan.maxTills, 'tills')
     const num = String(ws.tills.length + 1).padStart(2, '0')
     const shortPrefix = input.branchCode.split('-')[0] || 'POS'
     const newTill: TillDevice = {
@@ -814,7 +857,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         t.id === tillId
           ? {
               ...t,
-              status: 'Online',
+              status: t.status === 'Revoked' ? 'Revoked' : 'Online',
               lastSync: 'Just now',
               ackedToday: t.ackedToday + t.queuedEvents,
               queuedEvents: 0,
@@ -835,13 +878,14 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const toggleRevokeTill = (tillId: string): TillStatus => {
-    let nextStatus: TillStatus = 'Revoked'
     const target = ws.tills.find((t) => t.id === tillId)
+    if (!target) throw new Error('Till not found.')
+    const nextStatus: TillStatus = target.status === 'Revoked' ? 'Online' : 'Revoked'
+    if (target?.status === 'Revoked') requireExpansion(ws.subscription, ws.tills.filter((t) => t.status !== 'Revoked').length, currentPlan.maxTills, 'tills')
     setWs((prev) => ({
       ...prev,
       tills: prev.tills.map((t) => {
         if (t.id !== tillId) return t
-        nextStatus = t.status === 'Revoked' ? 'Online' : 'Revoked'
         return {
           ...t,
           status: nextStatus,
@@ -1177,75 +1221,15 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     actor,
   }) => {
     const target = demoState.balances.find((b) => b.id === balanceId)
-    if (!target) return null
-    const delta = mode === 'receive' ? Math.abs(qty) : qty
-    const newBalance = target.onHand + delta
-    const ref = `${mode === 'receive' ? 'RCV' : 'ADJ'}-${Math.floor(1000 + Math.random() * 9000)}`
-    const movementType =
-      mode === 'receive'
-        ? ('Received' as const)
-        : reason.toLowerCase().includes('damag')
-          ? ('Damaged' as const)
-          : ('Adjusted' as const)
-
-    demoMutate((current) => ({
-      ...current,
-      balances: current.balances.map((b) =>
-        b.id === balanceId
-          ? { ...b, onHand: Math.max(0, newBalance), revision: b.revision + 1, initialized: true }
-          : b,
-      ),
-      movements: [
-        {
-          ref,
-          branchId: target.branchId,
-          branchName: target.branchName,
-          productName: target.productName,
-          sku: target.sku,
-          image: target.image,
-          type: movementType,
-          qtyChange: delta,
-          balanceAfter: Math.max(0, newBalance),
-          actor,
-          time: 'Just now',
-          reason,
-        },
-        ...current.movements,
-      ],
-    }))
-
-    logAudit({
-      category: 'Stock',
-      action: mode === 'receive' ? 'Stock Received' : 'Stock Adjusted',
-      summary: `${delta > 0 ? '+' : ''}${delta} × ${target.productName} at ${target.branchName} (${reason})`,
-      actor,
-      branchName: target.branchName,
-      entityRef: ref,
-    })
-
-    if (mode === 'adjust' && (newBalance < 0 || Math.abs(delta) >= 5)) {
-      const exc: ExceptionItem = {
-        id: `EXC-${Date.now().toString().slice(-4)}`,
-        type: newBalance < 0 ? 'Negative Stock' : 'Manual Adjustment',
-        severity: newBalance < 0 ? 'High' : 'Medium',
-        status: 'Open',
-        branchName: target.branchName,
-        referenceId: ref,
-        summary: `${newBalance < 0 ? 'Negative stock triggered' : 'Large manual adjustment'} on ${target.productName} (${delta > 0 ? '+' : ''}${delta})`,
-        details: `Reason recorded by ${actor}: "${reason}".`,
-        createdAt: new Date().toISOString(),
-        reportedBy: actor,
-      }
-      setWs((prev) => ({ ...prev, exceptions: [exc, ...prev.exceptions] }))
-    }
-
-    return {
-      ref,
-      productName: target.productName,
-      branchName: target.branchName,
-      newBalance: Math.max(0, newBalance),
-      delta,
-    }
+    if (!target) throw new Error('Select an available stock balance.')
+    const ref = `${mode === 'adjust' ? 'APR' : 'RCV'}-${crypto.randomUUID()}`
+    const movementType = reason.toLowerCase().includes('damag') ? 'Damaged' as const : 'Adjusted' as const
+    const at = new Date().toISOString()
+    demoMutate((current, acting) => mode === 'adjust'
+      ? requestApproval(current, { id: ref, branchId: target.branchId, summary: `Stock adjustment: ${target.productName} (${qty > 0 ? '+' : ''}${qty})`, reason, payload: { kind: 'stock_adjustment', balanceId, delta: qty, revision: target.revision, movementType } }, acting, at)
+      : { ...current, ...postManualStockMovement(current, { id: ref, balanceId, delta: qty, type: 'Received', reason }, acting, at) })
+    if (mode === 'receive') logAudit({ category: 'Stock', action: 'Stock Received', summary: `${qty} ? ${target.productName}`, actor, branchId: target.branchId, branchName: target.branchName, entityRef: ref, details: reason })
+    return { ref, productName: target.productName, branchName: target.branchName, newBalance: mode === 'adjust' ? target.onHand : target.onHand + qty, delta: qty, pendingApproval: mode === 'adjust' }
   }
 
   // --- Transfers ---
@@ -1276,6 +1260,12 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const dispatchTransfer = (id: string) => {
+    if (demoState.transfers.some((t) => t.id === id)) {
+      demoMutate((current, acting) => advanceTransfer(current, id, 'dispatch', acting, new Date().toISOString()))
+      const live = demoState.transfers.find((t) => t.id === id)!
+      logAudit({ category: 'Stock', action: 'Transfer Dispatched', summary: `${id}: ${live.dispatchedQty} units dispatched`, branchId: live.fromBranchId, branchName: live.fromBranch, entityRef: id })
+      return
+    }
     const trf = ws.transfers.find((t) => t.id === id)
     setWs((prev) => ({
       ...prev,
@@ -1295,8 +1285,16 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const receiveTransfer = (id: string, acceptedQty: number) => {
+    const live = demoState.transfers.find((t) => t.id === id)
+    if (live) {
+      demoMutate((current, acting) => advanceTransfer(current, id, 'receive', acting, new Date().toISOString(), acceptedQty))
+      const shortfall = live.dispatchedQty - acceptedQty
+      logAudit({ category: 'Stock', action: shortfall > 0 ? 'Transfer Shortfall Recorded' : 'Transfer Received', summary: `${id}: accepted ${acceptedQty}/${live.dispatchedQty} units`, branchId: live.toBranchId, branchName: live.toBranch, entityRef: id })
+      return { isShortfall: shortfall > 0, shortfall }
+    }
     const target = ws.transfers.find((t) => t.id === id)
     if (!target) return { isShortfall: false, shortfall: 0 }
+    if (!Number.isSafeInteger(acceptedQty) || acceptedQty < 0 || acceptedQty > target.dispatchedQty) throw new Error('Enter a whole received quantity between zero and the dispatched quantity.')
     const isShortfall = acceptedQty < target.dispatchedQty
     const shortfall = Math.max(0, target.dispatchedQty - acceptedQty)
     setWs((prev) => ({
@@ -1323,6 +1321,12 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const resolveShortfall = (id: string) => {
+    const live = demoState.transfers.find((t) => t.id === id)
+    if (live) {
+      demoMutate((current, acting) => advanceTransfer(current, id, 'writeoff', acting, new Date().toISOString()))
+      logAudit({ category: 'Exceptions', action: 'Shortfall Reconciled', summary: `${id}: shortfall written off`, branchId: live.toBranchId, branchName: live.toBranch, entityRef: id })
+      return
+    }
     const target = ws.transfers.find((t) => t.id === id)
     setWs((prev) => ({
       ...prev,
@@ -1346,52 +1350,13 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     (branchId: string): BranchArchiveBlocker[] => {
       const branch = ws.branches.find((b) => b.id === branchId)
       if (!branch) return []
-      const blockers: BranchArchiveBlocker[] = []
-
-      const openShifts = demoState.shifts.filter((s) => !s.closedAt && s.branchId === branchId)
-      if (openShifts.length > 0) {
-        blockers.push({
-          kind: 'open_shift',
-          label: `${openShifts.length} open cashier shift${openShifts.length > 1 ? 's' : ''}`,
-          detail: `Close active shift (${openShifts[0].id}) before archiving this shop.`,
-          resolveHref: '/pos',
-        })
-      }
-
-      const unresolvedTransfers = ws.transfers.filter(
-        (t) =>
-          (t.fromBranch === branch.name || t.toBranch === branch.name) &&
-          (t.status === 'Draft' || t.status === 'Dispatched' || t.status === 'Shortfall'),
-      )
-      if (unresolvedTransfers.length > 0) {
-        blockers.push({
-          kind: 'unresolved_transfer',
-          label: `${unresolvedTransfers.length} unresolved stock transfer${unresolvedTransfers.length > 1 ? 's' : ''}`,
-          detail: `Complete or reconcile ${unresolvedTransfers.map((t) => t.id).join(', ')}.`,
-          resolveHref: '/inventory/transfers',
-        })
-      }
-
-      const queuedTills = ws.tills.filter(
-        (t) => t.branchId === branchId && t.status !== 'Revoked' && t.queuedEvents > 0,
-      )
-      const pendingOutbox = demoState.outbox.filter((e) => e.branchId === branchId)
-      const totalQueued = queuedTills.reduce((sum, t) => sum + t.queuedEvents, 0) + pendingOutbox.length
-      if (totalQueued > 0) {
-        blockers.push({
-          kind: 'pending_till_sync',
-          label: `${totalQueued} pending till transaction${totalQueued > 1 ? 's' : ''}`,
-          detail: `Sync ${queuedTills.map((t) => t.code).join(', ') || 'branch tills'} so no offline sales are lost.`,
-          resolveHref: '/tills',
-        })
-      }
-
-      return blockers
+      return branchArchiveBlockers(branch, demoState, ws.transfers, ws.tills)
     },
-    [ws.branches, ws.transfers, ws.tills, demoState.shifts, demoState.outbox],
+    [ws.branches, ws.transfers, ws.tills, demoState],
   )
 
   const addBranch: WorkspaceDataContextValue['addBranch'] = (input) => {
+    requireExpansion(ws.subscription, ws.branches.filter((b) => b.status === 'Active').length, currentPlan.maxShops, 'shops')
     const created: BranchRow = {
       id: `br_${Date.now()}`,
       name: input.name,
@@ -1457,19 +1422,11 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       return { ok: true, message: `${branch.name} archived.` }
     }
 
-    // Reactivating archived branch — enforce subscription status & plan shop cap
-    if (isCreationBlocked) {
-      return {
-        ok: false,
-        message: `Subscription is ${ws.subscription.status}. Restore an active subscription before reactivating shops.`,
-      }
-    }
-    const activeCount = ws.branches.filter((b) => b.status === 'Active').length
-    if (activeCount >= currentPlan.maxShops) {
-      return {
-        ok: false,
-        message: `Plan limit reached (${activeCount}/${currentPlan.maxShops} active shops on ${currentPlan.name}). Upgrade your plan to reactivate ${branch.name}.`,
-      }
+    // Reactivation consumes a shop entitlement just like creating a shop.
+    try {
+      requireExpansion(ws.subscription, ws.branches.filter((b) => b.status === 'Active').length, currentPlan.maxShops, 'shops')
+    } catch (cause) {
+      return { ok: false, message: cause instanceof Error ? cause.message : 'Unable to reactivate shop.' }
     }
 
     setWs((prev) => ({
@@ -1488,6 +1445,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Staff Administration ---
   const inviteStaff: WorkspaceDataContextValue['inviteStaff'] = (input) => {
+    requireExpansion(ws.subscription, expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length, currentPlan.maxStaff, 'staff')
     const now = new Date()
     const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
     const member: StaffMember = {
@@ -1496,6 +1454,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       email: input.email,
       avatar: STAFF_AVATARS.grace,
       role: input.role,
+      business: session?.activeBusiness,
       branches: input.branches,
       mfaEnabled: false,
       status: 'Invited',
@@ -1517,7 +1476,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     const existing = ws.staff.find((s) => s.id === id)
     setWs((prev) => ({
       ...prev,
-      staff: prev.staff.map((s) => (s.id === id ? { ...s, ...input } : s)),
+      staff: prev.staff.map((s) => (s.id === id ? { ...s, ...input, business: s.business || session?.activeBusiness } : s)),
     }))
     logAudit({
       category: 'Staff',
@@ -1530,6 +1489,10 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   const resendStaffInvite = (id: string) => {
     const existing = ws.staff.find((s) => s.id === id)
+    if (!existing || !['Invited', 'Expired'].includes(existing.status)) return
+    const effectiveStaff = expireStaffInvites(ws.staff)
+    const reserved = effectiveStaff.find((s) => s.id === id)?.status === 'Invited'
+    requireExpansion(ws.subscription, effectiveStaff.filter((s) => s.status === 'Active' || s.status === 'Invited').length, currentPlan.maxStaff, 'staff', reserved ? 0 : 1)
     const now = new Date()
     const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
     setWs((prev) => ({
@@ -1551,13 +1514,15 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const acceptStaffInvite = (id: string) => {
+  const acceptStaffInvite = (id: string, name?: string): StaffMember => {
     const existing = ws.staff.find((s) => s.id === id)
+    const accepted = acceptStaffInvitation(existing, name)
+    requireExpansion(ws.subscription, expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length, currentPlan.maxStaff, 'staff', 0)
     setWs((prev) => ({
       ...prev,
       staff: prev.staff.map((s) =>
         s.id === id
-          ? { ...s, status: 'Active', acceptedAt: new Date().toISOString() }
+          ? accepted
           : s,
       ),
     }))
@@ -1570,11 +1535,13 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         entityRef: existing.email,
       })
     }
+    return accepted
   }
 
   const toggleRevokeStaff = (id: string): StaffStatus | null => {
     const target = ws.staff.find((s) => s.id === id)
     if (!target || target.role === 'Owner') return null
+    if (target.status === 'Revoked') requireExpansion(ws.subscription, expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length, currentPlan.maxStaff, 'staff')
     const nextStatus: StaffStatus = target.status === 'Revoked' ? 'Active' : 'Revoked'
     setWs((prev) => ({
       ...prev,
@@ -1595,28 +1562,12 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId)
     if (!plan) return { ok: false, message: 'Plan not found.' }
 
-    const activeShopsCount = ws.branches.filter((b) => b.status === 'Active').length
-    const activeTillsCount = ws.tills.filter((t) => t.status !== 'Revoked').length
-    const activeStaffCount = ws.staff.filter((s) => s.status === 'Active' || s.status === 'Invited').length
-
-    if (activeShopsCount > plan.maxShops) {
-      return {
-        ok: false,
-        message: `Cannot switch to ${plan.name} (${plan.maxShops} shop max) while ${activeShopsCount} shops are active. Archive extra shops first.`,
-      }
-    }
-    if (activeTillsCount > plan.maxTills) {
-      return {
-        ok: false,
-        message: `Cannot switch to ${plan.name} (${plan.maxTills} till max) while ${activeTillsCount} tills are active.`,
-      }
-    }
-    if (activeStaffCount > plan.maxStaff) {
-      return {
-        ok: false,
-        message: `Cannot switch to ${plan.name} (${plan.maxStaff} staff max) while ${activeStaffCount} staff accounts are active.`,
-      }
-    }
+    const error = planLimitError(plan, {
+      shops: ws.branches.filter((b) => b.status === 'Active').length,
+      tills: ws.tills.filter((t) => t.status !== 'Revoked').length,
+      staff: expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length,
+    })
+    if (error) return { ok: false, message: error }
 
     setWs((prev) => ({
       ...prev,
@@ -1650,7 +1601,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   const setSubscriptionStatus = (status: SubscriptionStatus, reason?: string) => {
     setWs((prev) => ({
       ...prev,
-      subscription: { ...prev.subscription, status, statusReason: reason },
+      subscription: selectSubscriptionStatus(prev.subscription, status, reason),
       platformBusinesses: prev.platformBusinesses.map((b) =>
         b.id === 'biz_apex_01'
           ? {
@@ -1677,48 +1628,23 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Exceptions ---
   const addException: WorkspaceDataContextValue['addException'] = (item) => {
-    const created: ExceptionItem = {
-      ...item,
-      id: `EXC-${Date.now().toString().slice(-4)}`,
-      createdAt: new Date().toISOString(),
-      status: 'Open',
-    }
+    requireCapability(session?.activeBusiness.role, 'sales.view')
+    if (item.type !== 'Disputed Sale') throw new Error('Stock and sync exceptions are generated from their source records.')
+    const sale = demoState.sales.find((s) => s.id === item.referenceId)
+    if (!sale || !session?.activeBusiness.branches.some((b) => b.id === sale.branchId) || (session.activeBusiness.role === 'cashier' && sale.cashierId !== user?.id)) throw new Error('This sale is outside your assigned access.')
+    if (!item.details.trim()) throw new Error('Record the customer dispute reason.')
+    if (reviewCases.some((e) => e.type === 'Disputed Sale' && e.referenceId === sale.id && ['Open', 'Under Review'].includes(e.status))) throw new Error('This sale already has an open dispute.')
+    const created: ExceptionItem = { ...item, id: `EXC-${crypto.randomUUID()}`, branchId: sale.branchId, branchName: sale.branchName, relatedId: sale.id, actionPath: `/sales?receipt=${encodeURIComponent(sale.id)}`, reportedBy: currentActor, createdAt: new Date().toISOString(), status: 'Open', history: [] }
     setWs((prev) => ({ ...prev, exceptions: [created, ...prev.exceptions] }))
-    logAudit({
-      category: 'Exceptions',
-      action: 'Exception Flagged',
-      summary: `[${created.type}] ${created.summary}`,
-      branchName: created.branchName,
-      entityRef: created.referenceId,
-    })
+    logAudit({ category: 'Exceptions', action: 'Sale Dispute Reported', summary: created.summary, branchId: sale.branchId, branchName: sale.branchName, entityRef: sale.id, details: item.details.trim() })
     return created
   }
 
-  const resolveException = (id: string, decision: ExceptionStatus, note: string) => {
-    const target = ws.exceptions.find((e) => e.id === id)
-    setWs((prev) => ({
-      ...prev,
-      exceptions: prev.exceptions.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              status: decision,
-              decisionNote: note,
-              resolvedBy: currentActor,
-              resolvedAt: new Date().toISOString(),
-            }
-          : e,
-      ),
-    }))
-    if (target) {
-      logAudit({
-        category: 'Exceptions',
-        action: `Exception ${decision}`,
-        summary: `${target.id} (${target.type}) marked ${decision}: ${note}`,
-        branchName: target.branchName,
-        entityRef: target.referenceId,
-      })
-    }
+  const resolveException = (id: string, decision: ExceptionStatus, note: string, outcome?: string) => {
+    const target = reviewCases.find((e) => e.id === id)
+    const updated = decideException(target, decision, note, outcome, demoState, session?.activeBusiness, currentActor, new Date().toISOString())
+    setWs((prev) => ({ ...prev, exceptions: [updated, ...prev.exceptions.filter((e) => e.id !== id)] }))
+    logAudit({ category: 'Exceptions', action: `Exception ${decision}`, summary: `${updated.id} (${updated.type}) marked ${decision}`, branchId: updated.branchId, branchName: updated.branchName, entityRef: updated.referenceId, details: `${outcome ? `${outcome}: ` : ''}${note.trim()}` })
   }
 
   // --- Platform Operator Console ---
@@ -1731,6 +1657,17 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     const nextPlan = patch.planId
       ? SUBSCRIPTION_PLANS.find((p) => p.id === patch.planId)
       : undefined
+    if (patch.planId && !nextPlan) throw new Error('Plan not found.')
+    if (target && nextPlan) {
+      const oldPlan = SUBSCRIPTION_PLANS.find((p) => p.id === target.planId)
+      if (id !== 'biz_apex_01' && target.activeStaff === undefined && oldPlan && nextPlan.maxStaff < oldPlan.maxStaff) throw new Error('Staff usage is unavailable for this account; cannot verify the downgrade.')
+      const error = planLimitError(nextPlan, id === 'biz_apex_01' ? {
+        shops: ws.branches.filter((b) => b.status === 'Active').length,
+        tills: ws.tills.filter((t) => t.status !== 'Revoked').length,
+        staff: expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length,
+      } : { shops: target.activeShops, tills: target.activeTills, staff: target.activeStaff ?? 0 })
+      if (error) throw new Error(error)
+    }
 
     setWs((prev) => ({
       ...prev,
@@ -1752,7 +1689,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       subscription:
         id === 'biz_apex_01'
           ? {
-              ...prev.subscription,
+              ...selectSubscriptionStatus(prev.subscription, patch.status ?? prev.subscription.status, reason),
               planId: patch.planId ?? prev.subscription.planId,
               status: patch.status ?? prev.subscription.status,
               statusReason: reason || prev.subscription.statusReason,
@@ -1852,7 +1789,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         deliveries: ws.deliveries,
         receiveDelivery,
         postStockMovement,
-        transfers: ws.transfers,
+        transfers: [...new Map([...ws.transfers, ...demoState.transfers].map((t) => [t.id, t])).values()],
         createTransfer,
         dispatchTransfer,
         receiveTransfer,
@@ -1879,9 +1816,9 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         setSubscriptionPlan,
         setSubscriptionBillingCycle,
         setSubscriptionStatus,
-        auditLogs: ws.auditLogs,
+        auditLogs: visibleAudit,
         logAudit,
-        exceptions: ws.exceptions,
+        exceptions: visibleExceptions,
         addException,
         resolveException,
         platformBusinesses: ws.platformBusinesses,

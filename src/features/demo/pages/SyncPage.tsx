@@ -10,7 +10,7 @@ export function SyncPage() {
   const { state, mutate, persistenceError } = useDemo()
   const { session } = useAuth()
   const [params] = useSearchParams()
-  const requested = state.outbox.find((e) => e.payload.sale?.id === params.get('review'))?.tillCode
+  const requested = state.tills.find((t) => t.code === params.get('till'))?.code || state.outbox.find((e) => e.payload.sale?.id === params.get('review'))?.tillCode
   const [selected, setSelected] = useState(requested ?? '')
   const branch = session?.activeBranch ?? session?.activeBusiness.branches[0]
   const till = state.tills.find((t) => t.code === selected) ?? state.tills.find((t) => t.branchId === branch?.id) ?? state.tills[0]

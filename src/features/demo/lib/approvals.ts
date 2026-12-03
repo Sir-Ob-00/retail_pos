@@ -39,7 +39,7 @@ export function reviewApproval(state: DemoState, id: string, decision: 'approve'
   if (!request || !actor.branchIds.includes(request.branchId)) throw new Error('This request is outside your assigned shop access.')
   if (request.status !== 'Pending') throw new Error('This request has already been reviewed.')
   if (request.requestedById === actor.id) throw new Error('A different manager must review your request.')
-  if (decision === 'reject' && !note.trim()) throw new Error('Give a reason for rejecting this request.')
+  if (!note.trim()) throw new Error('Give a reason for the review decision.')
   let next = state
   let status: ApprovalRequest['status'] = decision === 'approve' ? 'Approved' : 'Rejected'
   if (decision === 'approve' && request.payload.kind === 'stock_adjustment') {

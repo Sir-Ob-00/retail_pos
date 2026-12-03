@@ -101,7 +101,7 @@ export function ReceiveDeliveryPage() {
       prod,
       qty: Number.isFinite(qty) ? qty : 0,
       cost: Number.isFinite(cost) ? cost : 0,
-      lineTotal: (Number.isFinite(qty) ? qty : 0) * (Number.isFinite(cost) ? cost : 0),
+      lineTotal: Number(((Number.isFinite(qty) ? qty : 0) * (Number.isFinite(cost) ? cost : 0)).toFixed(2)),
     }
   })
 
@@ -141,22 +141,6 @@ export function ReceiveDeliveryPage() {
       }
     }
 
-    // Merge duplicate product lines if user selected same product twice
-    const mergedMap = new Map<string, { productId: string; quantity: number; unitCost: number }>()
-    for (const l of parsedLines) {
-      const existing = mergedMap.get(l.productId)
-      if (existing) {
-        existing.quantity += l.qty
-        existing.unitCost = l.cost
-      } else {
-        mergedMap.set(l.productId, {
-          productId: l.productId,
-          quantity: l.qty,
-          unitCost: l.cost,
-        })
-      }
-    }
-
     const delivery = receiveDelivery({
       supplier,
       deliveryReference: deliveryReference.trim(),
@@ -164,7 +148,11 @@ export function ReceiveDeliveryPage() {
       branchName: selectedBranch.name,
       notes,
       actor: user?.fullName || 'Store Manager',
-      lines: Array.from(mergedMap.values()),
+      lines: parsedLines.map((line) => ({
+        productId: line.productId,
+        quantity: line.qty,
+        unitCost: line.cost,
+      })),
     })
 
     navigate(`/inventory/deliveries/${delivery.id}`, {
@@ -421,7 +409,7 @@ export function ReceiveDeliveryPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-ink-muted">Distinct Products</span>
-                <span className="font-semibold tabular-nums text-ink">{lines.length}</span>
+                <span className="font-semibold tabular-nums text-ink">{new Set(lines.map((line) => line.productId).filter(Boolean)).size}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-ink-muted">Total Units</span>

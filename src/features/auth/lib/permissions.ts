@@ -25,7 +25,7 @@ export const landingPath = (role?: UserRole) => role === 'cashier' ? '/pos' : ro
 const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/dashboard': 'all', '/pos': 'checkout', '/sales': 'sales.view', '/catalogue': 'stock.read',
   '/catalogue/new': 'catalogue.write', '/catalogue/import': 'catalogue.write',
-  '/inventory': 'stock.read', '/inventory/receive': 'stock.receive', '/inventory/adjust': 'stock.adjust',
+  '/inventory': 'stock.read', '/inventory/receive': 'stock.receive', '/inventory/adjust': 'stock.prepare',
   '/inventory/opening-stock': 'stock.prepare', '/inventory/counts': 'stock.prepare',
   '/inventory/transfers': 'transfer', '/inventory/transfers/new': 'transfer',
   '/reports': 'reports', '/tills': 'tills.view', '/tills/new': 'tills.manage',
@@ -52,5 +52,6 @@ export function canVisit(role: UserRole | undefined, path: string) {
   const capability = resolveRouteCapability(normalized)
   if (capability === 'all') return true
   if (capability === 'stock.read') return role !== 'cashier'
+  if (normalized === '/platform' || normalized.startsWith('/platform/')) return role === 'platform_operator' && Boolean(capability)
   return capability ? can(role, capability) : false
 }
