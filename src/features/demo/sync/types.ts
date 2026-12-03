@@ -25,6 +25,7 @@ export interface DemoTill {
   catalogue: DemoProduct[]
   cachedStock: Record<string, number>
   permits: Record<string, { id: string; issuedAt: string; expiresAt: string }>
+  businessConfig?: { currency: string; timezone: string }
   taxConfig?: { taxRatePercent: number; taxIncludedInPrice: boolean }
 }
 export interface DemoOutboxEvent {

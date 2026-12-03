@@ -15,6 +15,7 @@ import {
   SlidersIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
 import { formatMoney } from '../../sales/data/mockSales'
 
 type CatalogueTab = 'all' | 'active' | 'low' | 'retired'
@@ -24,15 +25,16 @@ export function CataloguePage() {
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { catalogue, toggleProductStatus } = useWorkspaceData()
+  const { catalogue, catalogueCategories, toggleProductStatus } = useWorkspaceData()
   const currency = session?.activeBusiness.currency || 'GHS'
 
-  const [categoryFilter, setCategoryFilter] = useState<'all' | CategoryType>('all')
+  const [categorySelection, setCategoryFilter] = useState<'all' | CategoryType>('all')
+  const categoryFilter = categorySelection === 'all' || catalogue.some((p) => p.category === categorySelection) ? categorySelection : 'all'
   const [activeTab, setActiveTab] = useState<CatalogueTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info' | 'warning'; message: string } | null>(
     navNotice ? { variant: 'success', message: navNotice } : null,
   )
 
@@ -77,7 +79,9 @@ export function CataloguePage() {
   )
 
   const handleToggleStatus = (item: CatalogueItem) => {
-    const next = toggleProductStatus(item.id)
+    let next
+    try { next = toggleProductStatus(item.id) }
+    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to change product status.' }); return }
     setFeedback({ variant: 'info', message: `${item.name} marked as ${next}.` })
   }
 
@@ -146,10 +150,7 @@ export function CataloguePage() {
             className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-3 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs focus:border-primary focus:outline-none cursor-pointer"
           >
             <option value="all">All Categories</option>
-            <option value="Laptops">Laptops</option>
-            <option value="Desktops">Desktops</option>
-            <option value="Monitors">Monitors</option>
-            <option value="Accessories">Accessories</option>
+            {[...new Set(catalogue.map((p) => p.category))].sort().map((category) => <option key={category} value={category}>{category}</option>)}
           </select>
           <svg
             className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
@@ -162,6 +163,7 @@ export function CataloguePage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {can(session?.activeBusiness.role, 'catalogue.write') && <Link to="/catalogue/options" className="rounded-lg border border-divider px-3 py-2 text-xs font-semibold text-primary">Categories &amp; Units</Link>}
           <Link
             to="/catalogue/import"
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition whitespace-nowrap"
@@ -229,7 +231,7 @@ export function CataloguePage() {
             </span>
           </div>
           <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink tabular-nums">
-            4
+            {catalogueCategories.filter((option) => option.status === 'Active').length}
           </span>
         </div>
       </div>
@@ -299,12 +301,12 @@ export function CataloguePage() {
                   <div className="font-bold text-ink text-sm tabular-nums">
                     {currency} {formatMoney(item.price)}
                   </div>
-                  <div className="text-xs text-ink-muted">{item.stock} in stock</div>
+                  <div className="text-xs text-ink-muted">{item.stock} {item.unit || 'Each'} in stock</div>
                 </div>
               </div>
               <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
                 <span className="rounded bg-surface border border-divider/70 px-2 py-0.5 font-medium text-ink">
-                  {item.category}
+                  {item.category} / {item.unit || 'Each'}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <Link
@@ -358,7 +360,7 @@ export function CataloguePage() {
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <span className="rounded-md bg-surface border border-divider/70 px-2 py-0.5 text-xs font-medium text-ink">
-                        {item.category}
+                        {item.category} / {item.unit || 'Each'}
                       </span>
                     </td>
                     <td className="py-3 px-3 font-mono text-xs text-ink-muted whitespace-nowrap">
@@ -366,9 +368,9 @@ export function CataloguePage() {
                     </td>
                     <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap">
                       <div className="font-bold text-ink text-sm">{formatMoney(item.price)}</div>
-                      {item.branchOverridePrice && (
+                      {item.branchOverridePrice !== undefined && (
                         <div className="text-[11px] text-primary font-medium">
-                          Override: {formatMoney(item.branchOverridePrice)}
+                          Current branch: {formatMoney(item.branchOverridePrice)}
                         </div>
                       )}
                     </td>

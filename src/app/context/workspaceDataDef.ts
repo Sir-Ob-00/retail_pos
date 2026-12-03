@@ -17,15 +17,19 @@ export interface TillDevice {
   exceptionNote?: string
 }
 
-export type CategoryType = 'Laptops' | 'Desktops' | 'Monitors' | 'Accessories'
+export type CategoryType = string
+export interface CatalogueOption { id: string; name: string; status: 'Active' | 'Archived' }
+export type CatalogueOptionKind = 'categories' | 'units'
 export interface CatalogueItem {
   id: string
   name: string
   sku: string
   barcode: string
   category: CategoryType
+  unit?: string
   price: number
   branchOverridePrice?: number
+  branchPrices?: Record<string, number>
   stock: number
   reorderThreshold: number
   trackStock: boolean
@@ -34,6 +38,7 @@ export interface CatalogueItem {
 }
 
 export interface StockBalanceRow {
+  unit?: string
   id: string
   productId?: string
   productName: string
@@ -62,6 +67,7 @@ export interface StockMovementRow {
 }
 
 export interface DeliveryLine {
+  unit?: string
   productId: string
   productName: string
   sku: string
@@ -72,6 +78,7 @@ export interface DeliveryLine {
 }
 
 export interface StockDelivery {
+  currency?: string
   id: string
   supplier: string
   deliveryReference: string
@@ -88,6 +95,10 @@ export interface StockDelivery {
 
 export type TransferStatus = 'Draft' | 'Dispatched' | 'Received' | 'Shortfall'
 export interface StockTransfer {
+  productId?: string
+  returnedQty?: number
+  writtenOffQty?: number
+  resolutions?: { action: 'additional' | 'return' | 'writeoff'; quantity: number; reason: string; actor: string; at: string }[]
   id: string
   productName: string
   sku: string
@@ -273,11 +284,15 @@ export interface WorkspaceDataContextValue {
 
   // Catalogue
   catalogue: CatalogueItem[]
+  catalogueCategories: CatalogueOption[]
+  productUnits: CatalogueOption[]
+  saveCatalogueOption: (kind: CatalogueOptionKind, name: string, id?: string) => void
+  toggleCatalogueOption: (kind: CatalogueOptionKind, id: string) => void
   addProduct: (input: Omit<CatalogueItem, 'id' | 'status'>) => CatalogueItem
   updateProduct: (id: string, input: Partial<CatalogueItem>) => void
   toggleProductStatus: (id: string) => 'Active' | 'Retired'
   importSampleCsv: () => void
-  importProductsBatch: (items: Omit<CatalogueItem, 'id' | 'status'>[]) => CatalogueItem[]
+  importProductsBatch: (items: Omit<CatalogueItem, 'id' | 'status'>[], mode?: 'create' | 'update') => CatalogueItem[]
 
   // Inventory & Deliveries
   balances: StockBalanceRow[]
@@ -303,17 +318,14 @@ export interface WorkspaceDataContextValue {
   // Transfers
   transfers: StockTransfer[]
   createTransfer: (input: {
-    productName: string
-    sku: string
-    image: string
-    fromBranch: string
-    toBranch: string
-    qty: number
-    actor: string
+    productId: string
+    fromBranchId: string
+    toBranchId: string
+    quantity: number
   }) => StockTransfer
   dispatchTransfer: (id: string) => void
   receiveTransfer: (id: string, acceptedQty: number) => { isShortfall: boolean; shortfall: number }
-  resolveShortfall: (id: string) => void
+  resolveShortfall: (id: string, action?: 'additional' | 'return' | 'writeoff', quantity?: number, reason?: string) => void
 
   // Branches
   branches: BranchRow[]

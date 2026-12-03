@@ -17,16 +17,17 @@ test('inventory screens render drafts, review, approval, posted results, and vie
       server.ssrLoadModule('/src/features/inventory/data/createInventoryState.ts'),
       server.ssrLoadModule('/src/features/inventory/context/stockLedger.ts'),
     ])
+    const { WorkspaceDataContext } = await server.ssrLoadModule('/src/app/context/workspaceDataDef.ts')
     const branches = [{ id: 'br_osu', name: 'Osu', code: 'OSU-01' }]
     const business = { businessId: 'biz_apex_01', branches, currency: 'GHS', timezone: 'Africa/Accra', role: 'business_owner' }
     const auth = { session: { activeBusiness: business, activeBranch: branches[0] }, user: { id: 'owner', fullName: 'Owner' } }
     const actor = { id: 'owner', name: 'Owner', role: 'business_owner', businessId: business.businessId, branchIds: ['br_osu'] }
     const at = '2026-12-02T10:00:00Z'
     const initial = createInventoryState(business.businessId, branches)
-    const render = (component, state = initial, permissions = {}) => renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(AuthContext.Provider, { value: auth }, createElement(InventoryContext.Provider, { value: { ...state, canEdit: true, canApprove: true, ...permissions } }, component))))
+    const render = (component, state = initial, permissions = {}) => renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(AuthContext.Provider, { value: auth }, createElement(InventoryContext.Provider, { value: { ...state, canEdit: true, canApprove: true, ...permissions } }, createElement(WorkspaceDataContext.Provider, { value: { ...state, deliveries: [] } }, component)))))
     assert.match(render(createElement(StockDocumentsPage, { kind: 'opening' })), /New opening-stock entry/)
     assert.match(render(createElement(StockDocumentsPage, { kind: 'count' })), /Start stock count/)
-    assert.ok(render(createElement(InventoryPage), { ...initial, balances: initial.balances.filter((b) => !b.initialized) }).includes('Awaiting opening'))
+    assert.ok(render(createElement(InventoryPage), { ...initial, balances: initial.balances.filter((b) => !b.initialized) }).includes('0 units'))
 
     let state = ledger.createStockDocument(initial, { id: 'CNT-TEST', kind: 'count', branchId: 'br_osu', reference: 'Test count', balanceIds: ['bal_1'] }, actor, at)
     let markup = render(createElement(StockDocumentDetail, { document: state.documents[0] }), state)
@@ -47,7 +48,7 @@ test('inventory screens render drafts, review, approval, posted results, and vie
     markup = render(createElement(StockDocumentDetail, { document: state.documents[0] }), state)
     assert.match(markup, /Stock entry posted/)
     assert.doesNotMatch(markup, /Approve entry|Post count adjustments|Submit for review/)
-    assert.ok(render(createElement(InventoryPage), state).includes('4 units'))
+    assert.ok(render(createElement(InventoryPage), { ...state, balances: state.balances.filter((b) => b.id === 'bal_1') }).includes('4 units'))
   } finally {
     await server.close()
   }

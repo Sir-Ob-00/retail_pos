@@ -4,6 +4,7 @@ import type { CashierShift, SaleRecord } from '../../sales/types'
 import { openShift, closeShift } from '../../sales/context/shiftLedger'
 import type { DemoState } from '../types'
 import { postSale } from '../lib/operations'
+import { branchCatalogue, productPrice } from '../lib/pricing'
 import type { DemoTill, DemoOutboxEvent, DemoSyncOutcome } from './types'
 
 export const DEMO_PERMIT_MS = 8 * 60 * 60 * 1000
@@ -28,7 +29,7 @@ export function renewPermit(state: DemoState, code: string, actor: InventoryActo
   const till = device(state, code)
   assigned(till, actor)
   if (!canReachDemoServer(till) || till.revoked) throw new Error('Reconnect to the demo server and use an authorised till before renewing checkout permission.')
-  return replaceTill(state, { ...till, catalogue: structuredClone(state.products), cachedStock: Object.fromEntries(state.balances.filter((b) => b.branchId === till.branchId).map((b) => [b.productId!, b.onHand])), taxConfig: taxConfig ?? till.taxConfig,
+  return replaceTill(state, { ...till, catalogue: branchCatalogue(state.products, till.branchId), cachedStock: Object.fromEntries(state.balances.filter((b) => b.branchId === till.branchId).map((b) => [b.productId!, b.onHand])), taxConfig: taxConfig ?? till.taxConfig, businessConfig: actor.currency ? { currency: actor.currency, timezone: actor.timezone || 'Africa/Accra' } : till.businessConfig,
     permits: { ...till.permits, [actor.id]: { id: `PERMIT-${code}-${actor.id}-${at}`, issuedAt: at, expiresAt: after(at, DEMO_PERMIT_MS) } } })
 }
 
@@ -43,7 +44,7 @@ export function changeConnection(state: DemoState, code: string, mode: 'online' 
   // Snapshot only while leaving a working connection. Never refresh a cache
   // from live server/catalogue records during an outage.
   if (mode !== 'online' && canReachDemoServer(till)) {
-    next.catalogue = structuredClone(state.products)
+    next.catalogue = branchCatalogue(state.products, till.branchId)
     next.cachedStock = Object.fromEntries(state.balances.filter((b) => b.branchId === till.branchId).map((b) => [b.productId!, b.onHand]))
   }
   return { ...replaceTill(state, next), outbox: state.outbox.map((event) => event.tillCode === code && event.status === 'sending' ? { ...event, status: 'retry' } : event) }
@@ -96,6 +97,7 @@ export function openCheckoutShift(state: DemoState, shift: CashierShift, actor: 
   if (till.revoked) throw new Error('This till is revoked. An owner must re-authorise it online.')
   if (!canReachDemoServer(till) && !validPermit(till, actor.id, at)) throw new Error('Offline authorisation is missing or expired. Reconnect and renew before opening a shift.')
   if (shift.cashierId !== actor.id || shift.branchId !== till.branchId || shift.businessId !== actor.businessId) throw new Error('Shift identity does not match this cashier, shop and till.')
+  if (!canReachDemoServer(till) && till.businessConfig && (shift.currency !== till.businessConfig.currency || (shift.timezone && shift.timezone !== till.businessConfig.timezone))) throw new Error('Reconnect to load the updated business currency and timezone before opening a new shift.')
   let next = canReachDemoServer(till) ? renewPermit(state, till.code, actor, at, taxConfig) : state
   next = replaceTill(next, { ...device(next, till.code), autoSync: true })
   next = { ...next, shifts: openShift(next.shifts, shift) }
@@ -110,8 +112,11 @@ export function recordCheckout(state: DemoState, input: SaleRecord, actor: Inven
   if (offline && !validPermit(till, actor.id, at)) throw new Error('Offline authorisation expired. Reconnect and renew it; your basket and queued sales are preserved.')
   if (offline && input.tender !== 'Cash') throw new Error('Only cash checkout is supported while offline or the server is unavailable.')
   if (offline && till.taxConfig && (input.taxIncludedInPrice !== till.taxConfig.taxIncludedInPrice || input.lines.some((l) => l.taxRatePercent !== till.taxConfig!.taxRatePercent))) throw new Error('Use the cached tax configuration for offline checkout.')
+  const shift = state.shifts.find((s) => s.id === input.shiftId)
+  if (input.currency && shift && input.currency !== shift.currency) throw new Error('Sale currency must match the open shift.')
+  if (!offline && actor.currency && shift && shift.currency !== actor.currency) throw new Error('Business currency changed. Close the existing shift and open a new one before checkout.')
   const receiptId = `${till.receiptPrefix}-${String(till.nextReceiptSequence).padStart(6, '0')}`
-  const sale: SaleRecord = { ...input, id: receiptId, postedAt: at, cashierId: actor.id, status: offline ? 'Pending Sync' : 'Confirmed', syncState: offline ? 'queued' : 'synced', syncedAt: offline ? undefined : at }
+  const sale: SaleRecord = { ...input, currency: shift?.currency || input.currency || actor.currency, timezone: input.timezone || shift?.timezone || actor.timezone, id: receiptId, postedAt: at, cashierId: actor.id, status: offline ? 'Pending Sync' : 'Confirmed', syncState: offline ? 'queued' : 'synced', syncedAt: offline ? undefined : at }
   let next = postSale(state, sale, actor, offline ? { products: till.catalogue, stock: till.cachedStock } : undefined)
   const cachedStock = { ...till.cachedStock }
   for (const line of sale.lines) cachedStock[line.productId] = (cachedStock[line.productId] ?? 0) - line.quantity
@@ -169,7 +174,7 @@ export function advanceSync(state: DemoState, code: string, at: string): DemoSta
     if (existing && existing.fingerprint !== event.fingerprint) { outcomes.set(event.id, { status: 'review', note: 'Event identity was reused with different content. Manager investigation required.' }); continue }
     if (existing) { outcomes.set(event.id, { status: existing.status, note: existing.reviewNote }); continue }
     const sale = event.payload.sale
-    const discrepancy = sale?.lines.some((line) => { const current = state.products.find((p) => p.id === line.productId); return !current || current.status !== 'Active' || current.price !== line.unitPrice })
+    const discrepancy = sale?.lines.some((line) => { const current = state.products.find((p) => p.id === line.productId); return !current || current.status !== 'Active' || productPrice(current, sale.branchId) !== line.unitPrice || (current.unit || 'Each') !== (line.unit || 'Each') })
     const negativeStock = sale?.lines.some((line) => state.balances.some((b) => b.branchId === sale.branchId && b.productId === line.productId && b.onHand < 0))
     const review = Boolean(sale && (reviewNext || discrepancy || negativeStock))
     const note = review ? 'Captured cash sale needs verification against the cached catalogue, price or stock. Preserve the receipt and review the recorded transaction.' : undefined
@@ -222,6 +227,6 @@ export function enrolDemoTill(state: DemoState, branchId: string, name: string, 
   const prefix = source.code.split('-TILL-')[0]
   while (state.tills.some((t) => t.code === `${prefix}-TILL-${String(sequence).padStart(2, '0')}`)) sequence++
   const code = `${prefix}-TILL-${String(sequence).padStart(2, '0')}`
-  const till: DemoTill = { ...source, id: code, code, name: name.trim(), receiptPrefix: `REC-${code}`, nextReceiptSequence: 1, nextEventSequence: 1, permits: {}, revoked: false, networkOnline: true, connection: 'online', autoSync: true, nextOutcome: 'success', nextActionAt: undefined, retryAt: undefined, lastError: undefined, lastSyncAt: at, lastAttemptAt: undefined, catalogue: structuredClone(state.products), cachedStock: Object.fromEntries(state.balances.filter((b) => b.branchId === branchId).map((b) => [b.productId!, b.onHand])) }
+  const till: DemoTill = { ...source, id: code, code, name: name.trim(), receiptPrefix: `REC-${code}`, nextReceiptSequence: 1, nextEventSequence: 1, permits: {}, revoked: false, networkOnline: true, connection: 'online', autoSync: true, nextOutcome: 'success', nextActionAt: undefined, retryAt: undefined, lastError: undefined, lastSyncAt: at, lastAttemptAt: undefined, catalogue: branchCatalogue(state.products, branchId), cachedStock: Object.fromEntries(state.balances.filter((b) => b.branchId === branchId).map((b) => [b.productId!, b.onHand])) }
   return { ...state, tills: [...state.tills, till] }
 }

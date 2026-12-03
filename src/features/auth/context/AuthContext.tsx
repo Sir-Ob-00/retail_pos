@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import type { SystemSettings } from '../../settings/types'
+import { businessSettingsKey, getInitialSystemSettings, migrateLegacySettings, SETTINGS_CHANGED } from '../../settings/context/settingsUtils'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { STAFF_CHANGED, storedStaffUser } from '../../staff/lib/staffAccess'
 import type { AuthSession, BusinessMembership, BranchAssignment, LoginResult, User } from '../types'
 import { AuthContext } from './authContextDef'
@@ -83,6 +85,7 @@ function getInitialSession(): AuthSession | null {
     const stored = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY)
     if (stored) {
       const parsed = JSON.parse(stored) as AuthSession
+      try { migrateLegacySettings(localStorage, parsed.activeBusiness.businessId) } catch { /* Preserve legacy data without blocking sign-in. */ }
       const staff = storedStaffUser(parsed.user.email)
       if (staff === null) return null
       const canonicalUser = staff || DEMO_USERS[parsed.user.email]
@@ -96,11 +99,26 @@ function getInitialSession(): AuthSession | null {
   } catch (e) {
     console.error('Failed to parse initial auth session:', e)
   }
+  try { migrateLegacySettings(localStorage) } catch { /* Preserve unreadable legacy data. */ }
   return null
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<AuthSession | null>(getInitialSession)
+  const [rawSession, setSession] = useState<AuthSession | null>(getInitialSession)
+  const [settingsSnapshot, setSettingsSnapshot] = useState<{ session: AuthSession; settings: SystemSettings } | null>(null)
+  const session = useMemo(() => {
+    if (!rawSession) return null
+    const configured = (settingsSnapshot?.session === rawSession ? settingsSnapshot.settings : getInitialSystemSettings(rawSession.activeBusiness)).business
+    return { ...rawSession, activeBusiness: { ...rawSession.activeBusiness, currency: configured.currency, timezone: configured.timezone, businessName: configured.tradingName } }
+  }, [rawSession, settingsSnapshot])
+  useEffect(() => {
+    const refresh = () => { if (rawSession) setSettingsSnapshot({ session: rawSession, settings: getInitialSystemSettings(rawSession.activeBusiness) }) }
+    const storage = (event: StorageEvent) => { if (event.key === null || event.key === businessSettingsKey(rawSession?.activeBusiness.businessId || '')) refresh() }
+    window.addEventListener(SETTINGS_CHANGED, refresh)
+    window.addEventListener('storage', storage)
+    return () => { window.removeEventListener(SETTINGS_CHANGED, refresh); window.removeEventListener('storage', storage) }
+  }, [rawSession])
+  const pendingRemember = useRef(true)
   const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
@@ -194,7 +212,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'Invalid password. Try "password123" for demo.' }
     }
 
-    if (foundUser.mfaEnabled) {
+    if (foundUser.mfaEnabled || (foundUser.memberships.some((m) => getInitialSystemSettings(m).security.enforceMfaForManagers && ['business_owner', 'branch_manager', 'platform_operator'].includes(m.role)))) {
+      pendingRemember.current = rememberMe
       setPendingMfaUser(foundUser)
       setIsLoading(false)
       return { success: true, mfaRequired: true }
@@ -239,7 +258,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'No MFA challenge pending.' }
     }
 
-    if (code.length !== 6 || isNaN(Number(code))) {
+    if (!/^\d{6}$/.test(code)) {
       setIsLoading(false)
       return { success: false, error: 'Please enter a valid 6-digit verification code.' }
     }
@@ -257,7 +276,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       activeBusiness: defaultBiz,
       activeBranch: defaultBiz.branches[0],
       token: `jwt_mock_${Date.now()}`,
-    })
+    }, pendingRemember.current)
 
     setPendingMfaUser(null)
     setIsLoading(false)

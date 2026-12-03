@@ -1,6 +1,7 @@
 import type { UserRole } from '../auth/types'
 
 export interface StockBalanceRow {
+  unit?: string
   productId?: string
   id: string
   productName: string
@@ -34,6 +35,7 @@ export type StockDocumentKind = 'opening' | 'count'
 export type StockDocumentStatus = 'Draft' | 'In Review' | 'Approved' | 'Posted' | 'Cancelled'
 
 export interface StockDocumentLine {
+  unit?: string
   balanceId: string
   productName: string
   sku: string
@@ -69,6 +71,8 @@ export interface InventoryState {
 }
 
 export interface InventoryActor {
+  currency?: string
+  timezone?: string
   checkoutPolicy?: { allowCashierDiscounts: boolean; maxCashierDiscountPercent: number; requireManagerVoidApproval: boolean }
   id: string
   name: string

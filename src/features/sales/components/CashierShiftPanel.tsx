@@ -49,7 +49,7 @@ export function CashierShiftPanel({ hasBasket }: { hasBasket: boolean }) {
   const [error, setError] = useState('')
   const business = session?.activeBusiness
   const branch = session?.activeBranch || business?.branches[0]
-  const currency = business?.currency || 'GHS'
+  const currency = activeShift?.currency || business?.currency || 'GHS'
   const lastClosed = shifts.find((s) => s.closedAt && s.businessId === business?.businessId && s.branchId === branch?.id && s.cashierId === user?.id)
   const variance = activeShift && countedInput.trim() && Number.isFinite(Number(countedInput))
     ? roundCash(Number(countedInput) - expectedCash(activeShift)) : undefined

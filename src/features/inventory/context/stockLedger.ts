@@ -47,7 +47,7 @@ export function createStockDocument(
     branchId: input.branchId, branchName: balances[0].branchName,
     reference: input.reference.trim(), note: '', status: 'Draft',
     createdAt: at, createdBy: actor.name,
-    lines: balances.map((b) => ({ balanceId: b.id, productName: b.productName, sku: b.sku, image: b.image, expected: b.onHand, revision: b.revision, counted: null })),
+    lines: balances.map((b) => ({ balanceId: b.id, productName: b.productName, sku: b.sku, image: b.image, unit: b.unit || 'Each', expected: b.onHand, revision: b.revision, counted: null })),
     history: [{ action: 'Draft created', actor: actor.name, at }],
   }
   return { ...state, documents: [document, ...state.documents] }

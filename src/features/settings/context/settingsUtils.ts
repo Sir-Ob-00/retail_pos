@@ -7,8 +7,12 @@ import type {
   SystemSettings,
 } from '../types'
 import { DEFAULT_THEME } from './themeUtils'
+import type { BusinessMembership } from '../../auth/types'
 
 export const SETTINGS_STORAGE_KEY = 'retail_pos_system_settings'
+export const SETTINGS_CHANGED = 'retail-pos-business-settings-changed'
+export const businessSettingsKey = (businessId: string) => `retail_pos_business_settings:${businessId}`
+const LEGACY_MIGRATION_KEY = 'retail_pos_settings_legacy_owner'
 
 export const DEFAULT_BUSINESS_SETTINGS: BusinessProfileSettings = {
   tradingName: 'Apex Tech & Computing',
@@ -68,24 +72,49 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   security: DEFAULT_SECURITY_SETTINGS,
 }
 
-export function getInitialSystemSettings(): SystemSettings {
-  if (typeof window === 'undefined') return DEFAULT_SYSTEM_SETTINGS
+export function businessDefaults(business?: BusinessMembership): SystemSettings {
+  const settings = structuredClone(DEFAULT_SYSTEM_SETTINGS)
+  if (!business) return settings
+  settings.business.currency = business.currency
+  settings.business.timezone = business.timezone
+  if (business.businessId !== 'biz_apex_01') {
+    Object.assign(settings.business, { tradingName: business.businessName, legalName: business.businessName, taxId: '', registrationNumber: '', contactEmail: '', contactPhone: '', headquartersAddress: '', city: '', country: '' })
+    Object.assign(settings.receipt, { headerTradingName: business.businessName, headerTagline: 'Retail receipt', footerMessage: 'Thank you for shopping with us!' })
+  }
+  return settings
+}
+
+export function migrateLegacySettings(storage: Pick<Storage, 'getItem' | 'setItem'>, businessId?: string) {
+  if (storage.getItem(LEGACY_MIGRATION_KEY)) return
+  const legacy = storage.getItem(SETTINGS_STORAGE_KEY)
+  if (!legacy) return
+  // Unowned legacy data is preserved, never copied into every account.
+  if (businessId && !storage.getItem(businessSettingsKey(businessId))) {
+    JSON.parse(legacy)
+    storage.setItem(businessSettingsKey(businessId), legacy)
+  }
+  storage.setItem(LEGACY_MIGRATION_KEY, businessId || 'unassigned')
+}
+
+export function getInitialSystemSettings(business?: BusinessMembership, storage?: Pick<Storage, 'getItem'>): SystemSettings {
+  const defaults = businessDefaults(business)
+  if (!business) return defaults
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    const source = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined)
+    const raw = source?.getItem(businessSettingsKey(business.businessId))
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SystemSettings>
       return {
-        ...DEFAULT_SYSTEM_SETTINGS,
-        ...parsed,
-        business: { ...DEFAULT_BUSINESS_SETTINGS, ...parsed.business },
-        receipt: { ...DEFAULT_RECEIPT_SETTINGS, ...parsed.receipt },
-        posCheckout: { ...DEFAULT_POS_CHECKOUT_SETTINGS, ...parsed.posCheckout },
-        inventory: { ...DEFAULT_INVENTORY_SETTINGS, ...parsed.inventory },
-        security: { ...DEFAULT_SECURITY_SETTINGS, ...parsed.security },
+        ...defaults,
+        business: { ...defaults.business, ...parsed.business },
+        receipt: { ...defaults.receipt, ...parsed.receipt },
+        posCheckout: { ...defaults.posCheckout, ...parsed.posCheckout },
+        inventory: { ...defaults.inventory, ...parsed.inventory },
+        security: { ...defaults.security, ...parsed.security },
       }
     }
   } catch {
     // Ignore JSON error
   }
-  return DEFAULT_SYSTEM_SETTINGS
+  return defaults
 }

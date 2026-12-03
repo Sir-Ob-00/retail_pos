@@ -7,7 +7,8 @@ export interface PosProduct {
   name: string
   sku: string
   barcode: string
-  category: 'Laptops' | 'Desktops' | 'Monitors' | 'Accessories'
+  category: string
+  unit?: string
   price: number
   stock: number
   image: string

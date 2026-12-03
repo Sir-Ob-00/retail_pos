@@ -34,6 +34,7 @@ export function SettingsPage() {
 
   const {
     settings,
+    settingsError,
     updateBusinessSettings,
     updateReceiptSettings,
     updatePosCheckoutSettings,
@@ -46,7 +47,7 @@ export function SettingsPage() {
     setIsSaving(true)
     setTimeout(() => {
       setIsSaving(false)
-      setSaveFeedback('System configuration saved and synced across all store branches.')
+      setSaveFeedback('Settings saved in this browser. Connected demo behaviors use the updated values.')
       setTimeout(() => setSaveFeedback(null), 4000)
     }, 400)
   }
@@ -68,6 +69,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-4 pb-12">
+      {settingsError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{settingsError}</p>}
       {/* Top Header & Master Action Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-1 border-b border-divider/60 pb-3.5">
         <div>
@@ -576,7 +578,7 @@ export function SettingsPage() {
                 <option value="NGN">NGN — Nigerian Naira (&#8358;)</option>
                 <option value="KES">KES — Kenyan Shilling (KSh)</option>
               </select>
-              <span className="text-[11px] text-ink-muted mt-1 block">Default currency for catalog pricing and tills.</span>
+              <span className="text-[11px] text-ink-muted mt-1 block">Applies to future prices and shifts without exchange conversion. Close existing shifts before using the new currency; historical receipts keep their original currency.</span>
             </div>
 
             <div>
@@ -776,7 +778,7 @@ export function SettingsPage() {
                     className="h-4 w-4 rounded border-divider text-primary focus:ring-primary"
                   />
                   <span className="text-xs sm:text-sm font-medium text-ink">
-                    Automatically trigger receipt printer when cashier confirms cash payment
+                    Open the browser receipt print dialog after any successful sale, including offline cash sales
                   </span>
                 </label>
               </div>
@@ -969,12 +971,13 @@ export function SettingsPage() {
                   onChange={(e) => updatePosCheckoutSettings({ idleLockMinutes: parseInt(e.target.value) })}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink focus:border-primary focus:outline-none"
                 >
+                  <option value={1}>1 minute (Demo)</option>
                   <option value={5}>5 minutes of inactivity</option>
                   <option value={15}>15 minutes of inactivity (Standard)</option>
                   <option value={30}>30 minutes of inactivity</option>
                   <option value={0}>Never auto-lock (Busy flagship counter)</option>
                 </select>
-                <span className="text-[11px] text-ink-muted mt-1 block">Locks the till screen to prevent unauthorized checkouts.</span>
+                <span className="text-[11px] text-ink-muted mt-1 block">Locks POS after inactivity. Unlock with demo credentials; the basket and queued sales stay intact. Zero disables the POS idle timer.</span>
               </div>
 
               <div>
@@ -983,6 +986,7 @@ export function SettingsPage() {
                 </label>
                 <select
                   id="retention-select"
+                  disabled
                   value={settings.posCheckout.offlineDataRetentionDays}
                   onChange={(e) => updatePosCheckoutSettings({ offlineDataRetentionDays: parseInt(e.target.value) })}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink focus:border-primary focus:outline-none"
@@ -992,7 +996,7 @@ export function SettingsPage() {
                   <option value={14}>14 days offline buffer</option>
                   <option value={30}>30 days offline buffer</option>
                 </select>
-                <span className="text-[11px] text-ink-muted mt-1 block">Encrypted local SQLite transaction storage duration.</span>
+                <span className="text-[11px] text-ink-muted mt-1 block">Preview only: retention cleanup is not implemented. Browser demo data and unsynced sales are retained.</span>
               </div>
             </div>
           </div>
@@ -1030,18 +1034,19 @@ export function SettingsPage() {
                 onChange={(e) => updateInventorySettings({ defaultLowStockThreshold: parseInt(e.target.value) || 0 })}
                 className="h-10 w-48 rounded-lg border border-divider bg-surface px-3 text-sm font-bold text-ink focus:border-primary focus:outline-none"
               />
-              <span className="text-[11px] text-ink-muted mt-1 block">Products below this count trigger dashboard alerts and reorder flags.</span>
+              <span className="text-[11px] text-ink-muted mt-1 block">Default reorder threshold for newly created products. Existing products keep their own threshold, used for alerts.</span>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3.5 rounded-lg border border-divider bg-app/20">
               <div>
                 <div className="font-bold text-sm text-ink">Allow Negative Inventory Checkout</div>
-                <div className="text-xs text-ink-muted">When enabled, cashiers can sell goods even if theoretical system on-hand balance is zero.</div>
+                <div className="text-xs text-ink-muted">Unavailable in this demo: checkout enforces available stock. Offline discrepancies are reviewed during sync.</div>
               </div>
               <input
                 aria-label="Allow negative inventory checkout"
                 type="checkbox"
-                checked={settings.inventory.allowNegativeStock}
+                checked={false}
+                disabled
                 onChange={(e) => updateInventorySettings({ allowNegativeStock: e.target.checked })}
                 className="h-5 w-5 rounded border-divider text-primary focus:ring-primary"
               />
@@ -1064,12 +1069,13 @@ export function SettingsPage() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3.5 rounded-lg border border-divider bg-app/20">
               <div>
                 <div className="font-bold text-sm text-ink">Require Manager Approval for Stock Count Variances</div>
-                <div className="text-xs text-ink-muted">Physical stock count write-offs must be countersigned before updating ledger balances.</div>
+                <div className="text-xs text-ink-muted">Always enforced in this demo: stock counts require manager approval before posting.</div>
               </div>
               <input
                 aria-label="Require manager approval for stock counts"
                 type="checkbox"
-                checked={settings.inventory.requireCountApproval}
+                checked={true}
+                disabled
                 onChange={(e) => updateInventorySettings({ requireCountApproval: e.target.checked })}
                 className="h-5 w-5 rounded border-divider text-primary focus:ring-primary"
               />
@@ -1119,7 +1125,7 @@ export function SettingsPage() {
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between p-3.5 rounded-lg border border-divider bg-app/20">
               <div>
                 <div className="font-bold text-sm text-ink">Enforce 6-Digit TOTP MFA for Managers &amp; Owners</div>
-                <div className="text-xs text-ink-muted">Requires an authenticator code (Google Authenticator, Authy) at every login.</div>
+                <div className="text-xs text-ink-muted">When enabled, manager and owner logins and session unlocks require a six-digit demo code. Enrolled users still require MFA when this policy is off.</div>
               </div>
               <input
                 aria-label="Enforce 6-digit TOTP MFA"
@@ -1132,7 +1138,7 @@ export function SettingsPage() {
 
             <div>
               <label htmlFor="session-timeout-select" className="block text-xs font-bold text-ink uppercase tracking-wider mb-1.5">
-                Back-Office Session Inactivity Lifetime
+                Back-Office Inactivity Lock
               </label>
               <select
                 id="session-timeout-select"
@@ -1140,6 +1146,7 @@ export function SettingsPage() {
                 onChange={(e) => updateSecuritySettings({ sessionTimeoutMinutes: parseInt(e.target.value) })}
                 className="h-10 w-full sm:w-80 rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink focus:border-primary focus:outline-none"
               >
+                <option value={1}>1 minute (Demo)</option>
                 <option value={30}>30 minutes</option>
                 <option value={60}>1 hour (Recommended)</option>
                 <option value={240}>4 hours</option>
@@ -1161,8 +1168,8 @@ export function SettingsPage() {
             {/* Data Export / Backup Action */}
             <div className="rounded-xl border border-divider p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-surface">
               <div>
-                <div className="font-bold text-sm text-ink">Instant Database Snapshot Archive</div>
-                <div className="text-xs text-ink-muted">Download complete verified JSON/CSV archive of catalog, ledger movements, and receipts.</div>
+                <div className="font-bold text-sm text-ink">Settings Snapshot</div>
+                <div className="text-xs text-ink-muted">Download the settings configuration as JSON. This file contains settings only.</div>
               </div>
               <button
                 type="button"
@@ -1171,10 +1178,10 @@ export function SettingsPage() {
                   const url = URL.createObjectURL(blob)
                   const a = document.createElement('a')
                   a.href = url
-                  a.download = `retail_pos_backup_${new Date().toISOString().slice(0, 10)}.json`
+                  a.download = `retail_pos_settings_${new Date().toISOString().slice(0, 10)}.json`
                   a.click()
                   URL.revokeObjectURL(url)
-                  setSaveFeedback('Backup snapshot exported successfully.')
+                  setSaveFeedback('Settings snapshot exported successfully.')
                   setTimeout(() => setSaveFeedback(null), 3000)
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-divider bg-surface px-3.5 py-2 text-xs sm:text-sm font-semibold text-ink hover:bg-app transition shadow-2xs shrink-0 cursor-pointer"

@@ -1,6 +1,7 @@
 import type { BranchAssignment } from '../../auth/types'
 import type { DemoState } from '../types'
 import type { DemoSyncState, DemoTill } from './types'
+import { branchCatalogue } from '../lib/pricing'
 
 export function seedSync(state: Omit<DemoState, keyof DemoSyncState>, branches: BranchAssignment[], at: string): DemoSyncState {
   const branchMap = new Map(state.balances.map((b) => [b.branchId, b.branchName]))
@@ -8,7 +9,7 @@ export function seedSync(state: Omit<DemoState, keyof DemoSyncState>, branches: 
   const tills: DemoTill[] = []
   const add = (branchId: string, branchName: string, code: string) => {
     if (tills.some((t) => t.code === code)) return
-    tills.push({ id: code, code, name: `${branchName} · ${code}`, branchId, branchName, receiptPrefix: `REC-${code}`, nextReceiptSequence: 1, nextEventSequence: 1, revoked: false, networkOnline: true, connection: 'online', nextOutcome: 'success', autoSync: true, lastSyncAt: at, catalogue: structuredClone(state.products), cachedStock: Object.fromEntries(state.balances.filter((b) => b.branchId === branchId).map((b) => [b.productId!, b.onHand])), permits: {} })
+    tills.push({ id: code, code, name: `${branchName} · ${code}`, branchId, branchName, receiptPrefix: `REC-${code}`, nextReceiptSequence: 1, nextEventSequence: 1, revoked: false, networkOnline: true, connection: 'online', nextOutcome: 'success', autoSync: true, lastSyncAt: at, catalogue: branchCatalogue(state.products, branchId), cachedStock: Object.fromEntries(state.balances.filter((b) => b.branchId === branchId).map((b) => [b.productId!, b.onHand])), permits: {} })
   }
   for (const [id, name] of branchMap) {
     const prefix = branches.find((b) => b.id === id)?.code.split('-')[0] || (id === 'br_osu' ? 'OSU' : id === 'br_east_legon' ? 'EL' : id)

@@ -18,6 +18,7 @@ test('catalogue, checkout, inventory, dashboard, reports and transfers render th
       load('demo/data/createDemoState.ts'), load('demo/lib/operations.ts'),
       load('inventory/context/stockLedger.ts'), load('sales/context/shiftLedger.ts'), load('demo/lib/reporting.ts'),
     ])
+    const { WorkspaceDataProvider } = await server.ssrLoadModule('/src/app/context/WorkspaceDataProvider.tsx')
     const branches = [{ id: 'a', name: 'Shop A', code: 'A-01' }, { id: 'b', name: 'Shop B', code: 'B-01' }]
     const actor = { id: 'owner', name: 'Owner', businessId: 'biz-render', branchIds: ['a', 'b'], role: 'business_owner' }
     const business = { businessId: actor.businessId, businessName: 'Demo retailer', branches, currency: 'GHS', timezone: 'Africa/Accra', role: actor.role }
@@ -27,12 +28,12 @@ test('catalogue, checkout, inventory, dashboard, reports and transfers render th
     state = { ...state, products: [product], balances: state.balances.filter((b) => b.productId === product.id) }
     state = stock.postManualStockMovement(state, { id: 'RCV-RENDER', balanceId: state.balances.find((b) => b.branchId === 'a').id, delta: 10, type: 'Received', reason: 'Delivery' }, actor, at)
     state = { ...state, shifts: shifts.openShift(state.shifts, { id: 'SHF-RENDER', businessId: actor.businessId, branchId: 'a', branchName: 'Shop A', tillCode: 'A-TILL-01', cashierId: actor.id, cashierName: actor.name, currency: 'GHS', openedAt: at, openingFloat: 50, cashSales: 0, cashRefunds: 0, nonCashSales: 0, saleCount: 0 }) }
-    const render = (component, branch = branches[0]) => renderToStaticMarkup(h(MemoryRouter, {}, h(auth.AuthContext.Provider, { value: { session: { user: { id: actor.id, fullName: actor.name }, activeBusiness: business, activeBranch: branch }, user: { id: actor.id, fullName: actor.name } } }, h(demo.DemoContext.Provider, { value: { state, mutate: () => { throw new Error('Render must not mutate data') } } }, h(settings.SettingsProvider, {}, h(inventory.InventoryProvider, {}, h(sales.SalesProvider, {}, component)))))))
+    const render = (component, branch = branches[0]) => renderToStaticMarkup(h(MemoryRouter, {}, h(auth.AuthContext.Provider, { value: { session: { user: { id: actor.id, fullName: actor.name }, activeBusiness: business, activeBranch: branch }, user: { id: actor.id, fullName: actor.name } } }, h(demo.DemoContext.Provider, { value: { state, mutate: () => { throw new Error('Render must not mutate data') } } }, h(settings.SettingsProvider, {}, h(inventory.InventoryProvider, {}, h(WorkspaceDataProvider, {}, h(sales.SalesProvider, {}, component))))))))
     assert.ok(render(h(catalogue.CataloguePage)).includes(product.name))
-    assert.ok(render(h(pos.PosPage)).includes('10 left'))
+    assert.ok(render(h(pos.PosPage)).includes('10 Each left'))
     state = operations.postSale(state, { id: 'REC-CONNECTED', saleUuid: 'render-sale', businessId: actor.businessId, branchId: 'a', branchName: 'Shop A', branchCode: 'A-01', tillCode: 'A-TILL-01', tillName: 'Counter', shiftId: 'SHF-RENDER', cashierName: actor.name, cashierAvatar: '', date: reporting.businessDate(), dateLabel: 'Today', dateGroup: 'today', postedAt: at, time: '12:00 PM', tender: 'Cash', amountTendered: 100, changeGiven: 0, subtotal: 100, discountAmount: 0, taxAmount: 0, totalAmount: 100, refundedAmount: 0, status: 'Confirmed', syncState: 'synced', reprintCount: 0, lines: [{ id: 'render-line', productId: product.id, name: product.name, sku: product.sku, image: '', category: product.category, quantity: 1, unitPrice: 100, taxRatePercent: 0, refundedQty: 0 }], refunds: [] }, actor)
-    assert.ok(render(h(pos.PosPage)).includes('9 left'))
-    assert.ok(render(h(catalogue.CataloguePage)).includes('9 in stock'))
+    assert.ok(render(h(pos.PosPage)).includes('9 Each left'))
+    assert.ok(render(h(catalogue.CataloguePage)).includes('9 Each in stock'))
     assert.ok(render(h(home.default)).includes('REC-CONNECTED'))
     const reportMarkup = render(h(reports.ReportsPage))
     assert.ok(reportMarkup.includes('100.00'))
@@ -42,8 +43,9 @@ test('catalogue, checkout, inventory, dashboard, reports and transfers render th
     state = operations.advanceTransfer(state, 'TRF-CONNECTED', 'receive', actor, at, 3)
     assert.ok(render(h(transfers.TransfersPage)).includes('TRF-CONNECTED'))
     assert.ok(render(h(home.default)).includes('3 sent'))
-    assert.ok(render(h(pos.PosPage)).includes('6 left'))
-    assert.ok(render(h(pos.PosPage), branches[1]).includes('3 left'))
-    assert.ok(render(h(catalogue.CataloguePage), branches[1]).includes('3 in stock'))
+    assert.ok(render(h(pos.PosPage)).includes('6 Each left'))
+    assert.ok(render(h(pos.PosPage), branches[1]).includes('3 Each left'))
+    // Catalogue totals cover assigned branches; checkout shows the selected branch.
+    assert.ok(render(h(catalogue.CataloguePage), branches[1]).includes('9 Each in stock'))
   } finally { await server.close() }
 })

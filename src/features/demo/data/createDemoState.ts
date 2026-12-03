@@ -7,6 +7,7 @@ import type { CashierShift } from '../../sales/types'
 import type { DemoState } from '../types'
 import { seedStockHistory } from './seedStockHistory'
 import { seedSync } from '../sync/seedSync'
+import { catalogueOptions } from '../../catalogue/lib/options'
 
 export function createDemoState(businessId: string, branches: BranchAssignment[], now = new Date(), timezone = 'Africa/Accra'): DemoState {
   const inventory = createInventoryState(businessId, branches)
@@ -15,7 +16,7 @@ export function createDemoState(businessId: string, branches: BranchAssignment[]
   const shiftDate = (offset: number) => { const day = new Date(`${today}T12:00:00Z`); day.setUTCDate(day.getUTCDate() - offset); return day.toISOString().slice(0, 10) }
   const sales = businessId !== 'biz_apex_01' ? [] : INITIAL_SALES_DATA.map((sale) => {
     const date = shiftDate(sale.dateGroup === 'today' ? 0 : sale.dateGroup === 'yesterday' ? 1 : 3)
-    return { ...sale, cashierId: sale.cashierName === 'Kofi Mensah' ? 'usr_cashier_01' : `sample-${sale.cashierName}`, businessId, date, shiftId: `${sale.shiftId}-${date}`, postedAt: undefined,
+    return { ...sale, currency: 'GHS', timezone, cashierId: sale.cashierName === 'Kofi Mensah' ? 'usr_cashier_01' : `sample-${sale.cashierName}`, businessId, date, shiftId: `${sale.shiftId}-${date}`, postedAt: undefined,
       lines: sale.lines.map((line) => {
         const product = products.find((p) => p.id === line.productId || p.sku === line.sku)
         return { ...line, productId: product?.id ?? line.productId, category: product?.category ?? 'Accessories' }
@@ -37,5 +38,5 @@ export function createDemoState(businessId: string, branches: BranchAssignment[]
   }
   const stock = seedStockHistory(inventory, sales, products, shiftDate(7))
   const state = { ...inventory, ...stock, products, sales, shifts, transfers: [], approvals: [], baskets: {} }
-  return { ...state, ...seedSync(state, branches, now.toISOString()) }
+  return { ...state, ...catalogueOptions(state), ...seedSync(state, branches, now.toISOString()) }
 }

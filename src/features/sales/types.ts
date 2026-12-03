@@ -14,6 +14,7 @@ export type StockDisposition = 'sellable' | 'damaged'
 export type SalesDateFilter = 'all' | 'today' | 'yesterday' | '7days'
 
 export interface SaleLineItem {
+  unit?: string
   category?: string
   id: string
   productId: string
@@ -45,6 +46,8 @@ export interface SaleRefundRecord {
 }
 
 export interface SaleRecord {
+  currency?: string
+  timezone?: string
   cashierId?: string
   taxIncludedInPrice?: boolean
   postedAt?: string
@@ -81,6 +84,7 @@ export interface SaleRecord {
 }
 
 export interface CashierShift {
+  timezone?: string
   syncState?: SyncState
   syncNote?: string
   id: string

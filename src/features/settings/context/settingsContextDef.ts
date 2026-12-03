@@ -10,6 +10,7 @@ import type {
 import { DEFAULT_SYSTEM_SETTINGS } from './settingsUtils'
 
 export interface SettingsContextValue {
+  settingsError?: string
   settings: SystemSettings
   updateBusinessSettings: (partial: Partial<BusinessProfileSettings>) => void
   updateReceiptSettings: (partial: Partial<ReceiptSettings>) => void

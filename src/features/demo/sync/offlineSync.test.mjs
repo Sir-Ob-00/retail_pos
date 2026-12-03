@@ -16,6 +16,7 @@ test('offline checkout and replay-safe sync scenarios', async (t) => {
       load('settings/context/SettingsProvider.tsx'), load('demo/pages/SyncPage.tsx'),
       load('sales/context/SalesProvider.tsx'), load('sales/pages/PosPage.tsx'), server.ssrLoadModule('/src/layouts/components/DashboardHeader.tsx'),
     ])
+    const { WorkspaceDataProvider } = await server.ssrLoadModule('/src/app/context/WorkspaceDataProvider.tsx')
     const at = '2026-12-02T12:00:00.000Z'
     const later = (seconds) => new Date(Date.parse(at) + seconds * 1000).toISOString()
     const actor = { id: 'cashier', name: 'Cashier', businessId: 'sync-business', role: 'cashier', branchIds: ['a'] }
@@ -234,7 +235,7 @@ test('offline checkout and replay-safe sync scenarios', async (t) => {
       const render = (Component, state, userActor = actor) => {
         const user = { id: userActor.id, fullName: userActor.name }
         const session = { user, activeBusiness: { businessId: actor.businessId, businessName: 'Sync shop', role: userActor.role, branches: [branches[0]], currency: 'GHS', timezone: 'Africa/Accra' }, activeBranch: branches[0], memberships: [] }
-        return renderToStaticMarkup(h(MemoryRouter, null, h(auth.AuthContext.Provider, { value: { session, user, isAuthenticated: true } }, h(settings.SettingsProvider, null, h(demo.DemoContext.Provider, { value: { state: access.scopeDemoState(state, userActor), mutate() {} } }, h(sales.SalesProvider, null, h(Component, { onToggleMobileSidebar() {} })))))))
+        return renderToStaticMarkup(h(MemoryRouter, null, h(auth.AuthContext.Provider, { value: { session, user, isAuthenticated: true } }, h(settings.SettingsProvider, null, h(demo.DemoContext.Provider, { value: { state: access.scopeDemoState(state, userActor), mutate() {} } }, h(WorkspaceDataProvider, null, h(sales.SalesProvider, null, h(Component, { onToggleMobileSidebar() {} }))))))))
       }
       let state = queued()
       assert.match(render(syncPage.SyncPage, state), /queued/)

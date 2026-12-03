@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
 import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { StockTransfer, TransferStatus } from '../../../app/context/workspaceDataDef'
@@ -18,6 +20,14 @@ import {
 type TransferTab = 'all' | 'transit' | 'completed' | 'shortfall'
 
 export function TransfersPage() {
+  const { session } = useAuth()
+  const canApprove = can(session?.activeBusiness.role, 'transfer.writeoff')
+  const [resolving, setResolving] = useState<StockTransfer | null>(null)
+  const [resolutionAction, setResolutionAction] = useState<'additional' | 'return' | 'writeoff'>('additional')
+  const [resolutionQty, setResolutionQty] = useState('')
+  const [resolutionReason, setResolutionReason] = useState('')
+  const [resolutionError, setResolutionError] = useState<string | null>(null)
+  const unresolved = (t: StockTransfer) => t.dispatchedQty - (t.receivedQty ?? 0) - (t.returnedQty ?? 0) - (t.writtenOffQty ?? 0)
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
@@ -103,13 +113,24 @@ export function TransfersPage() {
   }
 
   const handleResolveShortfall = (trf: StockTransfer) => {
-    try { resolveShortfall(trf.id) }
-    catch (cause) { setFeedback({ variant: 'warning', message: cause instanceof Error ? cause.message : 'Unable to reconcile shortfall.' }); return }
-    setFeedback({
-      variant: 'success',
-      message: `Shortfall on ${trf.id} resolved and written off.`,
-    })
+    setResolving(trf)
+    setResolutionAction(trf.productId ? 'additional' : 'writeoff')
+    setResolutionQty(String(unresolved(trf)))
+    setResolutionReason('')
+    setResolutionError(null)
   }
+  const confirmResolution = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!resolving) return
+    try { resolveShortfall(resolving.id, resolutionAction, Number(resolutionQty), resolutionReason) }
+    catch (cause) { setResolutionError(cause instanceof Error ? cause.message : 'Unable to resolve shortfall.'); return }
+    setFeedback({ variant: 'success', message: `${resolving.id}: recorded ${resolutionQty} units as ${resolutionAction === 'additional' ? 'an additional receipt' : resolutionAction === 'return' ? 'returned to source' : 'written off'}.` })
+    setResolving(null)
+  }
+  const resolutionSummary = (trf: StockTransfer) => <div className="text-xs text-ink-muted whitespace-normal font-normal">
+    Received {trf.receivedQty ?? 0}; returned {trf.returnedQty ?? 0}; written off {trf.writtenOffQty ?? 0}; unresolved {trf.status === 'Draft' ? 0 : unresolved(trf)}
+    {trf.resolutions?.map((r, i) => <div key={i}>{r.action}: {r.quantity} - {r.reason} ({r.actor}, {r.at})</div>)}
+  </div>
 
   const tabTheme: Record<
     TransferTab,
@@ -297,6 +318,7 @@ export function TransfersPage() {
                   {trf.status}
                 </span>
               </div>
+              {resolutionSummary(trf)}
               <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
                 <span className="text-ink-muted truncate">
                   {trf.fromBranch} &rarr; {trf.toBranch} ({trf.dispatchedQty})
@@ -320,7 +342,7 @@ export function TransfersPage() {
                       Receive
                     </button>
                   )}
-                  {trf.status === 'Shortfall' && (
+                  {trf.status === 'Shortfall' && (trf.productId || canApprove) && (
                     <button
                       type="button"
                       onClick={() => handleResolveShortfall(trf)}
@@ -367,6 +389,7 @@ export function TransfersPage() {
                   </td>
                   <td className="py-3 px-3 text-center font-bold text-ink tabular-nums whitespace-nowrap">
                     {trf.receivedQty !== null ? `${trf.receivedQty} / ${trf.dispatchedQty}` : trf.dispatchedQty}
+                    {resolutionSummary(trf)}
                   </td>
                   <td className="py-3 px-3 text-xs text-ink-muted whitespace-nowrap">{trf.updatedAt}</td>
                   <td className="py-3 px-3 text-right whitespace-nowrap">
@@ -393,7 +416,7 @@ export function TransfersPage() {
                         Receive
                       </button>
                     )}
-                    {trf.status === 'Shortfall' && (
+                    {trf.status === 'Shortfall' && (trf.productId || canApprove) && (
                       <button
                         type="button"
                         onClick={() => handleResolveShortfall(trf)}
@@ -423,6 +446,34 @@ export function TransfersPage() {
         />
       </div>
 
+      {resolving && <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="resolve-title">
+        <div className="fixed inset-0 bg-black/50" onClick={() => setResolving(null)} />
+        <form onSubmit={confirmResolution} className="relative w-full max-w-md rounded-2xl bg-surface p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <h2 id="resolve-title" className="text-base font-bold">Resolve {resolving.id}</h2>
+          <p className="text-sm">{resolving.productName}: {unresolved(resolving)} units unresolved.</p>
+          {!resolving.productId && <Alert variant="info">Historical sample without a stock-ledger link. <Link to="/inventory/transfers/new" className="underline">Create a new transfer</Link> to demonstrate additional receipts and returns.</Alert>}
+          {resolutionError && <Alert variant="danger">{resolutionError}</Alert>}
+          <label className="block text-sm">Resolution
+            <select value={resolutionAction} onChange={(e) => setResolutionAction(e.target.value as typeof resolutionAction)} className="block w-full border border-divider rounded-lg bg-surface p-2">
+              <option value="additional" disabled={!resolving.productId}>Additional receipt at destination</option>
+              {canApprove && <option value="return" disabled={!resolving.productId}>Return missing units to source</option>}
+              {canApprove && <option value="writeoff">Write off missing units</option>}
+            </select>
+          </label>
+          <p className="text-xs text-ink-muted">{resolutionAction === 'additional' ? 'Confirm units that have now arrived. Only destination stock increases.' : resolutionAction === 'return' ? 'Confirm missing units physically returned to the source. Only source stock increases; previously received stock stays at the destination.' : 'Records a loss for units already deducted at dispatch. No further stock deduction.'}</p>
+          <label className="block text-sm">Quantity
+            <input type="number" min="1" step="1" max={unresolved(resolving)} required value={resolutionQty} onChange={(e) => setResolutionQty(e.target.value)} className="block w-full border border-divider rounded-lg bg-surface p-2" />
+          </label>
+          <label className="block text-sm">Reason / evidence
+            <textarea required value={resolutionReason} onChange={(e) => setResolutionReason(e.target.value)} className="block w-full border border-divider rounded-lg bg-surface p-2" />
+          </label>
+          <p className="text-xs text-ink-muted">Partial resolutions leave the remaining shortfall open.</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setResolving(null)} className="rounded-lg border border-divider px-3 py-2">Cancel</button>
+            <button type="submit" className="rounded-lg bg-primary text-on-primary px-3 py-2">Record Resolution</button>
+          </div>
+        </form>
+      </div>}
       {/* Receive Transfer Confirmation */}
       {receivingTransfer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">

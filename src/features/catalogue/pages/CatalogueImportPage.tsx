@@ -20,22 +20,23 @@ function pickImageForCategory(category: CategoryType): string {
   if (category === 'Laptops') return PRODUCT_IMAGES.thinkpad
   if (category === 'Desktops') return PRODUCT_IMAGES.miniPc
   if (category === 'Monitors') return PRODUCT_IMAGES.monitorUltrawide
-  return PRODUCT_IMAGES.nvmeSsd
+  return '/images/products/generic-product.svg'
 }
 
 export function CatalogueImportPage() {
   const navigate = useNavigate()
   const { session } = useAuth()
-  const { catalogue, importProductsBatch } = useWorkspaceData()
+  const { catalogue, catalogueCategories, productUnits, importProductsBatch } = useWorkspaceData()
   const currency = session?.activeBusiness.currency || 'GHS'
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
+  const [mode, setMode] = useState<'create' | 'update'>('create')
   const [fileName, setFileName] = useState<string | null>(null)
   const [rawRows, setRawRows] = useState<string[][]>([])
   const [parseError, setParseError] = useState<string | null>(null)
   const [isDragging, setIsDragging] = useState(false)
 
-  const validation = useMemo(() => validateCatalogueCsv(rawRows, catalogue), [rawRows, catalogue])
+  const validation = useMemo(() => validateCatalogueCsv(rawRows, catalogue, { categories: catalogueCategories.filter((o) => o.status === 'Active').map((o) => o.name), units: productUnits.filter((o) => o.status === 'Active').map((o) => o.name) }, mode), [rawRows, catalogue, catalogueCategories, productUnits, mode])
   const validatedRows = validation.rows
   const readVersion = useRef(0)
 
@@ -84,47 +85,47 @@ export function CatalogueImportPage() {
     if (file) processFile(file)
   }
 
-  const handleDownloadTemplate = () => {
-    downloadCsvFile('catalogue_import_template.csv', [
-      ['name', 'sku', 'barcode', 'category', 'price', 'stock', 'reorder_threshold'],
-      ['Anker 737 PowerCore 24K Power Bank', 'ACC-ANK-737', '5901234567901', 'Accessories', 1850, 15, 5],
-      ['ASUS ROG Strix 27" 1440p Monitor', 'MON-ROG-27Q', '5901234567902', 'Monitors', 5900, 7, 3],
-      ['Lenovo ThinkCentre M70q Tiny PC', 'DSK-LNV-M70Q', '5901234567903', 'Desktops', 8400, 4, 2],
-    ])
+  const sampleRows = () => {
+    const category = catalogueCategories.find((o) => o.status === 'Active')?.name || ''
+    const unit = productUnits.find((o) => o.name === 'Each' && o.status === 'Active')?.name || productUnits.find((o) => o.status === 'Active')?.name || ''
+    if (mode === 'update') return [['name', 'sku', 'barcode', 'category', 'price', 'stock', 'reorder_threshold', 'unit'], ...catalogue.slice(0, 2).map((p) => [p.name, p.sku, p.barcode, p.category, String(p.price), '', String(p.reorderThreshold), p.unit || 'Each'])]
+    return [
+      ['name', 'sku', 'barcode', 'category', 'price', 'stock', 'reorder_threshold', 'unit'],
+      ['Sample Retail Product', 'DEMO-ITEM-001', '', category, '10.00', '5', '2', unit],
+      ['Second Retail Product', 'DEMO-ITEM-002', '', category, '25.00', '3', '1', unit],
+    ]
   }
-
+  const handleDownloadTemplate = () => downloadCsvFile('catalogue_import_template.csv', sampleRows())
   const handleLoadSampleInBrowser = () => {
     readVersion.current += 1
-    setFileName('sample_hardware_catalogue.csv')
+    setFileName('sample_retail_catalogue.csv')
     setParseError(null)
-    setRawRows([
-      ['name', 'sku', 'barcode', 'category', 'price', 'stock', 'reorder_threshold'],
-      ['Anker 737 PowerCore 24K Power Bank', 'ACC-ANK-737', '5901234567901', 'Accessories', '1850', '15', '5'],
-      ['ASUS ROG Strix 27" 1440p Monitor', 'MON-ROG-27Q', '5901234567902', 'Monitors', '5900', '7', '3'],
-      ['Lenovo ThinkCentre M70q Tiny PC', 'DSK-LNV-M70Q', '5901234567903', 'Desktops', '8400', '4', '2'],
-    ])
+    setRawRows(sampleRows())
   }
 
   const handleImport = () => {
     if (validRows.length === 0) return
+    try {
     const created = importProductsBatch(
       validRows.map((row) => ({
         name: row.name,
         sku: row.sku,
         barcode: row.barcode,
         category: row.category,
+        unit: row.unit,
         price: row.price,
         stock: row.stock,
         reorderThreshold: row.reorderThreshold,
         trackStock: true,
         image: pickImageForCategory(row.category),
-      })),
+      })), mode,
     )
     navigate('/catalogue', {
       state: {
-        notice: `Imported ${created.length} product${created.length > 1 ? 's' : ''} from ${fileName || 'CSV'}. They are now live in Catalogue, Inventory, and POS.`,
+        notice: `${mode === 'update' ? 'Updated' : 'Imported'} ${created.length} product${created.length > 1 ? 's' : ''} from ${fileName || 'CSV'}. They are now live in Catalogue, Inventory, and POS.`,
       },
     })
+    } catch (cause) { setParseError(cause instanceof Error ? cause.message : 'Unable to import products.') }
   }
 
   return (
@@ -165,6 +166,14 @@ export function CatalogueImportPage() {
       )}
 
       {validation.errors.length > 0 && <Alert variant="danger">{validation.errors.join('; ')}</Alert>}
+      <div className="rounded-xl border border-divider bg-surface p-4 space-y-2">
+        <label className="block text-sm font-semibold" htmlFor="csv-mode">Import mode</label>
+        <select id="csv-mode" value={mode} onChange={(e) => { setMode(e.target.value as 'create' | 'update'); setParseError(null) }} className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm">
+          <option value="create">Create new products</option>
+          <option value="update">Update existing products by SKU</option>
+        </select>
+        <p className="text-xs text-ink-muted">{mode === 'update' ? 'Matches SKUs without regard to case. Review old / new values below. Leave stock blank; quantities, branch prices, images, tracking and product status are preserved. Blank barcodes and omitted unit columns keep existing values.' : 'Creates new products. Existing SKUs are rejected.'}</p>
+      </div>
       {/* Local File Upload / Dropzone */}
       <div
         onDragOver={(e) => {
@@ -194,7 +203,7 @@ export function CatalogueImportPage() {
             {fileName ? `Loaded: ${fileName}` : 'Drop your CSV file here or browse from disk'}
           </p>
           <p className="text-xs text-ink-muted mt-0.5">
-            Required columns: <code className="font-mono">name, sku, barcode, category, price, stock, reorder_threshold</code>
+            Required columns: <code className="font-mono">name, sku, barcode, category, price, stock, reorder_threshold</code>. Optional: <code>unit</code> (defaults to Each). Use active category and unit names from <Link to="/catalogue/options" className="text-primary underline">Categories &amp; Units</Link>.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -239,7 +248,7 @@ export function CatalogueImportPage() {
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-45 transition cursor-pointer"
             >
               <CheckCircleIcon className="h-3.5 w-3.5" />
-              <span>Import {validRows.length} Valid Product{validRows.length === 1 ? '' : 's'}</span>
+              <span>{mode === 'update' ? 'Apply Updates to' : 'Import'} {validRows.length} Valid Product{validRows.length === 1 ? '' : 's'}</span>
             </button>
           </div>
 
@@ -252,7 +261,7 @@ export function CatalogueImportPage() {
                   <th className="py-2.5 px-3">Category</th>
                   <th className="py-2.5 px-3 text-right">Price</th>
                   <th className="py-2.5 px-3 text-right">Stock</th>
-                  <th className="py-2.5 px-4">Validation</th>
+                  <th className="py-2.5 px-3">Changes</th><th className="py-2.5 px-4">Validation</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/50">
@@ -262,16 +271,17 @@ export function CatalogueImportPage() {
                     <tr key={row.rowNumber} className={ok ? 'bg-surface' : 'bg-rose-50/45'}>
                       <td className="py-2.5 px-4 font-mono text-xs text-ink-muted">#{row.rowNumber}</td>
                       <td className="py-2.5 px-3">
-                        <div className="font-semibold text-ink">{row.name || '—'}</div>
+                        <div className="font-semibold text-ink">{row.name || 'â€”'}</div>
                         <div className="font-mono text-[11px] text-ink-muted">
-                          {row.sku || '—'} · {row.barcode}
+                          {row.sku || 'â€”'} Â· {row.barcode}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-xs text-ink">{row.category}</td>
+                      <td className="py-2.5 px-3 text-xs text-ink">{row.category} / {row.unit}</td>
                       <td className="py-2.5 px-3 text-right font-semibold tabular-nums">
                         {currency} {formatMoney(row.price)}
                       </td>
-                      <td className="py-2.5 px-3 text-right tabular-nums">{row.stock}</td>
+                      <td className="py-2.5 px-3 text-right tabular-nums">{mode === 'update' ? 'Unchanged' : row.stock}</td>
+                      <td className="py-2.5 px-3 text-xs">{mode === 'create' ? 'New product' : row.changes.length ? row.changes.map((change) => <div key={change}>{change}</div>) : 'No changes'}</td>
                       <td className="py-2.5 px-4">
                         {ok ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
@@ -280,7 +290,7 @@ export function CatalogueImportPage() {
                         ) : (
                           <div className="space-y-0.5 text-[11px] font-medium text-rose-700">
                             {row.errors.map((err) => (
-                              <div key={err}>• {err}</div>
+                              <div key={err}>â€¢ {err}</div>
                             ))}
                           </div>
                         )}

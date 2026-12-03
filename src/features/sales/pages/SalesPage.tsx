@@ -44,7 +44,8 @@ function SalesWorkspace() {
   const { session, user } = useAuth()
   const activeBusiness = session?.activeBusiness
   const branches = activeBusiness?.branches || []
-  const currency = activeBusiness?.currency || 'GHS'
+  const [currencySelection, setCurrencySelection] = useState('')
+  const currency = currencySelection || activeBusiness?.currency || 'GHS'
   const currentRole = activeBusiness?.role || 'business_owner'
   const canRefund = can(currentRole, 'refund')
   const canRequestRefund = currentRole === 'cashier'
@@ -76,6 +77,7 @@ function SalesWorkspace() {
   const baseFilteredSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return sales.filter((sale) => {
+      if ((sale.currency || 'GHS') !== currency) return false
       if (selectedBranchId !== 'all' && sale.branchId !== selectedBranchId) return false
       if (!inRange(saleDate(sale, activeBusiness?.timezone || 'Africa/Accra'), dateRange(dateFilter, activeBusiness?.timezone))) return false
       if (tenderFilter !== 'all' && sale.tender !== tenderFilter) return false
@@ -93,7 +95,7 @@ function SalesWorkspace() {
       }
       return true
     })
-  }, [sales, selectedBranchId, dateFilter, tenderFilter, searchQuery, activeBusiness?.timezone])
+  }, [sales, selectedBranchId, dateFilter, tenderFilter, searchQuery, activeBusiness?.timezone, currency])
 
   // Status tab counts
   const tabCounts = useMemo(() => {
@@ -191,7 +193,7 @@ function SalesWorkspace() {
     if (!refundTargetSale) return
     if (canRequestRefund) {
       try {
-        mutate((current, actor) => requestApproval(current, { id: `APR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, branchId: refundTargetSale.branchId, summary: `Refund ${currency} ${formatMoney(payload.totalRefunded)} · ${refundTargetSale.id}`, reason: payload.reason, payload: { kind: 'refund', saleId: refundTargetSale.id, refund: payload } }, actor, new Date().toISOString()))
+        mutate((current, actor) => requestApproval(current, { id: `APR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`, branchId: refundTargetSale.branchId, summary: `Refund ${refundTargetSale.currency || currency} ${formatMoney(payload.totalRefunded)} · ${refundTargetSale.id}`, reason: payload.reason, payload: { kind: 'refund', saleId: refundTargetSale.id, refund: payload } }, actor, new Date().toISOString()))
         setRefundTargetId(null)
         setFeedback({ variant: 'info', message: 'Refund approval requested. A manager must review it; then process the approved refund from Approvals & requests.' })
       } catch (err) {
@@ -211,7 +213,7 @@ function SalesWorkspace() {
     setRefundTargetId(null)
     setFeedback({
       variant: 'success',
-      message: `Refund ${refundId} (${currency} ${formatMoney(payload.totalRefunded)}) posted for ${refundTargetSale.id} · ${
+      message: `Refund ${refundId} (${refundTargetSale.currency || currency} ${formatMoney(payload.totalRefunded)}) posted for ${refundTargetSale.id} · ${
         payload.disposition === 'sellable' ? 'Units restocked' : 'Damaged write-off'
       }.`,
     })
@@ -319,6 +321,11 @@ function SalesWorkspace() {
 
   return (
     <div className="space-y-4 pb-8">
+      <label className="flex flex-wrap items-center gap-2 text-sm">Receipt currency
+        <select aria-label="Receipt currency" value={currency} onChange={(e) => { setCurrencySelection(e.target.value); setCurrentPage(1) }} className="rounded-lg border border-divider bg-surface p-2">
+          {[...new Set([activeBusiness?.currency || 'GHS', ...sales.map((s) => s.currency || 'GHS')])].map((code) => <option key={code} value={code}>{code}</option>)}
+        </select><span className="text-xs text-ink-muted">Historical receipts keep their original currency.</span>
+      </label>
       {canRequestRefund && <Alert variant="info">You are viewing only your own receipts in your assigned shops. Refunds need manager approval. <Link to="/approvals" className="font-semibold underline">View my requests</Link></Alert>}
       {/* Feedback Banner */}
       {feedback && (
@@ -880,7 +887,7 @@ function SalesWorkspace() {
         sale={selectedSale}
         activeView={drawerInitialTab}
         onChangeView={setDrawerInitialTab}
-        currency={currency}
+        currency={selectedSale?.currency || currency}
         canRefund={canRefund}
         canRequestRefund={canRequestRefund}
         onReportDispute={(sale, reason) => {
@@ -900,7 +907,7 @@ function SalesWorkspace() {
       {refundTargetSale && (
         <RefundModal
           sale={refundTargetSale}
-          currency={currency}
+          currency={refundTargetSale.currency || currency}
           onClose={() => setRefundTargetId(null)}
           onConfirmRefund={handleConfirmRefund}
         />

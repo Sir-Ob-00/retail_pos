@@ -255,11 +255,17 @@ Protect the last active owner from removal/revocation/demotion. Promoting an own
 | PATCH | `B/products/{productId}` | O | Editable catalogue fields; validate unique SKU/barcode within business. Preserve historical line snapshots and stable product ID. No `stock` field. | C |
 | POST | `B/products/{productId}/retire` | O | `{reason}`; remove from new online baskets/change feed, retain historical identity and eligible offline sales. | C |
 | POST | `B/products/{productId}/reactivate` | O | Restore catalogue availability with uniqueness/configuration validation. | C |
-| PUT | `B/products/{productId}/branches/{branchId}` | O | `{priceOverrideMinor:null\|integer,reorderThreshold,available}`; versioned branch override. Stock count/init status is not editable here. | P |
+| PUT | `B/products/{productId}/branches/{branchId}` | O | `{priceOverrideMinor:null\|integer,reorderThreshold,available}`; versioned branch override. Stock count/init status is not editable here. | C |
 | GET | `B/categories` | O/M/S; C active checkout view | Categories and product counts within allowed view. | C |
-| POST | `B/categories` | O | `{name,code?}`; business-scoped uniqueness. | P |
-| PATCH | `B/categories/{categoryId}` | O | Rename/reorder category, preserving historical sale category snapshots. | P |
-| POST | `B/categories/{categoryId}/archive` | O | Hide from future classification; reject or explicitly reassign active products according to policy. | P |
+| POST | `B/categories` | O | `{name,code?}`; business-scoped uniqueness. | C |
+| PATCH | `B/categories/{categoryId}` | O | Rename/reorder category, preserving historical sale category snapshots. | C |
+| POST | `B/categories/{categoryId}/archive` | O | Hide from future classification; reject or explicitly reassign active products according to policy. | C |
+| POST | `B/categories/{categoryId}/reactivate` | O | Restore an archived category without creating a duplicate name or rewriting history. | C |
+| GET | `B/units` | O/M/S; C checkout-safe view | Business selling-unit IDs, labels and active/archived state; include applicable labels in cached product data. | C |
+| POST | `B/units` | O | `{name}`; create a unique fixed selling-unit label, such as Each, Box, Bottle or Carton. No fractional quantity or conversion factor. | C |
+| PATCH | `B/units/{unitId}` | O | Rename the current label, retaining stable identity and historical transaction snapshots; never convert balances. | C |
+| POST | `B/units/{unitId}/archive` | O | Reject while active products reference the unit. Preserve retired products and historical labels. | C |
+| POST | `B/units/{unitId}/reactivate` | O | Restore an archived unit; enforce business-scoped name uniqueness. | C |
 | POST | `B/product-images` | O | Multipart image upload with content/size validation → image ID, thumbnail and display URLs. Images inherit business access. | P |
 | DELETE | `B/product-images/{imageId}` | O | Detach unused image asset; reject active references or use a retention-safe cleanup job. | P |
 | POST | `B/product-imports/preview` | O | Multipart CSV → import ID, schema, row-level validation, create/update/error decisions and counts. No catalogue writes yet. | C |
@@ -267,11 +273,19 @@ Protect the last active owner from removal/revocation/demotion. Promoting an own
 | POST | `B/product-imports/{importId}/commit` | O | `{acceptedRowIds,expectedPreviewVersion}`; revalidate uniqueness/current versions and apply an idempotent import. Return counts and row outcomes; large imports may return 202. | C |
 | GET | `B/product-imports/{importId}/errors` | O | Download row-numbered validation errors as CSV. | P |
 
-**ProductCreate:** `name`, `sku`, `barcode`, `categoryId`, `unit` (fixed-unit label), `defaultPriceMinor`, `trackStock`, `reorderThreshold`, `imageId?`. Currency comes from the business; clients cannot change currency per product. Normalise SKU comparison consistently and reject duplicate barcodes. Category values are server records, not hardcoded laptop-only enums.
+**ProductCreate:** `name`, `sku`, `barcode`, `categoryId`, `unitId` (business-managed fixed selling unit), `defaultPriceMinor`, `trackStock`, `reorderThreshold`, `imageId?`. Currency comes from the business; clients cannot change currency per product. Normalise SKU comparison consistently and reject duplicate barcodes. Category values are server records, not hardcoded laptop-only enums.
 
-**Import:** the demo now selects and reads local CSV files (including drag/drop); the fixed sample is optional. Required headers are `name`, `sku`, `barcode`, `category`, `price`, `stock`, `reorder_threshold`, with explicitly supported aliases. Missing/duplicate logical headers, malformed quoting, inconsistent cell counts, invalid categories, non-positive or over-precision prices, non-integer/negative stock or reorder values, and duplicate SKU/barcodes yield actionable errors rather than positional fallback or crashes. BOM, CRLF, quoted commas/newlines and escaped quotes are supported. Blank barcode cells receive generated values checked against the catalogue and all supplied/generated file values. The UI explicitly imports valid rows and skips invalid ones; preview schema/header failures block import. Replacing an invalid file clears the previous preview and stale asynchronous reads cannot replace a newer selection.
+**Categories and selling units:** `/catalogue/options` now lets owners create, rename, archive and restore categories/units. Labels are unique case-insensitively within each list; validate non-blank names up to 60 characters and reserve All for filtering. New/edit product forms and CSV validation use active configured entries, catalogue/POS category filters are data-driven, and a neutral product image supports non-hardware items. Reject archiving any entry referenced by an active product and reject product reactivation with archived category/unit references. The demo retains stable option IDs and updates current product labels on rename; production products should reference `categoryId`/`unitId` and snapshot their labels on posted lines.
 
-Repeat every check on the server at preview and commit; a client preview is not trusted validation. The current demo creates products and rejects existing SKUs. Update-by-SKU is a proposed import mode and must be explicit (`mode:create_only|upsert`) with row outcomes and concurrency/version checks, not an implicit overwrite. Production categories are server resources, not the demo's four hardcoded categories. The demo's `stock` column initializes local branch balances directly; production stock import must instead create a separate reviewed opening-stock document and ledger entries.
+Selling units label whole quantities only: 2 Boxes is two boxes, not an automatic conversion to individual items. Weighted quantities, pack conversion ratios and multiple sellable unit sizes remain outside this release. Product saves and CSV commit revalidate the configured lists. Sale lines and posted goods-received lines retain their unit labels; receipt printing and category reports use historical snapshots after a label changes. Offline tills keep their cached units and flag a changed selling unit for review without rewriting the captured sale. Migration of older browser data supplies Each/default lists and retains original queued payloads. Corresponding backend migrations must preserve event fingerprints and historical snapshots.
+
+**Branch pricing:** product add/edit now exposes a separate optional price for each assigned branch and persists a `branchPrices` map keyed by canonical branch ID. Missing/cleared entries fall back to the business-wide default; zero is a stored override, not a missing value. The API adapter maps these amounts to `priceOverrideMinor` and clearing to `null`. Validate amount precision and permissions on both default and branch price writes, preserve overrides outside the caller's editable scope, and return only authorised branch pricing.
+
+Online POS display, sale validation and sync discrepancy checks resolve the price for the sale's branch. A till snapshots that branch's effective prices when enrolled/seeded, renewed or leaving a working connection. Offline checkout uses its saved snapshot; reconnect review compares the captured price to the current price for that same branch. Changing another branch's override must not trigger a false discrepancy. Old baskets with stale prices require rebuilding/reapproval; posted receipts retain their original line prices and totals. Price changes are audited and do not alter stock.
+
+**Import:** the demo now selects and reads local CSV files (including drag/drop); the fixed sample is optional. Required headers are `name`, `sku`, `barcode`, `category`, `price`, `stock`, `reorder_threshold`, with explicitly supported aliases. Missing/duplicate logical headers, malformed quoting, inconsistent cell counts, invalid categories, non-positive or over-precision prices, non-integer/negative stock or reorder values, unknown/archived category or unit names, and duplicate SKU/barcodes yield actionable errors rather than positional fallback or crashes. The optional `unit` column (aliases `uom`, `selling_unit`) defaults to Each for older files; an explicitly blank or unknown unit is a row error. Category/unit comparisons are case-insensitive and normalize to the configured label. BOM, CRLF, quoted commas/newlines and escaped quotes are supported. Blank barcode cells receive generated values checked against the catalogue and all supplied/generated file values. The UI explicitly imports valid rows and skips invalid ones; preview schema/header failures block import. Replacing an invalid file clears the previous preview and stale asynchronous reads cannot replace a newer selection.
+
+Repeat every check on the server at preview and commit; a client preview is not trusted validation. The current demo creates products and rejects existing SKUs. Update-by-SKU is a proposed import mode and must be explicit (`mode:create_only|upsert`) with row outcomes and concurrency/version checks, not an implicit overwrite. The demo now uses business-managed category and selling-unit lists. The API adapter resolves their labels to stable category/unit resource IDs. The demo's `stock` column initializes local branch balances directly; production stock import must instead create a separate reviewed opening-stock document and ledger entries.
 
 ## 6. Inventory, opening stock and stock counts
 
@@ -361,6 +375,8 @@ Example stock-document detail, before entry of quantities:
 | POST | `B/transfers/{transferId}/receipts` | O/M/S, assigned destination | `{receivedAt,reference?,lines:[{productId,acceptedQuantity}]}`. Credit only this receipt's actual accepted quantities, never more than outstanding. | C |
 | POST | `B/transfers/{transferId}/resolve-shortfall` | M/O, assigned affected shop | `{resolution,reason,lines}`; resolution `write_off`, `return_to_source` or `additional_receipt`, with accounting rules below. | C |
 | POST | `B/transfers/{transferId}/cancel` | O/M/S, assigned source | Draft-only cancellation. A dispatched transfer needs an accounted resolution. | P |
+
+The New Transfer demo now selects active, stock-tracked products from the live catalogue and shows source/destination branch balances. It uses assigned, active branch IDs (with a legacy-ID adapter), validates distinct branches and positive whole quantities against current source stock, and creates a persisted transfer in shared demo state rather than a legacy summary. Drafting does not reserve or move stock; dispatch rechecks availability and posts the source movement, receipt credits only the accepted quantity, and authorised shortfall write-off preserves the difference. The current form creates one product line per draft; the proposed API supports a line array. Existing legacy records remain visible for compatibility, but new drafts use the connected workflow.
 
 States: `draft`, `dispatched`, `shortfall`, `received`, `cancelled`. A settled transfer also returns its resolution details; `received` must not imply every dispatched unit physically reached the destination.
 
@@ -790,7 +806,7 @@ Do not add public endpoints for database restore, arbitrary SQL, local printer/s
 | --- | --- |
 | Login, registration, recovery, MFA | `/auth/*`, `/me`, `/memberships`, `/me/active-context` |
 | Business/branch switchers and access-denied screens | Memberships, `B/context`, assigned `B/branches`; 401/403 handling |
-| Product Catalogue | `B/products`, `B/categories`, branch overrides, product images/imports |
+| Product Catalogue / Categories & Selling Units | `B/products`, `B/categories`, `B/units`, branch overrides, product images/imports |
 | Stock Balances / Alerts / Ledger | `B/inventory/balances`, `/alerts`, `/movements`, receipts and adjustments |
 | Opening Stock / Stock Counts | `B/inventory/stock-documents?kind=opening\|count` and transition commands |
 | Stock Transfers | `B/transfers`, dispatch, receipts and shortfall resolution |
@@ -885,7 +901,52 @@ The sequence is a dependency guide, not permission to omit first-release offline
 - [Connected audit and exception reviews](src/features/audit/lib/reviews.ts)
 - [Branch archive identity and blockers](src/features/branches/lib/archive.ts)
 - [CSV validation](src/features/catalogue/lib/csvImport.ts)
+- [Category and selling-unit rules](src/features/catalogue/lib/options.ts)
+- [Categories & Selling Units screen](src/features/catalogue/pages/CatalogueOptionsPage.tsx)
 - [Download, CSV parsing and print fallback](src/shared/lib/exportUtils.ts)
 - [Shared receipt rendering](src/features/sales/lib/receiptHtml.ts)
 
 This document defines the proposed HTTP boundary. The backend developer still needs database migrations, transactional domain services, an OpenAPI schema, production authentication, device protocol tests and deployment/operational configuration behind these routes.
+
+### Dedicated operational CSV exports
+
+Reports provides **Export Payments CSV** and **Export Refunds CSV**, using the current branch and period across all matching records. Payments list original payment amounts, tendered amounts and change; refunds are separate transactions filtered by refund posting date, even when the original sale falls outside the period. Refund exports include the original tender (the demo does not record a separate refund tender), reason, actor, disposition and item quantities. Currency and sync state are included so provisional records remain identifiable.
+
+Inventory provides **Export Balances CSV** on balances/alerts and **Export Movements CSV** on the stock ledger. These honour branch and search filters across all pages, retain negative quantities and signed movements, and include reorder thresholds or movement references, actors and notes. Empty selections download headers only. Exports retain the existing manager/owner export permission and assigned-branch scope. These are local frontend downloads; existing report/export API contracts remain the backend integration target.
+
+- [Operational export schemas](src/shared/lib/operationalExports.ts)
+
+### Catalogue CSV update preview
+
+The local CSV importer supports separate **Create new products** and **Update existing products by SKU** modes. Update mode matches case-insensitively, rejects unknown or duplicate SKUs and conflicting barcodes, and previews old/new name, barcode, category, selling unit, base price and reorder threshold. Blank barcode preserves the existing barcode; an omitted unit column preserves the current selling unit. Other editable values remain required. Templates and sample previews follow the selected mode.
+
+In update mode the stock column must be blank. Applying valid rows preserves product IDs, stock quantities/revisions, branch-price overrides, images, tracking settings, retired status and historical sales. Stock changes use receiving/count workflows. Applying updates rechecks SKU existence, uniqueness, permissions and configured labels in one local mutation; invalid preview rows are explicitly skipped. The existing import preview/commit API contract should carry the selected mode and SKU-matched changes when replacing the frontend demo with backend calls.
+
+### Transfer shortfall resolution choices
+
+Transfers now offer an explicit resolution form with quantity and reason/evidence. For stock-linked transfers, **additional receipt** credits only the newly arrived quantity to destination stock; **return to source** credits only physically returned outstanding units to source stock; **write-off** records a loss without deducting stock again. Accepted destination stock is never removed by a shortfall return. Partial and mixed decisions remain open until received + returned + written-off quantities equal dispatched quantity. Invalid, excessive and repeated settled decisions are rejected.
+
+Stockkeepers can record additional receipts; managers/owners authorise returns and write-offs, and returns require access to both affected branches. Each decision retains action, quantity, reason, actor and timestamp on the transfer, plus audit evidence and linked stock movements where quantities change. Historical sample transfers without ledger links are labelled and retain write-off only; create a new transfer for the complete stock-backed workflow. Backend transfer resolution requests should carry action, quantity, reason and idempotency/version checks, with stock postings committed atomically.
+
+### Enforced demo settings and explicit limitations
+
+- `receipt.autoPrintOnComplete` opens the shared browser receipt print flow once after a successful sale commit, for all online tenders and allowed offline cash sales. The committed sale snapshot is used, without incrementing reprint count. Failed checkouts never print; a print preparation failure leaves the saved sale intact and displays a manual retry message. Browser print cancellation does not undo or repost a sale.
+- `posCheckout.idleLockMinutes` locks `/pos` after inactivity; zero disables that timer. `security.sessionTimeoutMinutes` locks back-office workspace routes after inactivity. Pointer, keyboard, touch and scroll activity extend the deadline. Wake/focus/visibility and first activity check elapsed time before extending it. Per-tab, per-session/business timestamps and lock state survive route changes and reloads; ordinary activity cannot dismiss a lock. Children stay mounted but hidden/inert, preserving current work and queued sales. Unlock resets the deadline; sign-out remains available.
+- This is a frontend lock demonstration, using `password123` and any six-digit demo MFA code when required. It is not server session invalidation, real TOTP verification, or a secure offline PIN store. Production authentication must enforce policy at the session/device boundary.
+- `security.enforceMfaForManagers` now prompts manager/owner/operator login and unlock for demo MFA. Users already enrolled in MFA still require it if this policy is disabled. The remember-me choice survives the MFA flow.
+- `inventory.defaultLowStockThreshold` supplies the initial reorder threshold on new product forms; existing product thresholds are preserved. Scanner Enter honors `inventory.barcodeAutoAddQuantity` for repeat scans.
+- Negative checkout and stock-count approval are fixed demo rules: available stock is enforced and counts always require approval. Their unsupported toggles are disabled and describe the effective rules. Retention cleanup remains explicitly preview-only and disabled; unsynced transactions are never pruned by this preference. Settings JSON download is labelled **Settings Snapshot**, not a full database archive. Settings persist in this browser, not across physical branches.
+
+Sources: [inactivity monitor](src/features/auth/lib/activityLock.ts), [workspace lock](src/features/auth/components/SessionLock.tsx), [sale completion and printing](src/features/sales/lib/completeSale.ts).
+
+### Business-scoped settings, currencies and timezone propagation
+
+The browser demo now stores settings under a business-specific key. Switching business remounts the scoped settings workspace without publishing the previous business's settings into the next account. New businesses use their own registered name, currency and timezone, with blank contact/tax details instead of another retailer's branding. Resets apply only to the selected business. Legacy unscoped settings migrate once to the business active in the saved authentication session; without a known owner they remain preserved and unassigned. Writes save before publishing, and unavailable browser storage produces an error without applying the change.
+
+Effective authentication context now reads that business's configured currency/timezone, so product pricing labels, checkout, new shifts, dashboard/report calculations and exports use the same operating configuration. Timezone controls business-day grouping; new receipt times are captured in that zone. A currency change is a future operating-denomination change, not an exchange conversion of catalogue numbers or historical amounts.
+
+Sales capture currency and timezone; shifts and posted receiving documents retain their own currency. Existing legacy receipts infer missing currency from their original shift/registered business, without rewriting outbox payloads or captured totals. Receipt reprints and payment/refund exports use the saved currency. Sales and Reports offer a currency selector; dashboard/report totals never add amounts from different currencies. Historical currency remains selectable, and exported reports include currency identification.
+
+Online checkout rejects a shift opened in the previous operating currency, with instructions to close and reopen it. Offline sales retain their existing shift's captured currency/timezone, and opening a shift with changed cached business configuration requires reconnection. Cash refunds require a shift in the original receipt currency. No automatic FX conversion or multi-currency cash drawer is implemented.
+
+Validation includes business switching/reload/reset, one-time migration, failed persistence, currency-separated reports across midnight, preserved receipt/queue amounts and mismatched-currency checkout/refund rejection. Older render tests have also been updated to mount the required workspace provider and assert current unit labels and assigned-branch catalogue totals.

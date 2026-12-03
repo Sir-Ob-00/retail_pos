@@ -16,6 +16,7 @@ test('role access and manager approval journeys', async (t) => {
       server.ssrLoadModule('/src/layouts/components/DashboardSidebar.tsx'), load('demo/context/demoContextDef.ts'),
       load('demo/pages/ApprovalsPage.tsx'), load('demo/pages/RoleWorkspace.tsx'),
     ])
+    const { WorkspaceDataProvider } = await server.ssrLoadModule('/src/app/context/WorkspaceDataProvider.tsx')
     const { can, canVisit } = permissions
     const at = '2026-12-02T12:00:00Z'
     const branches = [{ id: 'a', name: 'Shop A', code: 'A-01' }, { id: 'b', name: 'Shop B', code: 'B-01' }]
@@ -37,7 +38,7 @@ test('role access and manager approval journeys', async (t) => {
     const render = (component, actor, path = '/dashboard', state = ready(), activeBranchId = actor.branchIds[0]) => {
       const business = { businessId: actor.businessId, businessName: 'Role business', currency: 'GHS', timezone: 'Africa/Accra', role: actor.role, branches: branches.filter((b) => actor.branchIds.includes(b.id)) }
       const session = { user: { id: actor.id, fullName: actor.name }, activeBusiness: business, activeBranch: branches.find((b) => b.id === activeBranchId) }
-      return renderToStaticMarkup(h(MemoryRouter, { initialEntries: [path] }, h(AuthContext.Provider, { value: { session, user: session.user } }, h(DemoContext.Provider, { value: { state: scopeDemoState(state, actor), mutate: () => {} } }, component))))
+      return renderToStaticMarkup(h(MemoryRouter, { initialEntries: [path] }, h(AuthContext.Provider, { value: { session, user: session.user } }, h(DemoContext.Provider, { value: { state: scopeDemoState(state, actor), mutate: () => {} } }, h(WorkspaceDataProvider, {}, component)))))
     }
 
     await t.test('route matrix covers all four roles and fails closed for unknown roles and routes', () => {
@@ -189,6 +190,7 @@ test('role access and manager approval journeys', async (t) => {
       const memoryStorage = () => { const data = new Map(); return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, String(value)), removeItem: (key) => data.delete(key) } }
       globalThis.localStorage = memoryStorage()
       globalThis.sessionStorage = memoryStorage()
+      globalThis.localStorage.setItem('retail_pos_business_settings:biz_apex_01', JSON.stringify({ security: { enforceMfaForManagers: false } }))
       const storageKey = 'retail_pos_auth_session'
       let auth
       function Probe() { auth = useContext(AuthContext); return h('span', {}, auth.session?.user.email || 'signed out') }

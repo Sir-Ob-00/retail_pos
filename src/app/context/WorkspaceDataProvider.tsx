@@ -9,7 +9,8 @@ import { requestApproval } from '../../features/demo/lib/approvals'
 import { postManualStockMovement } from '../../features/inventory/context/stockLedger'
 import { requireCapability } from '../../features/auth/lib/permissions'
 import { branchArchiveBlockers, canonicalBranchId } from '../../features/branches/lib/archive'
-import { advanceTransfer } from '../../features/demo/lib/operations'
+import { advanceTransfer, createTransfer as createLiveTransfer, saveProduct } from '../../features/demo/lib/operations'
+import { catalogueOptions, saveOption, toggleOption, validateProductOptions } from '../../features/catalogue/lib/options'
 import { useDemo } from '../../features/demo/context/useDemo'
 import { DEMO_STORAGE_KEY } from '../../features/demo/sync/persistence'
 import { PRODUCT_IMAGES, STAFF_AVATARS } from '../../shared/lib/productImages'
@@ -729,6 +730,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         summary: entry.summary,
         actor: entry.actor || currentActor,
         role: entry.role || currentRole,
+        branchId: entry.branchId,
         branchName: entry.branchName,
         entityRef: entry.entityRef,
         details: entry.details,
@@ -744,6 +746,16 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   )
   const isCheckoutBlocked = checkoutBlocked(ws.subscription.status)
   const isCreationBlocked = expansionBlocked(ws.subscription.status)
+  const productOptions = useMemo(() => catalogueOptions(demoState), [demoState])
+  const saveCatalogueOption: WorkspaceDataContextValue['saveCatalogueOption'] = (kind, name, existingId) => {
+    const id = existingId || `${kind}-${crypto.randomUUID()}`
+    demoMutate((current, acting) => saveOption(current, kind, { id, name }, acting))
+    logAudit({ category: 'Catalogue', action: existingId ? 'Catalogue Option Renamed' : 'Catalogue Option Created', summary: `${kind}: ${name.trim()}`, branchName: 'All Branches', entityRef: id })
+  }
+  const toggleCatalogueOption: WorkspaceDataContextValue['toggleCatalogueOption'] = (kind, id) => {
+    demoMutate((current, acting) => toggleOption(current, kind, id, acting))
+    logAudit({ category: 'Catalogue', action: 'Catalogue Option Status Changed', summary: `${kind}: ${productOptions[kind].find((o) => o.id === id)?.name || id}`, branchName: 'All Branches', entityRef: id })
+  }
 
   // Live catalogue bridged from DemoProvider (includes newly created products + live stock totals)
   const catalogue: CatalogueItem[] = useMemo(() => {
@@ -757,7 +769,10 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         sku: p.sku,
         barcode: p.barcode,
         category: p.category,
+        unit: p.unit || 'Each',
         price: p.price,
+        branchPrices: p.branchPrices,
+        branchOverridePrice: p.branchPrices?.[session?.activeBranch?.id || session?.activeBusiness.branches[0]?.id || ''],
         stock: totalStock,
         reorderThreshold: p.reorderThreshold,
         trackStock: p.trackStock,
@@ -765,7 +780,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         image: p.image,
       }
     })
-  }, [demoState.products, demoState.balances])
+  }, [demoState.products, demoState.balances, session?.activeBranch?.id, session?.activeBusiness])
 
   // Live stock balances bridged from DemoProvider
   const balances: StockBalanceRow[] = useMemo(() => {
@@ -778,10 +793,11 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       branchId: b.branchId,
       branchName: b.branchName,
       onHand: b.onHand,
+      unit: demoState.products.find((p) => p.id === b.productId)?.unit || 'Each',
       reorder: b.reorder,
       revision: b.revision,
     }))
-  }, [demoState.balances])
+  }, [demoState.balances, demoState.products])
 
   // Live stock movements bridged from DemoProvider
   const movements: StockMovementRow[] = useMemo(() => {
@@ -912,22 +928,21 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     const sessionBranches = session?.activeBusiness.branches ?? []
     const primaryBranchId = session?.activeBranch?.id || sessionBranches[0]?.id || 'br_osu_01'
 
-    demoMutate((current) => {
-      const nextProducts = [
-        {
+    demoMutate((current, acting) => {
+      const nextProducts = saveProduct(current, {
           id,
           name: input.name,
           sku: input.sku,
           barcode: input.barcode,
           category: input.category,
+          unit: input.unit || 'Each',
           price: input.price,
+          branchPrices: input.branchPrices,
           image: input.image,
           reorderThreshold: input.reorderThreshold,
           trackStock: input.trackStock,
           status: 'Active' as const,
-        },
-        ...current.products,
-      ]
+        }, acting).products
       const newBalances = sessionBranches.map((br) => {
         const initialQty = br.id === primaryBranchId ? Math.max(0, input.stock) : 0
         return {
@@ -986,25 +1001,16 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const updateProduct: WorkspaceDataContextValue['updateProduct'] = (id, input) => {
-    demoMutate((current) => ({
-      ...current,
-      products: current.products.map((p) => (p.id === id ? { ...p, ...input } : p)),
-      balances: current.balances.map((b) =>
-        b.productId === id
-          ? {
-              ...b,
-              productName: input.name ?? b.productName,
-              sku: input.sku ?? b.sku,
-              image: input.image ?? b.image,
-              reorder: input.reorderThreshold ?? b.reorder,
-            }
-          : b,
-      ),
-    }))
+    demoMutate((current, acting) => {
+      const product = current.products.find((p) => p.id === id)
+      if (!product) throw new Error('Product not found.')
+      return saveProduct(current, { ...product, ...input }, acting)
+    })
     logAudit({
       category: 'Catalogue',
       action: 'Product Updated',
       summary: `Updated product ${input.name || id}`,
+      details: input.branchPrices ? `Default price: ${input.price ?? demoState.products.find((p) => p.id === id)?.price}. Branch prices: ${JSON.stringify(input.branchPrices)}. Omitted assigned branches use the default.` : undefined,
       branchName: 'All Branches',
       entityRef: input.sku || id,
     })
@@ -1013,10 +1019,11 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   const toggleProductStatus = (id: string): 'Active' | 'Retired' => {
     const existing = demoState.products.find((p) => p.id === id)
     const nextStatus: 'Active' | 'Retired' = existing?.status === 'Active' ? 'Retired' : 'Active'
-    demoMutate((current) => ({
-      ...current,
-      products: current.products.map((p) => (p.id === id ? { ...p, status: nextStatus } : p)),
-    }))
+    demoMutate((current, acting) => {
+      const product = current.products.find((p) => p.id === id)
+      if (!product) throw new Error('Product not found.')
+      return saveProduct(current, { ...product, status: nextStatus }, acting)
+    })
     logAudit({
       category: 'Catalogue',
       action: nextStatus === 'Retired' ? 'Product Retired' : 'Product Reactivated',
@@ -1027,16 +1034,34 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     return nextStatus
   }
 
-  const importProductsBatch: WorkspaceDataContextValue['importProductsBatch'] = (items) => {
+  const importProductsBatch: WorkspaceDataContextValue['importProductsBatch'] = (items, mode = 'create') => {
     const created: CatalogueItem[] = []
     const sessionBranches = session?.activeBusiness.branches ?? []
     const primaryBranchId = session?.activeBranch?.id || sessionBranches[0]?.id || 'br_osu_01'
 
-    demoMutate((current) => {
+    demoMutate((current, acting) => {
+      requireCapability(acting.role, 'catalogue.write')
+      if (mode === 'update') {
+        let next = current
+        const seen = new Set<string>()
+        for (const item of items) {
+          const key = item.sku.trim().toUpperCase()
+          if (seen.has(key)) throw new Error(`Duplicate SKU ${key} in file`)
+          seen.add(key)
+          const existing = next.products.find((p) => p.sku.toUpperCase() === key)
+          if (!existing) throw new Error(`SKU ${key} was not found. Refresh the preview.`)
+          const product = { ...existing, name: item.name, barcode: item.barcode || existing.barcode, category: item.category, unit: item.unit || existing.unit || 'Each', price: item.price, reorderThreshold: item.reorderThreshold }
+          if (next.products.some((p) => p.id !== existing.id && p.barcode.toLowerCase() === product.barcode.toLowerCase())) throw new Error('This barcode is already assigned to another product.')
+          next = saveProduct(next, product, acting)
+          created.push({ ...item, id: existing.id, status: existing.status })
+        }
+        return next
+      }
       const nextProducts = [...current.products]
       const nextBalances = [...current.balances]
 
       items.forEach((item, idx) => {
+        validateProductOptions(current, item.category, item.unit || 'Each')
         const id = `p_csv_${Date.now()}_${idx}`
         created.push({ ...item, id, status: 'Active' })
         nextProducts.unshift({
@@ -1045,6 +1070,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
           sku: item.sku,
           barcode: item.barcode,
           category: item.category,
+          unit: item.unit || 'Each',
           price: item.price,
           image: item.image,
           reorderThreshold: item.reorderThreshold,
@@ -1075,7 +1101,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     logAudit({
       category: 'Catalogue',
       action: 'CSV Catalogue Imported',
-      summary: `Imported ${created.length} products via CSV upload`,
+      summary: `${mode === 'update' ? 'Updated' : 'Imported'} ${created.length} products via CSV upload`,
       branchName: 'All Branches',
       entityRef: `CSV-${created.length}`,
     })
@@ -1118,7 +1144,8 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       const prod = demoState.products.find((p) => p.id === line.productId)
       return {
         productId: line.productId,
-        productName: prod?.name || 'Hardware Item',
+        productName: prod?.name || 'Product',
+        unit: prod?.unit || 'Each',
         sku: prod?.sku || line.productId,
         image: prod?.image || PRODUCT_IMAGES.macbook,
         quantity: line.quantity,
@@ -1139,6 +1166,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       receivedBy: input.actor,
       receivedAt: nowIso,
       notes: input.notes.trim(),
+      currency: session?.activeBusiness.currency || 'GHS',
       lines: resolvedLines,
       totalUnits,
       totalCost,
@@ -1234,29 +1262,30 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Transfers ---
   const createTransfer: WorkspaceDataContextValue['createTransfer'] = (input) => {
-    const newTransfer: StockTransfer = {
-      id: `TRF-2026-0${ws.transfers.length + 90}`,
-      productName: input.productName,
-      sku: input.sku,
-      image: input.image,
-      fromBranch: input.fromBranch,
-      toBranch: input.toBranch,
-      dispatchedQty: input.qty,
-      receivedQty: null,
-      status: 'Draft',
-      updatedAt: 'Just now',
-      actor: input.actor,
+    const permitted = session?.activeBusiness.branches || []
+    for (const branchId of [input.fromBranchId, input.toBranchId]) {
+      if (!permitted.some((b) => b.id === branchId)) throw new Error('Choose branches assigned to your account.')
+      if (!ws.branches.some((b) => canonicalBranchId(b.id) === branchId && b.status === 'Active')) throw new Error('Choose active source and destination branches.')
     }
-    setWs((prev) => ({ ...prev, transfers: [newTransfer, ...prev.transfers] }))
-    logAudit({
-      category: 'Stock',
-      action: 'Transfer Drafted',
-      summary: `Drafted ${newTransfer.id}: ${input.qty} × ${input.productName} (${input.fromBranch} → ${input.toBranch})`,
-      actor: input.actor,
-      branchName: input.fromBranch,
-      entityRef: newTransfer.id,
+    const id = `TRF-${crypto.randomUUID().toUpperCase()}`
+    let created: StockTransfer | undefined
+    demoMutate((current, acting) => {
+      const source = current.balances.find((b) => b.productId === input.productId && b.branchId === input.fromBranchId)
+      if (source && source.onHand < input.quantity) throw new Error('Transfer quantity exceeds available source stock.')
+      const product = current.products.find((p) => p.id === input.productId)
+      const destination = permitted.find((b) => b.id === input.toBranchId)
+      const destinationMissing = !current.balances.some((b) => b.productId === input.productId && b.branchId === input.toBranchId)
+      const prepared = destinationMissing && source && product && destination ? {
+        ...current,
+        balances: [...current.balances, { ...source, id: `bal_${product.id}_${destination.id}`, branchId: destination.id, branchName: destination.name, onHand: 0, reorder: product.reorderThreshold, revision: 0, initialized: false }],
+      } : current
+      const next = createLiveTransfer(prepared, { ...input, id }, acting, new Date().toISOString())
+      created = next.transfers.find((t) => t.id === id)
+      return next
     })
-    return newTransfer
+    if (!created) throw new Error('Unable to create transfer.')
+    logAudit({ category: 'Stock', action: 'Transfer Drafted', summary: `${created.id}: ${created.dispatchedQty} units of ${created.productName} (${created.fromBranch} to ${created.toBranch})`, branchId: input.fromBranchId, branchName: created.fromBranch, entityRef: created.id })
+    return created
   }
 
   const dispatchTransfer = (id: string) => {
@@ -1320,29 +1349,23 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     return { isShortfall, shortfall }
   }
 
-  const resolveShortfall = (id: string) => {
+  const resolveShortfall: WorkspaceDataContextValue['resolveShortfall'] = (id, action = 'writeoff', quantity, reason = '') => {
     const live = demoState.transfers.find((t) => t.id === id)
     if (live) {
-      demoMutate((current, acting) => advanceTransfer(current, id, 'writeoff', acting, new Date().toISOString()))
-      logAudit({ category: 'Exceptions', action: 'Shortfall Reconciled', summary: `${id}: shortfall written off`, branchId: live.toBranchId, branchName: live.toBranch, entityRef: id })
+      demoMutate((current, acting) => advanceTransfer(current, id, action, acting, new Date().toISOString(), quantity, reason))
+      logAudit({ category: 'Exceptions', action: 'Shortfall Reconciled', summary: `${id}: ${action}, quantity ${quantity ?? 'remaining'}; ${reason || 'Shortfall written off'}`, branchId: live.toBranchId, branchName: live.toBranch, entityRef: id })
       return
     }
+    if (action !== 'writeoff') throw new Error('This historical sample has no linked stock ledger. Create a new transfer to demonstrate stock-backed resolution.')
+    requireCapability(session?.activeBusiness.role, 'transfer.writeoff')
     const target = ws.transfers.find((t) => t.id === id)
-    setWs((prev) => ({
-      ...prev,
-      transfers: prev.transfers.map((t) =>
-        t.id === id ? { ...t, status: 'Received', updatedAt: 'Just now' } : t,
-      ),
-    }))
-    if (target) {
-      logAudit({
-        category: 'Exceptions',
-        action: 'Shortfall Reconciled',
-        summary: `Reconciled shortfall on ${target.id} (${target.productName})`,
-        branchName: target.toBranch,
-        entityRef: target.id,
-      })
-    }
+    if (!target || target.status !== 'Shortfall') throw new Error('Only an open shortfall can be resolved.')
+    const remaining = target.dispatchedQty - (target.receivedQty ?? 0) - (target.returnedQty ?? 0) - (target.writtenOffQty ?? 0)
+    const qty = quantity ?? remaining
+    if (!Number.isSafeInteger(qty) || qty <= 0 || qty > remaining) throw new Error('Enter a positive whole quantity no greater than the unresolved shortfall.')
+    const decision = { action, quantity: qty, reason: reason.trim() || 'Shortfall written off', actor: user?.fullName || 'User', at: new Date().toISOString() }
+    setWs((prev) => ({ ...prev, transfers: prev.transfers.map((t) => t.id === id ? { ...t, writtenOffQty: (t.writtenOffQty ?? 0) + qty, resolutions: [...(t.resolutions ?? []), decision], status: qty === remaining ? 'Received' : 'Shortfall', updatedAt: decision.at } : t) }))
+    logAudit({ category: 'Exceptions', action: 'Shortfall Reconciled', summary: `${id}: writeoff ${qty}; ${decision.reason}`, branchName: target.toBranch, entityRef: id })
   }
 
   // --- Branch Lifecycle with Archive Blockers & Connected Plan Caps ---
@@ -1779,6 +1802,10 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         syncTill,
         toggleRevokeTill,
         catalogue,
+        catalogueCategories: productOptions.categories,
+        productUnits: productOptions.units,
+        saveCatalogueOption,
+        toggleCatalogueOption,
         addProduct,
         updateProduct,
         toggleProductStatus,
@@ -1786,7 +1813,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         importProductsBatch,
         balances,
         movements,
-        deliveries: ws.deliveries,
+        deliveries: ws.deliveries.map((d) => ({ ...d, currency: d.currency || session?.user?.memberships?.find((m) => m.businessId === session.activeBusiness.businessId)?.currency || 'GHS' })),
         receiveDelivery,
         postStockMovement,
         transfers: [...new Map([...ws.transfers, ...demoState.transfers].map((t) => [t.id, t])).values()],

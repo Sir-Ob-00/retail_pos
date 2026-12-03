@@ -1,6 +1,6 @@
 import { Link, useLocation, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import { downloadCsvFile, printHtmlDocument } from '../../../shared/lib/exportUtils'
+import { downloadCsvFile, escapeHtml, printHtmlDocument } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
@@ -19,10 +19,10 @@ export function DeliveryDetailPage() {
   const location = useLocation()
   const { session } = useAuth()
   const { deliveries } = useWorkspaceData()
-  const currency = session?.activeBusiness.currency || 'GHS'
   const justPosted = Boolean((location.state as { justPosted?: boolean } | null)?.justPosted)
 
   const delivery = deliveries.find((d) => d.id === id)
+  const currency = delivery?.currency || session?.activeBusiness.currency || 'GHS'
 
   if (!delivery) {
     return (
@@ -47,7 +47,7 @@ export function DeliveryDetailPage() {
         (l) => `
         <tr>
           <td><strong>${l.productName}</strong><br/><span class="muted">${l.sku}</span></td>
-          <td class="right">+${l.quantity}</td>
+          <td class="right">+${l.quantity} ${escapeHtml(l.unit || 'Each')}</td>
           <td class="right">${currency} ${formatMoney(l.unitCost)}</td>
           <td class="right bold">${currency} ${formatMoney(l.lineTotal)}</td>
         </tr>`,
@@ -91,7 +91,7 @@ export function DeliveryDetailPage() {
 
   const handleExportCsv = () => {
     downloadCsvFile(`${delivery.id}.csv`, [
-      ['GRN ID', 'Supplier', 'Delivery Ref', 'Branch', 'SKU', 'Product', 'Qty Received', 'Unit Cost', 'Line Total'],
+      ['GRN ID', 'Supplier', 'Delivery Ref', 'Branch', 'SKU', 'Product', 'Qty Received', 'Unit', 'Unit Cost', 'Line Total'],
       ...delivery.lines.map((l) => [
         delivery.id,
         delivery.supplier,
@@ -100,6 +100,7 @@ export function DeliveryDetailPage() {
         l.sku,
         l.productName,
         l.quantity,
+        l.unit || 'Each',
         l.unitCost,
         l.lineTotal,
       ]),
@@ -237,7 +238,7 @@ export function DeliveryDetailPage() {
                     </div>
                   </td>
                   <td className="py-3 px-3 text-right font-bold tabular-nums text-emerald-700">
-                    +{line.quantity}
+                    +{line.quantity} {line.unit || 'Each'}
                   </td>
                   <td className="py-3 px-3 text-right tabular-nums text-ink-muted">
                     {currency} {formatMoney(line.unitCost)}

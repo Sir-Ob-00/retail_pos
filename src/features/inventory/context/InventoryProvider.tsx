@@ -9,12 +9,15 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   const { state, mutate } = useDemo()
   const role = session?.activeBusiness.role
   const value: InventoryContextValue = {
-    balances: state.balances, movements: state.movements, documents: state.documents,
+    balances: state.balances.map((balance) => ({ ...balance, unit: state.products.find((p) => p.id === balance.productId)?.unit || 'Each' })), movements: state.movements, documents: state.documents,
     canEdit: Boolean(role && canEditStock(role)),
     canApprove: Boolean(role && canApproveStock(role)),
     createDocument: (kind, branchId, reference, balanceIds) => {
       const id = `${kind === 'opening' ? 'OPN' : 'CNT'}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`
-      mutate((current, actor) => ({ ...current, ...createStockDocument(current, { id, kind, branchId, reference, balanceIds }, actor, new Date().toISOString()) }))
+      mutate((current, actor) => {
+        const prepared = { ...current, balances: current.balances.map((balance) => ({ ...balance, unit: current.products.find((p) => p.id === balance.productId)?.unit || 'Each' })) }
+        return { ...current, ...createStockDocument(prepared, { id, kind, branchId, reference, balanceIds }, actor, new Date().toISOString()) }
+      })
       return id
     },
     updateDraft: (id, patch) => mutate((current, actor) => ({ ...current, ...updateStockDraft(current, id, patch, actor) })),

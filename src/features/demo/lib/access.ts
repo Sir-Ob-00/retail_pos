@@ -6,6 +6,7 @@ export function scopeDemoState(state: DemoState, actor: InventoryActor): DemoSta
   const branch = (id: string) => actor.branchIds.includes(id)
   const outbox = can(actor.role, 'sync.view') ? state.outbox.filter((e) => branch(e.branchId) && (actor.role !== 'cashier' || e.cashierId === actor.id)) : []
   return { ...state,
+    products: state.products.map((p) => ({ ...p, branchPrices: p.branchPrices ? Object.fromEntries(Object.entries(p.branchPrices).filter(([id]) => branch(id))) : undefined })),
     tills: can(actor.role, 'sync.view') ? state.tills.filter((t) => branch(t.branchId)).map((t) => ({ ...t, permits: actor.role === 'cashier' ? Object.fromEntries(Object.entries(t.permits).filter(([id]) => id === actor.id)) : t.permits })) : [],
     outbox,
     serverOutcomes: Object.fromEntries(Object.entries(state.serverOutcomes).filter(([id]) => outbox.some((e) => e.id === id))),

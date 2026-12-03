@@ -36,12 +36,16 @@ export interface CheckoutBasket {
 }
 
 export interface DemoProduct extends Omit<PosProduct, 'stock'> {
+  branchPrices?: Record<string, number>
   reorderThreshold: number
   trackStock: boolean
   status: 'Active' | 'Retired'
 }
 
 export interface StockTransfer {
+  returnedQty?: number
+  writtenOffQty?: number
+  resolutions?: { action: 'additional' | 'return' | 'writeoff'; quantity: number; reason: string; actor: string; at: string }[]
   id: string
   productId: string
   productName: string
@@ -53,13 +57,14 @@ export interface StockTransfer {
   toBranch: string
   dispatchedQty: number
   receivedQty: number | null
-  writtenOffQty: number
   status: 'Draft' | 'Dispatched' | 'Received' | 'Shortfall'
   updatedAt: string
   actor: string
 }
 
 export interface DemoState extends InventoryState, DemoSyncState {
+  categories?: import('../../app/context/workspaceDataDef').CatalogueOption[]
+  units?: import('../../app/context/workspaceDataDef').CatalogueOption[]
   approvals: ApprovalRequest[]
   baskets: Record<string, CheckoutBasket>
   products: DemoProduct[]

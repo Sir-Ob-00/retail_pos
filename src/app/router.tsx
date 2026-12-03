@@ -17,6 +17,7 @@ import BranchesPage from '../features/branches/pages/BranchesPage'
 import BranchFormPage from '../features/branches/pages/BranchFormPage'
 import CatalogueImportPage from '../features/catalogue/pages/CatalogueImportPage'
 import CataloguePage from '../features/catalogue/pages/CataloguePage'
+import CatalogueOptionsPage from '../features/catalogue/pages/CatalogueOptionsPage'
 import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
 import HomePage from '../features/home/pages/HomePage'
 import DeliveryDetailPage from '../features/inventory/pages/DeliveryDetailPage'
@@ -66,8 +67,8 @@ function IndexRoute() {
 export default function AppRouter() {
   return (
     <ThemeProvider>
-      <SettingsProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <SettingsProvider>
           <DemoProvider>
           <InventoryProvider>
           <WorkspaceDataProvider>
@@ -122,6 +123,7 @@ export default function AppRouter() {
           />
 
           {/* Catalogue & Stock Modules */}
+          <Route path="/catalogue/options" element={<DashboardLayout><CatalogueOptionsPage /></DashboardLayout>} />
           <Route
             path="/catalogue"
             element={
@@ -369,8 +371,8 @@ export default function AppRouter() {
           </WorkspaceDataProvider>
           </InventoryProvider>
           </DemoProvider>
-        </AuthProvider>
-      </SettingsProvider>
+        </SettingsProvider>
+      </AuthProvider>
     </ThemeProvider>
   )
 }

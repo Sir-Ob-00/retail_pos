@@ -9,6 +9,7 @@ import type { SaleRecord } from '../types'
 import { SalesContext, type SalesContextValue } from './salesContextDef'
 import { requireCapability } from '../../auth/lib/permissions'
 import { advanceSubscription, checkoutBlocked } from '../../subscriptions/lib/lifecycle'
+import { productPrice } from '../../demo/lib/pricing'
 
 export function SalesProvider({ children }: { children: ReactNode }) {
   const { session, user } = useAuth()
@@ -22,7 +23,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
   const offline = till && !canReachDemoServer(till)
   const value: SalesContextValue = {
     sales: state.sales, shifts: state.shifts, activeShift,
-    products: (offline ? till.catalogue : state.products).filter((p) => p.status === 'Active').map((p) => ({ ...p, stock: offline ? till.cachedStock[p.id] ?? 0 : state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0 })),
+    products: (offline ? till.catalogue : state.products).filter((p) => p.status === 'Active').map((p) => ({ ...p, price: productPrice(p, branch?.id), stock: offline ? till.cachedStock[p.id] ?? 0 : state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0 })),
     openCashierShift: (openingFloat) => {
       if (!business || !branch || !user) throw new Error('Sign in and select a shop before opening a shift.')
       if (isCheckoutBlocked || checkoutBlocked(advanceSubscription(subscription).status)) throw new Error(`Checkout is blocked. Update billing in Subscriptions.`)
@@ -34,7 +35,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
         return openCheckoutShift(current, {
         id, businessId: actor.businessId, branchId: branch.id, branchName: branch.name,
         tillCode: `${prefix}-TILL-01`, cashierId: actor.id, cashierName: actor.name,
-        currency: business.currency, openedAt: new Date().toISOString(), openingFloat,
+        currency: business.currency, timezone: business.timezone, openedAt: new Date().toISOString(), openingFloat,
         cashSales: 0, cashRefunds: 0, nonCashSales: 0, saleCount: 0,
       }, actor, new Date().toISOString(), settings.receipt)
       })
@@ -74,7 +75,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
         logAudit({
           category: 'Sales',
           action: 'Sale Completed',
-          summary: `Completed receipt ${posted.id} (${posted.lines.length} item${posted.lines.length > 1 ? 's' : ''} · ${business?.currency || 'GHS'} ${posted.totalAmount.toFixed(2)} via ${posted.tender})`,
+          summary: `Completed receipt ${posted.id} (${posted.lines.length} item${posted.lines.length > 1 ? 's' : ''} · ${posted.currency || business?.currency || 'GHS'} ${posted.totalAmount.toFixed(2)} via ${posted.tender})`,
           branchName: posted.branchName,
           entityRef: posted.id,
         })

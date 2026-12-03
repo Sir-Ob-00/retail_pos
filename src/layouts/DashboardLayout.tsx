@@ -1,3 +1,4 @@
+import { SessionLock } from '../features/auth/components/SessionLock'
 import { useState } from 'react'
 import { RequireAccess } from '../features/auth/components/RequireAccess'
 import DashboardHeader from './components/DashboardHeader'
@@ -12,7 +13,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-app">
+    <SessionLock><div className="flex h-dvh w-full overflow-hidden bg-app">
       {/* Sidebar (Persistent on desktop, Drawer on mobile/tablet) */}
       <DashboardSidebar
         isMobileOpen={isMobileSidebarOpen}
@@ -35,7 +36,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           </div>
         </main>
       </div>
-    </div>
+    </div></SessionLock>
   )
 }
 

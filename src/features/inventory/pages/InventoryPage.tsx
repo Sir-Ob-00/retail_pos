@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react'
+import { can } from '../../auth/lib/permissions'
+import { downloadCsvFile } from '../../../shared/lib/exportUtils'
+import { balanceExportRows, movementExportRows } from '../../../shared/lib/operationalExports'
 import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { StockBalanceRow } from '../../../app/context/workspaceDataDef'
@@ -84,6 +87,13 @@ export function InventoryPage() {
           ? filteredMovements.length
           : filteredAlerts.length
 
+  const exportStock = () => {
+    if (!can(session?.activeBusiness.role, 'export')) return
+    const rows = activeTab === 'ledger' ? movementExportRows(filteredMovements) : balanceExportRows(activeTab === 'alerts' ? filteredAlerts : filteredBalances)
+    downloadCsvFile(`stock_${activeTab}_${branchFilter}.csv`, rows)
+    setFeedback(`Exported ${rows.length - 1} stock records matching the branch and search filters, across all pages.`)
+  }
+
   const totalPages = Math.max(1, Math.ceil(activeListCount / pageSize))
   const safePage = Math.min(currentPage, totalPages)
   const start = (safePage - 1) * pageSize
@@ -162,7 +172,7 @@ export function InventoryPage() {
                       : 'bg-emerald-100 text-emerald-800'
                 }`}
               >
-                {row.onHand} units
+                {row.onHand} {row.unit || 'Each'}
               </span>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
@@ -289,7 +299,8 @@ export function InventoryPage() {
           </svg>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {activeTab !== 'deliveries' && can(session?.activeBusiness.role, 'export') && <button type="button" onClick={exportStock} className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-medium">Export {activeTab === 'ledger' ? 'Movements' : 'Balances'} CSV</button>}
           <Link
             to="/inventory/adjust"
             className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition whitespace-nowrap"
@@ -445,7 +456,7 @@ export function InventoryPage() {
                         <div className="text-[11px] text-ink-muted">{del.lines.length} product{del.lines.length > 1 ? 's' : ''}</div>
                       </td>
                       <td className="py-3 px-3 text-right font-bold text-ink tabular-nums whitespace-nowrap">
-                        {currency} {formatMoney(del.totalCost)}
+                        {del.currency || currency} {formatMoney(del.totalCost)}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <Link

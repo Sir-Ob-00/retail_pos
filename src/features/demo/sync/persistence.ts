@@ -1,4 +1,5 @@
 import type { DemoState } from '../types'
+import { catalogueOptions } from '../../catalogue/lib/options'
 
 export const DEMO_STORAGE_KEY = 'retail-pos.demo.v1'
 type StoragePort = Pick<Storage, 'getItem' | 'setItem'>
@@ -11,6 +12,7 @@ export function loadDemo(storage?: StoragePort): Record<string, DemoState> {
   for (const state of Object.values(snapshot.businesses) as DemoState[]) {
     if (!state || !['products', 'balances', 'movements', 'documents', 'sales', 'shifts', 'transfers', 'approvals', 'tills', 'outbox', 'syncReviews'].every((key) => Array.isArray(state[key as keyof DemoState])) || !state.baskets || !state.serverOutcomes) throw new Error('Saved demo data is incomplete. It has not been overwritten.')
     state.outbox = state.outbox.map((event) => event.status === 'sending' ? { ...event, status: 'retry' } : event)
+    Object.assign(state, catalogueOptions(state))
     state.tills = state.tills.map((till) => ['syncing', 'reconnecting'].includes(till.connection) ? { ...till, connection: till.networkOnline ? 'online' : 'offline', nextActionAt: undefined } : till)
   }
   return snapshot.businesses

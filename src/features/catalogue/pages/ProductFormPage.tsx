@@ -1,3 +1,4 @@
+import { useSettings } from '../../settings/context/useSettings'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
@@ -7,8 +8,10 @@ import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { formatMoney } from '../../sales/data/mockSales'
+import { validCash } from '../../sales/context/shiftLedger'
 
 const IMAGE_CHOICES: { label: string; src: string }[] = [
+  { label: 'Generic Product', src: '/images/products/generic-product.svg' },
   { label: 'MacBook Pro', src: PRODUCT_IMAGES.macbook },
   { label: 'Dell XPS', src: PRODUCT_IMAGES.dellXps },
   { label: 'ThinkPad', src: PRODUCT_IMAGES.thinkpad },
@@ -27,9 +30,18 @@ const IMAGE_CHOICES: { label: string; src: string }[] = [
 
 export function ProductFormPage() {
   const { id } = useParams<{ id: string }>()
+  const { session } = useAuth()
+  return <ProductFormWorkspace key={`${session?.activeBusiness.businessId}-${id || 'new'}`} />
+}
+
+function ProductFormWorkspace() {
+  const { settings } = useSettings()
+  const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { session } = useAuth()
-  const { catalogue, addProduct, updateProduct } = useWorkspaceData()
+  const { catalogue, catalogueCategories, productUnits, addProduct, updateProduct } = useWorkspaceData()
+  const activeCategories = catalogueCategories.filter((o) => o.status === 'Active')
+  const activeUnits = productUnits.filter((o) => o.status === 'Active')
   const currency = session?.activeBusiness.currency || 'GHS'
 
   const existing = id ? catalogue.find((c) => c.id === id) : undefined
@@ -38,15 +50,15 @@ export function ProductFormPage() {
   const [name, setName] = useState(existing?.name || '')
   const [sku, setSku] = useState(existing?.sku || '')
   const [barcode, setBarcode] = useState(existing?.barcode || '')
-  const [category, setCategory] = useState<CategoryType>(existing?.category || 'Laptops')
+  const [category, setCategory] = useState<CategoryType>(existing?.category || activeCategories[0]?.name || '')
+  const [unit, setUnit] = useState(existing?.unit || activeUnits.find((o) => o.name === 'Each')?.name || activeUnits[0]?.name || '')
   const [price, setPrice] = useState(existing ? String(existing.price) : '')
-  const [branchOverride, setBranchOverride] = useState(
-    existing?.branchOverridePrice ? String(existing.branchOverridePrice) : '',
-  )
+  const pricingBranches = session?.activeBusiness.branches || []
+  const [branchPriceInputs, setBranchPriceInputs] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(existing?.branchPrices || {}).map(([branchId, value]) => [branchId, String(value)])))
   const [stock, setStock] = useState(existing ? String(existing.stock) : '10')
-  const [reorder, setReorder] = useState(existing ? String(existing.reorderThreshold) : '5')
+  const [reorder, setReorder] = useState(existing ? String(existing.reorderThreshold) : String(settings.inventory.defaultLowStockThreshold))
   const [trackStock, setTrackStock] = useState(existing?.trackStock ?? true)
-  const [image, setImage] = useState<string>(existing?.image || PRODUCT_IMAGES.macbook)
+  const [image, setImage] = useState<string>(existing?.image || '/images/products/generic-product.svg')
   const [error, setError] = useState<string | null>(null)
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -60,19 +72,29 @@ export function ProductFormPage() {
       return
     }
 
-    const priceNum = Number.parseFloat(price) || 0
-    const overrideNum = branchOverride.trim() ? Number.parseFloat(branchOverride) || undefined : undefined
+    const priceNum = Number(price)
+    if (!price.trim() || !validCash(priceNum)) { setError('Enter a valid default price with at most two decimal places.'); return }
+    const branchPrices = { ...existing?.branchPrices }
+    for (const branch of pricingBranches) {
+      const value = (branchPriceInputs[branch.id] || '').trim()
+      if (!value) { delete branchPrices[branch.id]; continue }
+      const amount = Number(value)
+      if (!validCash(amount)) { setError(`Enter a valid price for ${branch.name}, or leave it blank to use the default.`); return }
+      branchPrices[branch.id] = amount
+    }
     const stockNum = Number.parseInt(stock, 10) || 0
     const reorderNum = Number.parseInt(reorder, 10) || 5
 
+    try {
     if (existing) {
       updateProduct(existing.id, {
         name: name.trim(),
         sku: sku.trim().toUpperCase(),
         barcode: trimmedBarcode,
         category,
+        unit,
         price: priceNum,
-        branchOverridePrice: overrideNum,
+        branchPrices,
         stock: stockNum,
         reorderThreshold: reorderNum,
         trackStock,
@@ -85,8 +107,9 @@ export function ProductFormPage() {
         sku: sku.trim().toUpperCase() || `SKU-HW-${Date.now().toString().slice(-4)}`,
         barcode: trimmedBarcode || `8901009${Date.now().toString().slice(-3)}`,
         category,
+        unit,
         price: priceNum,
-        branchOverridePrice: overrideNum,
+        branchPrices,
         stock: stockNum,
         reorderThreshold: reorderNum,
         trackStock,
@@ -94,6 +117,7 @@ export function ProductFormPage() {
       })
       navigate('/catalogue', { state: { notice: `Added ${created.name} to catalogue.` } })
     }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save product pricing.') }
   }
 
   return (
@@ -132,7 +156,7 @@ export function ProductFormPage() {
               <input
                 type="text"
                 required
-                placeholder="e.g. MacBook Air 15 M3"
+                placeholder="e.g. Peanut Butter 500g"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
@@ -143,14 +167,13 @@ export function ProductFormPage() {
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1.5">Category</label>
                 <select
+                  required
                   value={category}
                   onChange={(e) => setCategory(e.target.value as CategoryType)}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
                 >
-                  <option value="Laptops">Laptops</option>
-                  <option value="Desktops">Desktops</option>
-                  <option value="Monitors">Monitors</option>
-                  <option value="Accessories">Accessories</option>
+                  <option value="" disabled>Select category</option>
+                  {activeCategories.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
                 </select>
               </div>
               <div>
@@ -158,7 +181,7 @@ export function ProductFormPage() {
                 <input
                   type="text"
                   required
-                  placeholder="SKU-LPT-MBA15"
+                  placeholder="SKU-PRODUCT-001"
                   value={sku}
                   onChange={(e) => setSku(e.target.value)}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 font-mono text-xs text-ink focus:border-primary focus:outline-none"
@@ -177,6 +200,13 @@ export function ProductFormPage() {
               </div>
             </div>
 
+            <label className="block text-xs font-semibold text-ink">Selling Unit
+              <select required value={unit} onChange={(e) => setUnit(e.target.value)} className="mt-1.5 h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm">
+                <option value="" disabled>Select selling unit</option>
+                {activeUnits.map((option) => <option key={option.id} value={option.name}>{option.name}</option>)}
+              </select>
+              <span className="mt-1 block font-normal text-ink-muted">Quantities are whole selling units. <Link to="/catalogue/options" className="text-primary underline">Manage categories and units</Link></span>
+            </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-divider/60">
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1.5">
@@ -193,19 +223,12 @@ export function ProductFormPage() {
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink tabular-nums focus:border-primary focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1.5">
-                  Branch Override Price (Optional)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="Leave blank for default"
-                  value={branchOverride}
-                  onChange={(e) => setBranchOverride(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink tabular-nums focus:border-primary focus:outline-none"
-                />
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-ink">Branch Prices (Optional)</p>
+                <p className="text-xs text-ink-muted">Each override applies only to its named branch. Leave blank to use the default selling price. Saved receipt prices do not change.</p>
+                {pricingBranches.map((branch) => <label key={branch.id} className="block text-xs font-semibold text-ink">{branch.name} ({currency})
+                  <input type="number" min="0" step="0.01" placeholder="Use default price" value={branchPriceInputs[branch.id] ?? ''} onChange={(e) => setBranchPriceInputs((previous) => ({ ...previous, [branch.id]: e.target.value }))} className="mt-1.5 h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none" />
+                </label>)}
               </div>
             </div>
 
@@ -301,7 +324,7 @@ export function ProductFormPage() {
             <div className="p-3.5 space-y-1">
               <div className="text-xs text-ink-muted">{category}</div>
               <div className="font-semibold text-ink text-sm truncate">
-                {name.trim() || 'Untitled Hardware Item'}
+                {name.trim() || 'Untitled Product'}
               </div>
               <div className="font-heading text-lg font-extrabold text-primary tabular-nums">
                 {currency} {formatMoney(Number.parseFloat(price) || 0)}

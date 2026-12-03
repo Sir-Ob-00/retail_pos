@@ -352,7 +352,7 @@ export function ReceiveDeliveryPage() {
                       </div>
 
                       <div className="sm:col-span-2 space-y-1">
-                        <label className="text-[11px] font-semibold text-ink-muted">Qty</label>
+                        <label className="text-[11px] font-semibold text-ink-muted">Qty ({line.prod?.unit || 'Each'})</label>
                         <input
                           type="number"
                           min="1"

@@ -22,8 +22,8 @@ export function dateRange(period: Period, timezone = 'Africa/Accra', custom?: Da
 export const inRange = (date: string, range: DateRange) => date >= range.start && date <= range.end
 export const saleDate = (sale: SaleRecord, timezone: string) => sale.postedAt ? businessDate(new Date(sale.postedAt), timezone) : sale.date
 
-export function reportData(state: DemoState, range: DateRange, branchId = 'all', timezone = 'Africa/Accra') {
-  const branchSales = state.sales.filter((sale) => branchId === 'all' || sale.branchId === branchId)
+export function reportData(state: DemoState, range: DateRange, branchId = 'all', timezone = 'Africa/Accra', currency?: string) {
+  const branchSales = state.sales.filter((sale) => (branchId === 'all' || sale.branchId === branchId) && (!currency || (sale.currency || 'GHS') === currency))
   const sales = branchSales.filter((sale) => inRange(saleDate(sale, timezone), range))
   const refunds = branchSales.flatMap((sale) => sale.refunds.map((refund) => ({ sale, refund, date: businessDate(new Date(refund.refundedAt), timezone) }))).filter((r) => inRange(r.date, range))
   const daily = new Map<string, { date: string; branchId: string; branch: string; gross: number; discount: number; tax: number; refunds: number; net: number }>()
@@ -62,7 +62,7 @@ export function reportData(state: DemoState, range: DateRange, branchId = 'all',
   const days = [...daily.values()].map((d) => ({ ...d, gross: roundCash(d.gross), discount: roundCash(d.discount), tax: roundCash(d.tax), refunds: roundCash(d.refunds), net: roundCash(d.net) })).sort((a, b) => b.date.localeCompare(a.date) || a.branch.localeCompare(b.branch))
   const totals = days.reduce((sum, day) => ({ gross: roundCash(sum.gross + day.gross), discount: roundCash(sum.discount + day.discount), tax: roundCash(sum.tax + day.tax), refunds: roundCash(sum.refunds + day.refunds), net: roundCash(sum.net + day.net) }), { gross: 0, discount: 0, tax: 0, refunds: 0, net: 0 })
   const categoryRows = [...categories.values()].map((c) => ({ ...c, revenue: roundCash(c.revenue), share: totals.net > 0 ? roundCash(c.revenue / totals.net * 100) : 0 })).sort((a, b) => b.revenue - a.revenue)
-  const pendingShift = state.shifts.some((s) => s.syncState && s.syncState !== 'synced' && (branchId === 'all' || s.branchId === branchId) && inRange(businessDate(new Date(s.closedAt ?? s.openedAt), timezone), range))
+  const pendingShift = state.shifts.some((s) => s.syncState && s.syncState !== 'synced' && (!currency || s.currency === currency) && (branchId === 'all' || s.branchId === branchId) && inRange(businessDate(new Date(s.closedAt ?? s.openedAt), timezone), range))
   return { sales, refunds, days, categories: categoryRows, totals, provisional: pendingShift || sales.some((s) => s.syncState !== 'synced') }
 }
 

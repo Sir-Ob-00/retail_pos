@@ -5,7 +5,7 @@ import { formatMoney } from '../data/mockSales'
 
 export function buildReceiptHtml(sale: SaleRecord, currency: string, settings: Pick<SystemSettings, 'business' | 'receipt'>) {
   const { business, receipt } = settings
-  const money = (value: number) => escape(`${currency} ${formatMoney(value)}`)
+  const money = (value: number) => escape(`${sale.currency || currency} ${formatMoney(value)}`)
   const row = (label: string, value: string) => `<div class="receipt-row"><span>${label}</span><span>${value}</span></div>`
   return `<style>
     .retail-receipt{box-sizing:border-box;width:100%;max-width:330px;margin:0 auto;background:white;color:#171717;padding:20px;font:11px/1.5 ui-monospace,monospace}
@@ -24,7 +24,7 @@ export function buildReceiptHtml(sale: SaleRecord, currency: string, settings: P
     </div>
     ${sale.syncState !== 'synced' ? `<p class="receipt-center"><strong>${sale.syncState === 'review' ? 'REVIEW REQUIRED' : 'SAVED LOCALLY &mdash; AWAITING SYNC'}</strong></p>` : ''}
     <div class="receipt-section receipt-muted">${row('Receipt No:', `<strong>${escape(sale.id)}</strong>`)}${row('Date / Time:', escape(`${sale.date} ${sale.time}`))}${row('Till / Shift:', escape(`${sale.tillCode} (${sale.shiftId})`))}${receipt.showCashierName ? row('Cashier:', escape(sale.cashierName)) : ''}</div>
-    <div class="receipt-section">${row('<strong>Item</strong>', '<strong>Amount</strong>')}${sale.lines.map((line) => `<div class="receipt-item"><strong>${escape(line.name)}</strong>${row(`<span class="receipt-muted">${line.quantity} x ${money(line.unitPrice)}${line.refundedQty > 0 ? ` (${line.refundedQty} ret)` : ''}</span>`, money(line.quantity * line.unitPrice))}</div>`).join('')}</div>
+    <div class="receipt-section">${row('<strong>Item</strong>', '<strong>Amount</strong>')}${sale.lines.map((line) => `<div class="receipt-item"><strong>${escape(line.name)}</strong>${row(`<span class="receipt-muted">${line.quantity} ${escape(line.unit || 'Each')} x ${money(line.unitPrice)}${line.refundedQty > 0 ? ` (${line.refundedQty} ret)` : ''}</span>`, money(line.quantity * line.unitPrice))}</div>`).join('')}</div>
     <div class="receipt-section">${row('Subtotal', money(sale.subtotal))}${sale.discountAmount > 0 ? row('Discount', `-${money(sale.discountAmount)}`) : ''}
       ${row(`${sale.taxIncludedInPrice !== false ? 'Incl. Tax' : 'Tax'} (${escape([...new Set(sale.lines.map((l) => l.taxRatePercent))].join(', '))}%)`, money(sale.taxAmount))}
       <div class="receipt-total">${row('TOTAL', money(sale.totalAmount))}</div>

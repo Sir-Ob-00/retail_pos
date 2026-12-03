@@ -6,6 +6,8 @@ import type { SaleRecord } from '../../sales/types'
 import type { DemoProduct, DemoState, StockTransfer } from '../types'
 import { requireCapability } from '../../auth/lib/permissions'
 import { consumeApproval, discountNeedsApproval } from './approvals'
+import { mergeBranchPrices, productPrice } from './pricing'
+import { validateProductOptions } from '../../catalogue/lib/options'
 
 function access(actor: InventoryActor, branchId: string) {
   if (!actor.branchIds.includes(branchId)) throw new Error('This shop is outside your branch access.')
@@ -26,8 +28,11 @@ export function changeStock(state: DemoState, productId: string, branchId: strin
 
 export function saveProduct(state: DemoState, product: DemoProduct, actor: InventoryActor): DemoState {
   requireCapability(actor.role, 'catalogue.write')
-  const normalized = { ...product, name: product.name.trim(), sku: product.sku.trim().toUpperCase(), barcode: product.barcode.trim() }
+  const previous = state.products.find((p) => p.id === product.id)
+  const normalized = { ...product, name: product.name.trim(), sku: product.sku.trim().toUpperCase(), barcode: product.barcode.trim(), category: product.category.trim(), unit: product.unit === undefined ? 'Each' : product.unit.trim(),
+    branchPrices: product.branchPrices === undefined ? previous?.branchPrices : mergeBranchPrices(previous?.branchPrices, product.branchPrices, actor.branchIds) }
   if (!normalized.name || !normalized.sku || !normalized.barcode) throw new Error('Enter a product name, SKU and barcode.')
+  validateProductOptions(state, normalized.category, normalized.unit)
   if (!validCash(normalized.price) || !validStockQuantity(normalized.reorderThreshold)) throw new Error('Enter a valid price and a whole reorder quantity.')
   if (state.products.some((p) => p.id !== normalized.id && p.sku.toUpperCase() === normalized.sku)) throw new Error('This SKU is already assigned to another product.')
   if (state.products.some((p) => p.id !== normalized.id && p.barcode === normalized.barcode)) throw new Error('This barcode is already assigned to another product.')
@@ -45,6 +50,7 @@ export function postSale(state: DemoState, sale: SaleRecord, actor: InventoryAct
   if (state.sales.some((s) => s.id === sale.id || s.saleUuid === sale.saleUuid)) throw new Error('This sale is already recorded.')
   const shift = state.shifts.find((s) => s.id === sale.shiftId && s.cashierId === actor.id)
   if (!shift) throw new Error('Use your active cashier shift to complete this sale.')
+  if (sale.currency && sale.currency !== shift.currency) throw new Error('Sale currency must match the open shift.')
   if (!sale.lines.length || new Set(sale.lines.map((l) => l.productId)).size !== sale.lines.length) throw new Error('Sale must have unique product lines.')
   const subtotal = roundCash(sale.lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0))
   if (![sale.subtotal, sale.discountAmount, sale.taxAmount, sale.totalAmount, sale.amountTendered, sale.changeGiven].every(validCash) ||
@@ -55,7 +61,7 @@ export function postSale(state: DemoState, sale: SaleRecord, actor: InventoryAct
   }
   for (const line of sale.lines) {
     const product = (cached?.products ?? state.products).find((p) => p.id === line.productId)
-    if (!product || product.status !== 'Active' || product.price !== line.unitPrice) throw new Error('The catalogue changed. Rebuild this basket using current products and prices.')
+    if (!product || product.status !== 'Active' || productPrice(product, sale.branchId) !== line.unitPrice || (line.unit || 'Each') !== (product.unit || 'Each')) throw new Error('The catalogue changed. Rebuild this basket using current products, prices and units.')
     if (!validStockQuantity(line.quantity) || line.quantity === 0) throw new Error('Enter valid whole sale quantities.')
     const stock = state.balances.find((b) => b.productId === product.id && b.branchId === sale.branchId)
     const available = cached ? cached.stock[product.id] ?? 0 : stock?.onHand ?? 0
@@ -67,7 +73,7 @@ export function postSale(state: DemoState, sale: SaleRecord, actor: InventoryAct
   for (const line of sale.lines) if (state.products.find((p) => p.id === line.productId)?.trackStock) {
     next = changeStock(next, line.productId, sale.branchId, -line.quantity, { ref: `SALE-${sale.id}-${line.id}`, type: 'Sale', actor: actor.name, time: sale.postedAt ?? new Date().toISOString(), sourceRef: sale.id })
   }
-  return { ...next, shifts, sales: [{ ...sale, cashierId: actor.id }, ...state.sales], baskets: { ...next.baskets, [`${actor.id}:${sale.branchId}`]: { cashierId: actor.id, branchId: sale.branchId, items: [], discountInput: '' } } }
+  return { ...next, shifts, sales: [{ ...sale, currency: sale.currency || shift.currency, cashierId: actor.id }, ...state.sales], baskets: { ...next.baskets, [`${actor.id}:${sale.branchId}`]: { cashierId: actor.id, branchId: sale.branchId, items: [], discountInput: '' } } }
 }
 
 // Allocate the charged total (including tax and discount) to lines in cents.
@@ -105,6 +111,7 @@ export function postRefund(state: DemoState, saleId: string, payload: RefundSubm
   if (sale.tender === 'Cash') {
     const shift = shifts.find((s) => !s.closedAt && s.cashierId === actor.id && s.branchId === sale.branchId && s.businessId === actor.businessId)
     if (!shift) throw new Error('Open a cashier shift in the original shop before issuing a cash refund.')
+    if (sale.currency && shift.currency !== sale.currency) throw new Error('Cash refunds require an open shift in the original receipt currency. No currency conversion is supported.')
     shifts = recordShiftRefund(shifts, shift.id, total)
   }
   let next = actor.role === 'cashier' ? consumeApproval(state, { kind: 'refund', saleId, refund: payload }, actor, sale.branchId, at) : state
@@ -132,7 +139,7 @@ export function createTransfer(state: DemoState, input: { id: string; productId:
   return { ...state, transfers: [transfer, ...state.transfers] }
 }
 
-export function advanceTransfer(state: DemoState, id: string, action: 'dispatch' | 'receive' | 'writeoff', actor: InventoryActor, at: string, accepted?: number): DemoState {
+export function advanceTransfer(state: DemoState, id: string, action: 'dispatch' | 'receive' | 'writeoff' | 'additional' | 'return', actor: InventoryActor, at: string, accepted?: number, reason = ''): DemoState {
   if (!canEditStock(actor.role)) throw new Error('Your role cannot change transfers.')
   const transfer = state.transfers.find((t) => t.id === id)
   if (!transfer) throw new Error('Transfer was not found.')
@@ -151,9 +158,18 @@ export function advanceTransfer(state: DemoState, id: string, action: 'dispatch'
     if (accepted > 0) next = changeStock(state, transfer.productId, transfer.toBranchId, accepted, { ref: `${id}-IN`, type: 'Transfer', actor: actor.name, time: at, sourceRef: id, reason: `Received from ${transfer.fromBranch}` })
     updated = { ...updated, receivedQty: accepted, status: accepted < transfer.dispatchedQty ? 'Shortfall' : 'Received' }
   } else {
-    if (!canApproveStock(actor.role)) throw new Error('A manager or owner must authorise a transfer write-off.')
-    if (transfer.status !== 'Shortfall') throw new Error('Only a transfer shortfall can be written off.')
-    updated = { ...updated, writtenOffQty: transfer.dispatchedQty - (transfer.receivedQty ?? 0), status: 'Received' }
+    if (transfer.status !== 'Shortfall') throw new Error('Only an open transfer shortfall can be resolved.')
+    if (action !== 'additional' && !canApproveStock(actor.role)) throw new Error('A manager or owner must authorise a transfer return or write-off.')
+    const remaining = transfer.dispatchedQty - (transfer.receivedQty ?? 0) - (transfer.returnedQty ?? 0) - (transfer.writtenOffQty ?? 0)
+    const quantity = accepted ?? (action === 'writeoff' ? remaining : 0)
+    if (!validStockQuantity(quantity) || quantity <= 0 || quantity > remaining) throw new Error('Enter a positive whole quantity no greater than the unresolved shortfall.')
+    if (!reason.trim() && action !== 'writeoff') throw new Error('Enter a reason for this shortfall decision.')
+    const note = reason.trim() || 'Shortfall written off'
+    if (action === 'return') access(actor, transfer.fromBranchId)
+    const history = [...(transfer.resolutions ?? []), { action, quantity, reason: note, actor: actor.name, at }]
+    if (action !== 'writeoff') next = changeStock(state, transfer.productId, action === 'return' ? transfer.fromBranchId : transfer.toBranchId, quantity, { ref: `${id}-RES-${history.length}`, type: 'Transfer', actor: actor.name, time: at, sourceRef: id, reason: `${action === 'return' ? 'Returned to source' : 'Additional receipt'}: ${note}` })
+    updated = { ...updated, receivedQty: (transfer.receivedQty ?? 0) + (action === 'additional' ? quantity : 0), returnedQty: (transfer.returnedQty ?? 0) + (action === 'return' ? quantity : 0), writtenOffQty: (transfer.writtenOffQty ?? 0) + (action === 'writeoff' ? quantity : 0), resolutions: history, status: quantity === remaining ? 'Received' : 'Shortfall' }
+
   }
   return { ...next, transfers: state.transfers.map((t) => t.id === id ? updated : t) }
 }

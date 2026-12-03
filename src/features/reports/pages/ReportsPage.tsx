@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { paymentExportRows, refundExportRows } from '../../../shared/lib/operationalExports'
+import { can } from '../../auth/lib/permissions'
 import { Link } from 'react-router'
 import {
   Bar,
@@ -56,18 +58,19 @@ function ReportsWorkspace() {
   const { session } = useAuth()
   const { shifts: cashierShifts } = useSales()
   const branches = session?.activeBusiness.branches || []
-  const currency = session?.activeBusiness.currency || 'GHS'
+  const [currencySelection, setCurrencySelection] = useState('')
+  const currency = currencySelection || session?.activeBusiness.currency || 'GHS'
 
   const [branchFilter, setBranchFilter] = useState('all')
   const [period, setPeriod] = useState<'today' | '7days' | 'month'>('7days')
-  const report = useDemoReport(branchFilter, period)
+  const report = useDemoReport(branchFilter, period, undefined, undefined, currency)
   const categoryRows = report.categories
   const [activeTab, setActiveTab] = useState<ReportTab>('shifts')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [feedback, setFeedback] = useState<string | null>(null)
 
-  const visibleCashierShifts = cashierShifts.filter((s) => s.businessId === session?.activeBusiness.businessId && branches.some((b) => b.id === s.branchId))
+  const visibleCashierShifts = cashierShifts.filter((s) => s.currency === currency && s.businessId === session?.activeBusiness.businessId && branches.some((b) => b.id === s.branchId))
   const liveRows: ShiftRow[] = visibleCashierShifts.map((s) => ({
     id: s.id, branchId: s.branchId, branchName: s.branchName,
     till: s.tillCode, cashier: s.cashierName, avatar: STAFF_AVATARS.kofi,
@@ -96,7 +99,15 @@ function ReportsWorkspace() {
   const paginatedShifts = filteredShifts.slice(start, start + pageSize)
   const paginatedDaily = filteredDaily.slice(start, start + pageSize)
 
+  const exportTransactions = (kind: 'payments' | 'refunds') => {
+    if (!can(session?.activeBusiness.role, 'export')) return
+    const rows = kind === 'payments' ? paymentExportRows(report.sales, currency, report.timezone) : refundExportRows(report.refunds, currency)
+    downloadCsv(`report_${kind}_${currency}_${branchFilter}_${report.range.start}_${report.range.end}.csv`, rows)
+    setFeedback(`Exported ${rows.length - 1} ${kind} using the selected shop and period, across all pages.`)
+  }
+
   const handleExportCsv = () => {
+    if (!can(session?.activeBusiness.role, 'export')) return
     const rows: (string | number)[][] = activeTab === 'sales'
       ? [['Date', 'Shop', 'Gross', 'Discount', 'Tax (net)', 'Refunds', 'Net'], ...filteredDaily.map((d) => [d.date, d.branch, d.gross, d.discount, d.tax, d.refunds, d.net])]
       : activeTab === 'categories'
@@ -105,7 +116,7 @@ function ReportsWorkspace() {
           const expected = roundCash(s.float + s.cashSales - s.cashRefunds)
           return [s.id, s.branchName, s.till, s.cashier, s.float, s.cashSales, s.cashRefunds, expected, s.counted ?? '', s.counted === null ? '' : roundCash(s.counted - expected), s.state]
         })]
-    downloadCsv(`report_${activeTab}_${branchFilter}_${report.range.start}_${report.range.end}.csv`, rows)
+    downloadCsv(`report_${activeTab}_${currency}_${branchFilter}_${report.range.start}_${report.range.end}.csv`, rows.map((row, index) => [...row, index === 0 ? 'Currency' : currency]))
     setFeedback(`Exported ${activeTab} report using the selected shop and period.`)
   }
 
@@ -140,6 +151,11 @@ function ReportsWorkspace() {
 
   return (
     <div className="space-y-4 pb-8">
+      <label className="flex flex-wrap items-center gap-2 text-sm">Report currency
+        <select aria-label="Report currency" value={currency} onChange={(e) => { setCurrencySelection(e.target.value); setCurrentPage(1) }} className="rounded-lg border border-divider bg-surface p-2">
+          {[...new Set([session?.activeBusiness.currency || 'GHS', ...report.state.sales.map((s) => s.currency || 'GHS'), ...cashierShifts.map((s) => s.currency)])].map((code) => <option key={code} value={code}>{code}</option>)}
+        </select><span className="text-xs text-ink-muted">Currencies are reported separately; no exchange conversion is applied.</span>
+      </label>
       <p className="text-xs text-ink-muted">Calculated from shared sales and refunds. Gross and net sales include recorded tax; refunds are reported on their posting date. Net sales = gross − discounts − refunds.</p>
       {report.provisional && <Alert variant="warning">Totals include sales awaiting sync or review and are provisional.</Alert>}
       {feedback && (
@@ -201,6 +217,12 @@ function ReportsWorkspace() {
           <span>Export CSV</span>
         </button>
       </div>
+
+      {can(session?.activeBusiness.role, 'export') && <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => exportTransactions('payments')} className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-medium">Export Payments CSV</button>
+        <button type="button" onClick={() => exportTransactions('refunds')} className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-medium">Export Refunds CSV</button>
+        <span className="self-center text-xs text-ink-muted">Uses the selected branch and period. Refunds use their posting date.</span>
+      </div>}
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
