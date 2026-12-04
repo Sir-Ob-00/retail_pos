@@ -6,6 +6,19 @@ import type {
   PlatformTransaction,
   PlatformUserAccount,
 } from '../../features/platform/data/platformOperations'
+import type {
+  AnnouncementAudience,
+  AnnouncementStatus,
+  GlobalPosConfig,
+  PlatformAnnouncement,
+  PlatformApiKey,
+  PlatformBackupSnapshot,
+  PlatformCoupon,
+  PlatformIntegrationRecord,
+  SecurityAlertRecord,
+  SecurityAlertStatus,
+  WebhookLogRecord,
+} from '../../features/platform/data/platformAdvanced'
 
 export type TillStatus = 'Online' | 'Offline' | 'Revoked'
 export interface TillDevice {
@@ -480,6 +493,14 @@ export interface WorkspaceDataContextValue {
   platformTerminals: PlatformTerminalRecord[]
   paymentGateways: PaymentGatewayConfig[]
   merchantFeatureFlags: Record<string, MerchantFeatureFlags>
+  securityAlerts: SecurityAlertRecord[]
+  announcements: PlatformAnnouncement[]
+  apiKeys: PlatformApiKey[]
+  webhookLogs: WebhookLogRecord[]
+  integrations: PlatformIntegrationRecord[]
+  coupons: PlatformCoupon[]
+  backups: PlatformBackupSnapshot[]
+  globalPosConfig: GlobalPosConfig
   supportSessions: SupportAccessSession[]
   flagPlatformTransaction: (txId: string, flag: boolean, reason?: string) => void
   togglePlatformUserStatus: (userId: string) => void
@@ -487,6 +508,29 @@ export interface WorkspaceDataContextValue {
   togglePlatformTerminalRevoke: (terminalId: string) => void
   togglePaymentGateway: (gatewayId: string) => void
   updateMerchantFeatureFlags: (businessId: string, patch: Partial<MerchantFeatureFlags>) => void
+  updateSecurityAlertStatus: (alertId: string, status: SecurityAlertStatus, note?: string) => void
+  createAnnouncement: (input: {
+    title: string
+    message: string
+    category: PlatformAnnouncement['category']
+    audience: AnnouncementAudience
+    channels: PlatformAnnouncement['channels']
+    status: AnnouncementStatus
+  }) => PlatformAnnouncement
+  toggleAnnouncementArchive: (id: string) => void
+  createApiKey: (input: {
+    name: string
+    businessId: string
+    scopes: string[]
+    rateLimitPerMin: number
+  }) => { keyRecord: PlatformApiKey; fullSecret: string }
+  revokeApiKey: (id: string) => void
+  retryWebhookDelivery: (id: string) => void
+  toggleIntegration: (id: string) => void
+  createCoupon: (input: Omit<PlatformCoupon, 'id' | 'usedCount'>) => PlatformCoupon
+  toggleCouponActive: (id: string) => void
+  triggerManualBackup: (label?: string) => PlatformBackupSnapshot
+  updateGlobalPosConfig: (patch: Partial<GlobalPosConfig>) => void
   onboardPlatformBusiness: (input: {
     name: string
     slug: string

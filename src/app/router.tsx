@@ -36,15 +36,22 @@ import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
 import EditPlatformPlanPage from '../features/platform/pages/EditPlatformPlanPage'
 import IssuePlatformInvoicePage from '../features/platform/pages/IssuePlatformInvoicePage'
+import NewAnnouncementPage from '../features/platform/pages/NewAnnouncementPage'
+import NewApiKeyPage from '../features/platform/pages/NewApiKeyPage'
+import NewCouponPage from '../features/platform/pages/NewCouponPage'
 import OnboardBusinessPage from '../features/platform/pages/OnboardBusinessPage'
+import PlatformAnnouncementsPage from '../features/platform/pages/PlatformAnnouncementsPage'
 import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
 import PlatformCompaniesPage from '../features/platform/pages/PlatformCompaniesPage'
 import PlatformConsolePage from '../features/platform/pages/PlatformConsolePage'
 import PlatformGatewaysPage from '../features/platform/pages/PlatformGatewaysPage'
+import PlatformIntegrationsPage from '../features/platform/pages/PlatformIntegrationsPage'
 import PlatformPlansPage from '../features/platform/pages/PlatformPlansPage'
 import PlatformReportsPage from '../features/platform/pages/PlatformReportsPage'
+import PlatformSecurityPage from '../features/platform/pages/PlatformSecurityPage'
 import PlatformSubscriptionsPage from '../features/platform/pages/PlatformSubscriptionsPage'
 import PlatformSupportPage from '../features/platform/pages/PlatformSupportPage'
+import PlatformSystemPage from '../features/platform/pages/PlatformSystemPage'
 import PlatformTerminalsPage from '../features/platform/pages/PlatformTerminalsPage'
 import PlatformTransactionsPage from '../features/platform/pages/PlatformTransactionsPage'
 import PlatformUsersPage from '../features/platform/pages/PlatformUsersPage'
@@ -477,6 +484,62 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <PlatformSupportPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/security"
+            element={
+              <DashboardLayout>
+                <PlatformSecurityPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/announcements"
+            element={
+              <DashboardLayout>
+                <PlatformAnnouncementsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/announcements/new"
+            element={
+              <DashboardLayout>
+                <NewAnnouncementPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/integrations"
+            element={
+              <DashboardLayout>
+                <PlatformIntegrationsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/integrations/keys/new"
+            element={
+              <DashboardLayout>
+                <NewApiKeyPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/system"
+            element={
+              <DashboardLayout>
+                <PlatformSystemPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/coupons/new"
+            element={
+              <DashboardLayout>
+                <NewCouponPage />
               </DashboardLayout>
             }
           />

@@ -14,6 +14,24 @@ import {
   type PlatformTransaction,
   type PlatformUserAccount,
 } from '../../features/platform/data/platformOperations'
+import {
+  INITIAL_ANNOUNCEMENTS,
+  INITIAL_API_KEYS,
+  INITIAL_BACKUPS,
+  INITIAL_COUPONS,
+  INITIAL_GLOBAL_POS_CONFIG,
+  INITIAL_INTEGRATIONS,
+  INITIAL_SECURITY_ALERTS,
+  INITIAL_WEBHOOK_LOGS,
+  type GlobalPosConfig,
+  type PlatformAnnouncement,
+  type PlatformApiKey,
+  type PlatformBackupSnapshot,
+  type PlatformCoupon,
+  type PlatformIntegrationRecord,
+  type SecurityAlertRecord,
+  type WebhookLogRecord,
+} from '../../features/platform/data/platformAdvanced'
 import { acceptStaffInvitation, expireStaffInvites, STAFF_CHANGED } from '../../features/staff/lib/staffAccess'
 import { advanceSubscription, checkoutBlocked, expansionBlocked, planLimitError, requireExpansion, selectSubscriptionStatus } from '../../features/subscriptions/lib/lifecycle'
 import { canReadAudit, decideException, demoAuditEntries, liveExceptions } from '../../features/audit/lib/reviews'
@@ -920,6 +938,14 @@ interface PersistedWorkspace {
   platformTerminals: PlatformTerminalRecord[]
   paymentGateways: PaymentGatewayConfig[]
   merchantFeatureFlags: Record<string, MerchantFeatureFlags>
+  securityAlerts: SecurityAlertRecord[]
+  announcements: PlatformAnnouncement[]
+  apiKeys: PlatformApiKey[]
+  webhookLogs: WebhookLogRecord[]
+  integrations: PlatformIntegrationRecord[]
+  coupons: PlatformCoupon[]
+  backups: PlatformBackupSnapshot[]
+  globalPosConfig: GlobalPosConfig
   supportSessions: SupportAccessSession[]
 }
 
@@ -945,6 +971,14 @@ function defaultWorkspace(): PersistedWorkspace {
     platformTerminals: INITIAL_PLATFORM_TERMINALS,
     paymentGateways: INITIAL_PAYMENT_GATEWAYS,
     merchantFeatureFlags: DEFAULT_MERCHANT_FLAGS,
+    securityAlerts: INITIAL_SECURITY_ALERTS,
+    announcements: INITIAL_ANNOUNCEMENTS,
+    apiKeys: INITIAL_API_KEYS,
+    webhookLogs: INITIAL_WEBHOOK_LOGS,
+    integrations: INITIAL_INTEGRATIONS,
+    coupons: INITIAL_COUPONS,
+    backups: INITIAL_BACKUPS,
+    globalPosConfig: INITIAL_GLOBAL_POS_CONFIG,
     supportSessions: [],
   }
 }
@@ -978,6 +1012,14 @@ function loadWorkspace(): PersistedWorkspace {
       platformTerminals: parsed.platformTerminals ?? base.platformTerminals,
       paymentGateways: parsed.paymentGateways ?? base.paymentGateways,
       merchantFeatureFlags: { ...base.merchantFeatureFlags, ...(parsed.merchantFeatureFlags ?? {}) },
+      securityAlerts: parsed.securityAlerts ?? base.securityAlerts,
+      announcements: parsed.announcements ?? base.announcements,
+      apiKeys: parsed.apiKeys ?? base.apiKeys,
+      webhookLogs: parsed.webhookLogs ?? base.webhookLogs,
+      integrations: parsed.integrations ?? base.integrations,
+      coupons: parsed.coupons ?? base.coupons,
+      backups: parsed.backups ?? base.backups,
+      globalPosConfig: { ...base.globalPosConfig, ...(parsed.globalPosConfig ?? {}) },
       supportSessions: expireSupportSessions(parsed.supportSessions ?? base.supportSessions),
     }
   } catch {
@@ -2801,6 +2843,236 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const updateSecurityAlertStatus: WorkspaceDataContextValue['updateSecurityAlertStatus'] = (
+    alertId,
+    status,
+    note,
+  ) => {
+    const target = ws.securityAlerts.find((a) => a.id === alertId)
+    if (!target) return
+    setWs((prev) => ({
+      ...prev,
+      securityAlerts: prev.securityAlerts.map((a) =>
+        a.id === alertId ? { ...a, status, resolutionNote: note || a.resolutionNote } : a,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: `Security Alert ${status}`,
+      summary: `Marked ${target.id} (${target.category} · ${target.businessName}) as ${status}`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+      details: note,
+    })
+  }
+
+  const createAnnouncement: WorkspaceDataContextValue['createAnnouncement'] = (input) => {
+    const matchingCompanies =
+      input.audience === 'All Companies'
+        ? ws.platformBusinesses.length
+        : ws.platformBusinesses.filter((b) =>
+            input.audience.toLowerCase().startsWith(b.planId),
+          ).length
+    const created: PlatformAnnouncement = {
+      id: `ANN-2026-${String(ws.announcements.length + 10).padStart(2, '0')}`,
+      title: input.title.trim(),
+      message: input.message.trim(),
+      category: input.category,
+      audience: input.audience,
+      channels: input.channels.length ? input.channels : ['In-App'],
+      status: input.status,
+      publishedAt: new Date().toISOString().slice(0, 10),
+      deliveredCount: input.status === 'Active' ? matchingCompanies : 0,
+      readRatePct: input.status === 'Active' ? 12 : 0,
+    }
+    setWs((prev) => ({ ...prev, announcements: [created, ...prev.announcements] }))
+    logAudit({
+      category: 'Platform',
+      action: 'Announcement Published',
+      summary: `Published "${created.title}" to ${created.audience} (${created.channels.join(', ')})`,
+      branchName: 'Platform Console',
+      entityRef: created.id,
+    })
+    return created
+  }
+
+  const toggleAnnouncementArchive: WorkspaceDataContextValue['toggleAnnouncementArchive'] = (id) => {
+    const target = ws.announcements.find((a) => a.id === id)
+    if (!target) return
+    const nextStatus = target.status === 'Archived' ? 'Active' : 'Archived'
+    setWs((prev) => ({
+      ...prev,
+      announcements: prev.announcements.map((a) =>
+        a.id === id ? { ...a, status: nextStatus } : a,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextStatus === 'Archived' ? 'Announcement Archived' : 'Announcement Republished',
+      summary: `${nextStatus === 'Archived' ? 'Archived' : 'Republished'} "${target.title}"`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const createApiKey: WorkspaceDataContextValue['createApiKey'] = (input) => {
+    const biz = ws.platformBusinesses.find((b) => b.id === input.businessId)
+    const rand = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10)
+    const fullSecret = `pk_live_${rand}`
+    const prefix = `${fullSecret.slice(0, 12)}...${fullSecret.slice(-4)}`
+    const keyRecord: PlatformApiKey = {
+      id: `key_${Date.now()}`,
+      name: input.name.trim(),
+      prefix,
+      businessId: input.businessId,
+      businessName: biz?.name || 'Platform Global',
+      scopes: input.scopes.length ? input.scopes : ['read:sales'],
+      rateLimitPerMin: Math.max(10, input.rateLimitPerMin || 120),
+      requestsToday: 0,
+      status: 'Active',
+      createdAt: new Date().toISOString().slice(0, 10),
+      lastUsedAt: 'Never',
+    }
+    setWs((prev) => ({ ...prev, apiKeys: [keyRecord, ...prev.apiKeys] }))
+    logAudit({
+      category: 'Platform',
+      action: 'API Key Issued',
+      summary: `Issued API key "${keyRecord.name}" for ${keyRecord.businessName}`,
+      branchName: 'Platform Console',
+      entityRef: keyRecord.id,
+      details: `Scopes: ${keyRecord.scopes.join(', ')}`,
+    })
+    return { keyRecord, fullSecret }
+  }
+
+  const revokeApiKey: WorkspaceDataContextValue['revokeApiKey'] = (id) => {
+    const target = ws.apiKeys.find((k) => k.id === id)
+    if (!target || target.status === 'Revoked') return
+    setWs((prev) => ({
+      ...prev,
+      apiKeys: prev.apiKeys.map((k) => (k.id === id ? { ...k, status: 'Revoked' } : k)),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'API Key Revoked',
+      summary: `Revoked API key "${target.name}" (${target.businessName})`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const retryWebhookDelivery: WorkspaceDataContextValue['retryWebhookDelivery'] = (id) => {
+    const target = ws.webhookLogs.find((w) => w.id === id)
+    if (!target) return
+    setWs((prev) => ({
+      ...prev,
+      webhookLogs: prev.webhookLogs.map((w) =>
+        w.id === id
+          ? { ...w, status: 'Delivered', httpStatus: 200, latencyMs: 184, timestamp: 'Just now' }
+          : w,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Webhook Retried',
+      summary: `Retried webhook ${target.event} for ${target.businessName} (HTTP 200)`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const toggleIntegration: WorkspaceDataContextValue['toggleIntegration'] = (id) => {
+    const target = ws.integrations.find((i) => i.id === id)
+    if (!target) return
+    const nextEnabled = !target.enabled
+    setWs((prev) => ({
+      ...prev,
+      integrations: prev.integrations.map((i) =>
+        i.id === id ? { ...i, enabled: nextEnabled } : i,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextEnabled ? 'Integration Enabled' : 'Integration Disabled',
+      summary: `${nextEnabled ? 'Enabled' : 'Disabled'} ${target.name} platform integration`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const createCoupon: WorkspaceDataContextValue['createCoupon'] = (input) => {
+    const created: PlatformCoupon = {
+      ...input,
+      id: `cpn_${Date.now()}`,
+      code: input.code.trim().toUpperCase(),
+      description: input.description.trim(),
+      usedCount: 0,
+    }
+    setWs((prev) => ({ ...prev, coupons: [created, ...prev.coupons] }))
+    logAudit({
+      category: 'Platform',
+      action: 'Coupon Created',
+      summary: `Created promo code ${created.code} (${created.discountType === 'Percent' ? `${created.discountValue}%` : `GHS ${created.discountValue}`} off)`,
+      branchName: 'Platform Console',
+      entityRef: created.code,
+    })
+    return created
+  }
+
+  const toggleCouponActive: WorkspaceDataContextValue['toggleCouponActive'] = (id) => {
+    const target = ws.coupons.find((c) => c.id === id)
+    if (!target) return
+    const nextActive = !target.active
+    setWs((prev) => ({
+      ...prev,
+      coupons: prev.coupons.map((c) => (c.id === id ? { ...c, active: nextActive } : c)),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextActive ? 'Coupon Activated' : 'Coupon Deactivated',
+      summary: `${nextActive ? 'Activated' : 'Deactivated'} promo code ${target.code}`,
+      branchName: 'Platform Console',
+      entityRef: target.code,
+    })
+  }
+
+  const triggerManualBackup: WorkspaceDataContextValue['triggerManualBackup'] = (label) => {
+    const now = new Date()
+    const stamp = `${now.toISOString().slice(0, 10)} ${now.toISOString().slice(11, 16)} UTC`
+    const created: PlatformBackupSnapshot = {
+      id: `BKP-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${String(ws.backups.length + 1).padStart(2, '0')}`,
+      label: label?.trim() || 'On-Demand Encrypted Snapshot',
+      type: 'Manual Snapshot',
+      sizeMb: 432 + ws.platformBusinesses.length * 4,
+      status: 'Verified',
+      createdAt: stamp,
+      retentionDays: ws.globalPosConfig.retentionDays,
+    }
+    setWs((prev) => ({ ...prev, backups: [created, ...prev.backups] }))
+    logAudit({
+      category: 'Platform',
+      action: 'Manual Backup Triggered',
+      summary: `Created verified database backup ${created.id} (${created.sizeMb} MB)`,
+      branchName: 'Platform Console',
+      entityRef: created.id,
+    })
+    return created
+  }
+
+  const updateGlobalPosConfig: WorkspaceDataContextValue['updateGlobalPosConfig'] = (patch) => {
+    setWs((prev) => ({
+      ...prev,
+      globalPosConfig: { ...prev.globalPosConfig, ...patch },
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Global POS Config Saved',
+      summary: `Updated global POS platform configuration (${Object.keys(patch).join(', ')})`,
+      branchName: 'Platform Console',
+      entityRef: 'global_pos_config',
+    })
+  }
+
   // --- Reset Demo Data ---
   const resetDemoData = () => {
     try {
@@ -2888,6 +3160,14 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         platformTerminals: ws.platformTerminals,
         paymentGateways: ws.paymentGateways,
         merchantFeatureFlags: ws.merchantFeatureFlags,
+        securityAlerts: ws.securityAlerts,
+        announcements: ws.announcements,
+        apiKeys: ws.apiKeys,
+        webhookLogs: ws.webhookLogs,
+        integrations: ws.integrations,
+        coupons: ws.coupons,
+        backups: ws.backups,
+        globalPosConfig: ws.globalPosConfig,
         supportSessions: ws.supportSessions,
         flagPlatformTransaction,
         togglePlatformUserStatus,
@@ -2895,6 +3175,17 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         togglePlatformTerminalRevoke,
         togglePaymentGateway,
         updateMerchantFeatureFlags,
+        updateSecurityAlertStatus,
+        createAnnouncement,
+        toggleAnnouncementArchive,
+        createApiKey,
+        revokeApiKey,
+        retryWebhookDelivery,
+        toggleIntegration,
+        createCoupon,
+        toggleCouponActive,
+        triggerManualBackup,
+        updateGlobalPosConfig,
         onboardPlatformBusiness,
         updatePlatformBusiness,
         issuePlatformInvoice,

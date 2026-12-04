@@ -49,13 +49,22 @@ export function DashboardSidebar({
   const location = useLocation()
   const navigate = useNavigate()
   const { session, logout } = useAuth()
-  const { branches: wsBranches, planMaxShops, exceptions, resetDemoData } = useWorkspaceData()
+  const {
+    branches: wsBranches,
+    planMaxShops,
+    exceptions,
+    securityAlerts,
+    resetDemoData,
+  } = useWorkspaceData()
 
   const currentRole = session?.activeBusiness.role
   const activeBranchCount = wsBranches.filter((b) => b.status === 'Active').length || 1
   const maxShopsLimit = planMaxShops
   const openExceptionsCount = exceptions.filter(
     (e) => e.status === 'Open' || e.status === 'Under Review',
+  ).length
+  const openSecurityCount = securityAlerts.filter(
+    (a) => a.status === 'Open' || a.status === 'Investigating',
   ).length
 
   // Close mobile/tablet drawer on Escape key
@@ -153,23 +162,49 @@ export function DashboardSidebar({
             ],
           },
           {
-            title: 'Operations & Security',
+            title: 'Platform Operations',
             items: [
+              {
+                name: 'Announcements',
+                href: '/platform/announcements',
+                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
               {
                 name: 'Support & Fleet',
                 href: '/platform/support',
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'API & Integrations',
+                href: '/platform/integrations',
+                icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+            ],
+          },
+          {
+            title: 'Security & System',
+            items: [
+              {
+                name: 'Security & Fraud',
+                href: '/platform/security',
                 icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
+                badge: openSecurityCount > 0 ? String(openSecurityCount) : undefined,
               },
               {
                 name: 'Audit Logs',
                 href: '/audit',
-                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+                icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
                 badge: openExceptionsCount > 0 ? String(openExceptionsCount) : undefined,
+              },
+              {
+                name: 'System & Backups',
+                href: '/platform/system',
+                icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
               },
               {
                 name: 'Switch Role',
                 href: '/demo/roles',
-                icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
               },
             ],
           },
