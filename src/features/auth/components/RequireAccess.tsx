@@ -10,7 +10,7 @@ export function AccessDenied({ reason }: { reason?: string }) {
     <h1 className="font-heading text-xl font-bold text-ink">This area is outside your access</h1>
     <p className="text-sm text-ink-muted">{reason || 'Your role does not have permission to open this page.'}</p>
     {session && <p className="text-sm text-ink">Signed in as <strong>{ROLE_LABELS[session.activeBusiness.role]}</strong>. Assigned shops: {session.activeBusiness.branches.map((b) => b.name).join(', ') || 'None'}.</p>}
-    <div className="flex flex-wrap gap-3"><Link to={landingPath(session?.activeBusiness.role)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Return to my workspace</Link><Link to="/demo/roles" className="rounded-lg border border-divider px-4 py-2 text-sm text-ink">Explore demo roles</Link></div>
+    <div className="flex flex-wrap gap-3"><Link to={landingPath(session?.activeBusiness.role)} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-on-primary">Return to my workspace</Link><Link to="/demo/roles" className="rounded-lg border border-divider px-4 py-2 text-sm text-ink">Switch role</Link></div>
   </section>
 }
 
@@ -19,6 +19,7 @@ export function RequireAccess({ children }: { children: ReactNode }) {
   const location = useLocation()
   if (!session) return <Navigate to="/" replace state={{ from: location.pathname }} />
   if (!canVisit(session.activeBusiness.role, location.pathname)) return <AccessDenied />
+  if (session.activeBusiness.role === 'platform_operator') return children
   const branches = session.activeBusiness.branches
   const query = new URLSearchParams(location.search)
   const requestedBranch = query.get('branchId') || query.get('branch')

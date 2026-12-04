@@ -9,7 +9,11 @@ const aliases: Record<string, string> = {
   'cashier@retailpos.gh': 'stf_03', 'stockkeeper@retailpos.gh': 'stf_04',
 }
 const roles: Record<StaffMember['role'], UserRole> = {
-  Owner: 'business_owner', 'Branch Manager': 'branch_manager', Stockkeeper: 'stockkeeper', Cashier: 'cashier',
+  Owner: 'business_owner',
+  'Sales Person': 'sales_person',
+  'Branch Manager': 'branch_manager',
+  Stockkeeper: 'stockkeeper',
+  Cashier: 'cashier',
 }
 
 export function expireStaffInvites(staff: StaffMember[], now = Date.now()) {

@@ -6,10 +6,9 @@ import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon, ShieldCheckIcon, UsersIcon } from '../../../shared/ui/icons'
 
 const ROLES: { value: StaffRole; summary: string }[] = [
-  { value: 'Owner', summary: 'Full business, billing, staff, and multi-shop control' },
-  { value: 'Branch Manager', summary: 'POS, refunds, stock approvals, and branch reports' },
-  { value: 'Stockkeeper', summary: 'Receive deliveries, stock counts, and inter-branch transfers' },
-  { value: 'Cashier', summary: 'POS checkout, shift open/close, and own receipts' },
+  { value: 'Owner', summary: 'Full company admin: P&L, branches, staff, tills, billing, and POS' },
+  { value: 'Sales Person', summary: 'POS checkout, customer directory, stock viewing, receiving, and transfers' },
+  { value: 'Cashier', summary: 'Till checkout, own shift open/close, own receipts, and approval requests' },
 ]
 
 export function EditStaffPage() {

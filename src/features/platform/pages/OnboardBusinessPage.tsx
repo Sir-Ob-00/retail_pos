@@ -20,6 +20,8 @@ export function OnboardBusinessPage() {
   const [hqBranchCode, setHqBranchCode] = useState('HQ-01')
   const [hqCity, setHqCity] = useState('Accra')
   const [planId, setPlanId] = useState<SubscriptionPlanId>('growth')
+  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly')
+  const [trialDays, setTrialDays] = useState(14)
   const [status, setStatus] = useState<'Trial' | 'Active'>('Trial')
   const [error, setError] = useState<string | null>(null)
 
@@ -53,6 +55,8 @@ export function OnboardBusinessPage() {
       country,
       currency,
       planId,
+      billingCycle,
+      trialDays,
       status,
       hqBranchName,
       hqBranchCode,
@@ -269,7 +273,40 @@ export function OnboardBusinessPage() {
               })}
             </div>
 
-            <div className="flex items-center gap-3 pt-1 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1.5">
+                <label htmlFor="onb-cycle" className="text-xs font-semibold text-ink">
+                  Billing Cycle
+                </label>
+                <select
+                  id="onb-cycle"
+                  value={billingCycle}
+                  onChange={(e) => setBillingCycle(e.target.value as 'monthly' | 'annual')}
+                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-xs font-medium text-ink cursor-pointer"
+                >
+                  <option value="monthly">Monthly Billing</option>
+                  <option value="annual">Annual Billing (15% savings)</option>
+                </select>
+              </div>
+              {status === 'Trial' && (
+                <div className="space-y-1.5">
+                  <label htmlFor="onb-trial" className="text-xs font-semibold text-ink">
+                    Trial Length
+                  </label>
+                  <select
+                    id="onb-trial"
+                    value={trialDays}
+                    onChange={(e) => setTrialDays(Number(e.target.value))}
+                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-xs font-medium text-ink cursor-pointer"
+                  >
+                    <option value={14}>14-Day Free Trial</option>
+                    <option value={30}>30-Day Extended Trial</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
               <span className="font-semibold text-ink">Initial Status:</span>
               {(['Trial', 'Active'] as const).map((st) => (
                 <label key={st} className="inline-flex items-center gap-1.5 cursor-pointer">
@@ -281,7 +318,7 @@ export function OnboardBusinessPage() {
                     className="accent-primary"
                   />
                   <span className="font-medium text-ink">
-                    {st === 'Trial' ? '14-Day Free Trial (GHS 0 MRR)' : 'Active Paid Subscription'}
+                    {st === 'Trial' ? `${trialDays}-Day Free Trial (GHS 0 MRR)` : 'Active Paid (Auto-Generate Paid Invoice)'}
                   </span>
                 </label>
               ))}

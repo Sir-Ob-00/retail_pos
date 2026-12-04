@@ -90,6 +90,7 @@ export function StaffPage() {
 
   const roleBadge = (role: StaffRole) => {
     if (role === 'Owner') return 'bg-selected text-primary border-primary/25'
+    if (role === 'Sales Person') return 'bg-sky-50 text-sky-800 border-sky-200'
     if (role === 'Branch Manager') return 'bg-indigo-50 text-indigo-800 border-indigo-200'
     if (role === 'Stockkeeper') return 'bg-teal-50 text-teal-800 border-teal-200'
     return 'bg-app text-ink border-divider'
@@ -121,8 +122,7 @@ export function StaffPage() {
           >
             <option value="all">All Roles</option>
             <option value="Owner">Owner</option>
-            <option value="Branch Manager">Branch Manager</option>
-            <option value="Stockkeeper">Stockkeeper</option>
+            <option value="Sales Person">Sales Person</option>
             <option value="Cashier">Cashier</option>
           </select>
           <svg className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">

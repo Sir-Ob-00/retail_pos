@@ -44,7 +44,7 @@ function SalesWorkspace() {
   const currency = currencySelection || activeBusiness?.currency || 'GHS'
   const currentRole = activeBusiness?.role || 'business_owner'
   const canRefund = can(currentRole, 'refund')
-  const canRequestRefund = currentRole === 'cashier'
+  const canRequestRefund = currentRole === 'cashier' || currentRole === 'sales_person'
   const canExport = can(currentRole, 'export')
   const { mutate } = useDemo()
 

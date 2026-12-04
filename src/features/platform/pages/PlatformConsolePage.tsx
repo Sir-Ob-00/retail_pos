@@ -6,25 +6,17 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type {
-  SubscriptionPlanId,
-  SubscriptionStatus,
-} from '../../../app/context/workspaceDataDef'
+import type { PlatformInvoiceStatus, SubscriptionStatus } from '../../../app/context/workspaceDataDef'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
-import { TablePagination } from '../../../shared/ui/TablePagination'
-import {
-  DownloadIcon,
-  PlusIcon,
-  SearchIcon,
-  ShieldCheckIcon,
-} from '../../../shared/ui/icons'
+import { DownloadIcon, PlusIcon, ReceiptIcon } from '../../../shared/ui/icons'
 import { formatMoney } from '../../sales/data/mockSales'
 
 const SERVICES_HEALTH = [
@@ -35,49 +27,45 @@ const SERVICES_HEALTH = [
 ]
 
 export function PlatformConsolePage() {
-  const { platformBusinesses, supportSessions, plans, revokeSupportAccess } = useWorkspaceData()
+  const {
+    platformBusinesses,
+    platformInvoices,
+    platformSettings,
+    supportSessions,
+    plans,
+    revokeSupportAccess,
+    markPlatformInvoicePaid,
+  } = useWorkspaceData()
 
-  const [statusFilter, setStatusFilter] = useState<'All' | SubscriptionStatus>('All')
-  const [planFilter, setPlanFilter] = useState<'All' | SubscriptionPlanId>('All')
-  const [searchQuery, setSearchQuery] = useState('')
-  const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(8)
   const [notice, setNotice] = useState<string | null>(null)
-
-  const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    return platformBusinesses.filter((b) => {
-      if (statusFilter !== 'All' && b.status !== statusFilter) return false
-      if (planFilter !== 'All' && b.planId !== planFilter) return false
-      if (!q) return true
-      return (
-        b.name.toLowerCase().includes(q) ||
-        b.ownerName.toLowerCase().includes(q) ||
-        b.ownerEmail.toLowerCase().includes(q) ||
-        b.id.toLowerCase().includes(q)
-      )
-    })
-  }, [platformBusinesses, statusFilter, planFilter, searchQuery])
 
   const totalMrr = platformBusinesses.reduce((sum, b) => sum + b.mrr, 0)
   const totalArr = totalMrr * 12
   const activeCount = platformBusinesses.filter((b) => b.status === 'Active').length
   const trialCount = platformBusinesses.filter((b) => b.status === 'Trial').length
-  const atRiskCount = platformBusinesses.filter(
+  const atRiskAccounts = platformBusinesses.filter(
     (b) => b.status === 'Past Due' || b.status === 'Grace Period' || b.status === 'Suspended',
-  ).length
+  )
   const totalShops = platformBusinesses.reduce((sum, b) => sum + b.activeShops, 0)
   const totalTills = platformBusinesses.reduce((sum, b) => sum + b.activeTills, 0)
   const onlineTills = platformBusinesses.reduce((sum, b) => sum + b.onlineTills, 0)
+  const activeSupportSessions = supportSessions.filter((s) => s.status === 'Active')
 
-  // Live 6-month MRR trajectory anchored to live totalMrr
+  const paidInvoices = platformInvoices.filter((i) => i.status === 'Paid')
+  const pastDueInvoices = platformInvoices.filter((i) => i.status === 'Past Due')
+  const pendingInvoices = platformInvoices.filter((i) => i.status === 'Pending')
+  const collectedTotal = paidInvoices.reduce((s, i) => s + i.amount, 0)
+  const overdueTotal = pastDueInvoices.reduce((s, i) => s + i.amount, 0)
+  const billableTotal = collectedTotal + overdueTotal + pendingInvoices.reduce((s, i) => s + i.amount, 0)
+  const collectionRate = billableTotal > 0 ? Math.round((collectedTotal / billableTotal) * 100) : 100
+
   const mrrTrendData = useMemo(() => {
     const multipliers = [
-      { month: 'Jul', factor: 0.56 },
-      { month: 'Aug', factor: 0.64 },
-      { month: 'Sep', factor: 0.74 },
-      { month: 'Oct', factor: 0.83 },
-      { month: 'Nov', factor: 0.92 },
+      { month: 'Jul', factor: 0.54 },
+      { month: 'Aug', factor: 0.63 },
+      { month: 'Sep', factor: 0.72 },
+      { month: 'Oct', factor: 0.82 },
+      { month: 'Nov', factor: 0.91 },
       { month: 'Dec', factor: 1.0 },
     ]
     return multipliers.map((m) => ({
@@ -86,7 +74,6 @@ export function PlatformConsolePage() {
     }))
   }, [totalMrr])
 
-  // Live plan breakdown chart
   const planBreakdownData = useMemo(() => {
     return plans.map((plan) => {
       const matching = platformBusinesses.filter((b) => b.planId === plan.id)
@@ -98,8 +85,29 @@ export function PlatformConsolePage() {
     })
   }, [plans, platformBusinesses])
 
-  const safePage = Math.min(currentPage, Math.max(1, Math.ceil(filtered.length / pageSize)))
-  const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const billingChartData = useMemo(
+    () => [
+      { status: 'Paid', amount: collectedTotal, color: '#059669' },
+      { status: 'Pending', amount: pendingInvoices.reduce((s, i) => s + i.amount, 0), color: '#0284c7' },
+      { status: 'Past Due', amount: overdueTotal, color: '#d97706' },
+    ],
+    [collectedTotal, pendingInvoices, overdueTotal],
+  )
+
+  const lifecycleBreakdown = useMemo(() => {
+    const statuses: { label: SubscriptionStatus; bar: string }[] = [
+      { label: 'Active', bar: 'bg-emerald-500' },
+      { label: 'Trial', bar: 'bg-sky-500' },
+      { label: 'Past Due', bar: 'bg-amber-500' },
+      { label: 'Grace Period', bar: 'bg-amber-400' },
+      { label: 'Suspended', bar: 'bg-rose-500' },
+    ]
+    const total = Math.max(1, platformBusinesses.length)
+    return statuses.map((item) => {
+      const count = platformBusinesses.filter((b) => b.status === item.label).length
+      return { ...item, count, pct: Math.round((count / total) * 100) }
+    })
+  }, [platformBusinesses])
 
   const statusPill = (status: SubscriptionStatus) => {
     if (status === 'Active') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
@@ -110,30 +118,29 @@ export function PlatformConsolePage() {
     return 'bg-rose-50 text-rose-800 border border-rose-200/80'
   }
 
-  const healthPill = (health: 'Healthy' | 'Degraded' | 'Critical') => {
-    if (health === 'Healthy') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-    if (health === 'Degraded') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
-    return 'bg-rose-50 text-rose-800 border border-rose-200/80'
+  const invoicePill = (status: PlatformInvoiceStatus) => {
+    if (status === 'Paid') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+    if (status === 'Pending') return 'bg-sky-50 text-sky-800 border border-sky-200/80'
+    if (status === 'Past Due') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
+    return 'bg-app text-ink-muted border border-divider'
   }
 
-  const handleExportCompanies = () => {
-    downloadCsvFile(`platform_companies_${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['ID', 'Company', 'Owner', 'Email', 'Plan', 'Status', 'Active Shops', 'Max Shops', 'Online Tills', 'MRR', 'Health'],
-      ...filtered.map((b) => [
-        b.id,
+  const handleExportSnapshot = () => {
+    downloadCsvFile(`super_admin_snapshot_${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['Company', 'Owner', 'Plan', 'Cycle', 'Status', 'Shops', 'Tills Online', 'MRR', 'Health'],
+      ...platformBusinesses.map((b) => [
         b.name,
         b.ownerName,
-        b.ownerEmail,
         b.planId,
+        b.billingCycle || 'monthly',
         b.status,
-        b.activeShops,
-        b.maxShops,
+        `${b.activeShops}/${b.maxShops}`,
         `${b.onlineTills}/${b.activeTills}`,
         b.mrr,
         b.healthStatus,
       ]),
     ])
-    setNotice(`Exported ${filtered.length} company accounts to CSV.`)
+    setNotice(`Exported platform snapshot for ${platformBusinesses.length} companies.`)
   }
 
   return (
@@ -142,28 +149,28 @@ export function PlatformConsolePage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-            Super Admin Dashboard
+            Super Admin Overview
           </h1>
           <p className="text-xs text-ink-muted mt-0.5">
-            Onboard companies, manage SaaS plans, monitor till health, and audit support access
+            SaaS revenue, tenant health, billing collections, and platform infrastructure
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={handleExportCompanies}
+            onClick={handleExportSnapshot}
             className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
           >
             <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
             <span>Export CSV</span>
           </button>
           <Link
-            to="/audit"
+            to="/platform/invoices/new"
             className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition"
           >
-            <ShieldCheckIcon className="h-3.5 w-3.5 text-ink-muted" />
-            <span>Audit Log</span>
+            <ReceiptIcon className="h-3.5 w-3.5 text-ink-muted" />
+            <span>Issue Invoice</span>
           </Link>
           <Link
             to="/platform/businesses/new"
@@ -175,21 +182,27 @@ export function PlatformConsolePage() {
         </div>
       </div>
 
+      {platformSettings.maintenanceBanner.trim() && (
+        <Alert variant="warning" className="text-sm">
+          <strong>Maintenance Notice Active:</strong> {platformSettings.maintenanceBanner}
+        </Alert>
+      )}
+
       {notice && (
         <Alert variant="info" onDismiss={() => setNotice(null)} className="text-sm">
           {notice}
         </Alert>
       )}
 
-      {/* 4 Executive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 6 Executive KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <p className="text-sm sm:text-base font-bold text-black">Total Companies</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
             {platformBusinesses.length}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {activeCount} active · {trialCount} trial
+            {activeCount} active · {trialCount} trial · {atRiskAccounts.length} at risk
           </p>
         </div>
 
@@ -203,40 +216,60 @@ export function PlatformConsolePage() {
           </p>
         </div>
 
+        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5 min-w-0">
+          <p className="text-sm sm:text-base font-bold text-black">Collected Revenue</p>
+          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums truncate">
+            GHS {formatMoney(collectedTotal)}
+          </p>
+          <p className="mt-1 text-xs text-ink-muted tabular-nums">
+            {paidInvoices.length} paid invoices · {collectionRate}% collected
+          </p>
+        </div>
+
+        <div
+          className={`rounded-xl border p-4 sm:p-5 min-w-0 ${
+            overdueTotal > 0
+              ? 'border-amber-200/80 bg-amber-50/35'
+              : 'border-divider bg-surface'
+          }`}
+        >
+          <p className="text-sm sm:text-base font-bold text-black">Past Due Balance</p>
+          <p
+            className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums truncate ${
+              overdueTotal > 0 ? 'text-amber-800' : 'text-ink'
+            }`}
+          >
+            GHS {formatMoney(overdueTotal)}
+          </p>
+          <p className="mt-1 text-xs text-ink-muted tabular-nums">
+            {pastDueInvoices.length} overdue invoice{pastDueInvoices.length === 1 ? '' : 's'}
+          </p>
+        </div>
+
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <p className="text-sm sm:text-base font-bold text-black">Fleet Online</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
             {onlineTills} / {totalTills}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            Tills across {totalShops} shops
+            Tills online across {totalShops} shops
           </p>
         </div>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 min-w-0 ${
-            atRiskCount > 0
-              ? 'border-amber-200/80 bg-amber-50/35'
-              : 'border-emerald-200/80 bg-emerald-50/35'
-          }`}
-        >
-          <p className="text-sm sm:text-base font-bold text-black">Billing Alerts</p>
-          <p
-            className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums ${
-              atRiskCount > 0 ? 'text-amber-800' : 'text-emerald-700'
-            }`}
-          >
-            {atRiskCount}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+          <p className="text-sm sm:text-base font-bold text-black">Support Sessions</p>
+          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
+            {activeSupportSessions.length}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            {atRiskCount > 0 ? 'Past due or suspended' : 'All accounts healthy'}
+            {activeSupportSessions.length > 0 ? 'Timed access currently active' : 'No active escalations'}
           </p>
         </div>
       </div>
 
-      {/* 2 SaaS Analytics Charts */}
+      {/* 4 Live SaaS Analytics Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* MRR Trend */}
+        {/* 1. MRR Trend */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
@@ -248,305 +281,327 @@ export function PlatformConsolePage() {
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={mrrTrendData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="platformMrrGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--color-primary, #6B336F)" stopOpacity={0.2} />
-                    <stop offset="100%" stopColor="var(--color-primary, #6B336F)" stopOpacity={0.0} />
+                  <linearGradient id="mrrGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#1d4ed8" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
-                <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: '#6B7280', fontSize: 11 }} />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={46}
-                  tick={{ fill: '#6B7280', fontSize: 11 }}
-                  tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`)}
-                />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  content={({ active, payload, label }) => {
-                    if (active && payload && payload.length) {
-                      const val = Number(payload[0].value || 0)
-                      return (
-                        <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
-                          <p className="font-semibold text-ink">{label} 2026</p>
-                          <p className="mt-0.5 font-semibold text-primary tabular-nums">
-                            GHS {formatMoney(val)} MRR
-                          </p>
-                        </div>
-                      )
-                    }
-                    return null
-                  }}
+                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'MRR']}
+                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
                 />
                 <Area
                   type="monotone"
                   dataKey="mrr"
-                  stroke="var(--color-primary, #6B336F)"
-                  strokeWidth={2}
-                  fill="url(#platformMrrGrad)"
+                  stroke="#1d4ed8"
+                  strokeWidth={2.2}
+                  fill="url(#mrrGrad)"
                 />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        {/* MRR & Companies by Plan */}
+        {/* 2. Plan Distribution */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Revenue by Plan Tier
+              MRR by Subscription Tier
             </h2>
-            <span className="text-xs text-ink-muted">Live MRR (GHS)</span>
+            <Link to="/platform/plans" className="text-xs font-semibold text-primary hover:underline">
+              Manage plans &rarr;
+            </Link>
           </div>
           <div className="h-52 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={planBreakdownData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
-                <XAxis dataKey="plan" tickLine={false} axisLine={false} tick={{ fill: '#4B5563', fontSize: 12 }} />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={46}
-                  tick={{ fill: '#6B7280', fontSize: 11 }}
-                  tickFormatter={(v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${v}`)}
-                />
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                <XAxis dataKey="plan" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  cursor={{ fill: 'rgba(107, 51, 111, 0.05)' }}
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const d = payload[0].payload as { plan: string; companies: number; mrr: number }
-                      return (
-                        <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
-                          <p className="font-semibold text-ink">{d.plan} Plan</p>
-                          <p className="mt-1 text-ink tabular-nums">GHS {formatMoney(d.mrr)} / mo</p>
-                          <p className="text-ink-muted tabular-nums">
-                            {d.companies} {d.companies === 1 ? 'company' : 'companies'}
-                          </p>
-                        </div>
-                      )
-                    }
-                    return null
-                  }}
+                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'MRR']}
+                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
                 />
-                <Bar
-                  dataKey="mrr"
-                  fill="var(--color-primary, #6B336F)"
-                  radius={[6, 6, 0, 0]}
-                  maxBarSize={52}
-                />
+                <Bar dataKey="mrr" fill="#0f766e" radius={[6, 6, 0, 0]} maxBarSize={46} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
-      </div>
 
-      {/* Service Health Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {SERVICES_HEALTH.map((svc) => (
-          <div
-            key={svc.name}
-            className="rounded-xl border border-divider bg-surface px-4 py-3 flex items-center justify-between gap-2"
-          >
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-ink truncate">{svc.name}</p>
-              <p className="text-[11px] text-ink-muted tabular-nums">
-                {svc.latency} · {svc.uptime}
-              </p>
-            </div>
-            <span className="rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 shrink-0">
-              {svc.status}
+        {/* 3. Invoice Collection Status */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+          <div className="flex items-baseline justify-between gap-2 mb-4">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Billing &amp; Invoice Status
+            </h2>
+            <Link to="/platform/subscriptions" className="text-xs font-semibold text-primary hover:underline">
+              Billing ledger &rarr;
+            </Link>
+          </div>
+          <div className="h-52 w-full min-w-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={billingChartData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                <XAxis dataKey="status" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Total']}
+                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
+                />
+                <Bar dataKey="amount" radius={[6, 6, 0, 0]} maxBarSize={52}>
+                  {billingChartData.map((entry) => (
+                    <Cell key={entry.status} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* 4. Company Lifecycle Breakdown */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 flex flex-col justify-between">
+          <div className="flex items-baseline justify-between gap-2 mb-4">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Subscription Lifecycle Split
+            </h2>
+            <span className="text-xs text-ink-muted tabular-nums">
+              {platformBusinesses.length} total tenants
             </span>
           </div>
-        ))}
+          <div className="space-y-3.5 my-auto">
+            {lifecycleBreakdown.map((row) => (
+              <div key={row.label} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-ink">{row.label}</span>
+                  <span className="text-ink-muted tabular-nums">
+                    {row.count} ({row.pct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-app overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${row.bar} transition-all`}
+                    style={{ width: `${row.pct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* Active Support Sessions */}
-      {supportSessions.length > 0 && (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-2.5">
-          <h2 className="font-heading text-sm font-bold text-black">
-            Time-Limited Support Access Sessions
-          </h2>
-          <div className="space-y-2">
-            {supportSessions.map((sess) => (
-              <div
-                key={sess.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-divider bg-surface px-3.5 py-2.5 text-xs"
-              >
-                <div>
-                  <span className="font-mono font-semibold text-ink">{sess.id}</span> ·{' '}
-                  <strong>{sess.businessName}</strong> · {sess.durationMinutes} min ·{' '}
-                  <span className="text-ink-muted">{sess.reason}</span>
-                  <div className="text-[11px] text-ink-muted mt-0.5">
-                    Expires {new Date(sess.expiresAt).toLocaleTimeString()} ·{' '}
-                    <strong>{sess.status}</strong>
+      {/* Attention Queue + Core Services Health */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-7 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Attention Required
+            </h2>
+            <Link to="/platform/support" className="text-xs font-semibold text-primary hover:underline">
+              Support &amp; fleet &rarr;
+            </Link>
+          </div>
+
+          {atRiskAccounts.length === 0 && activeSupportSessions.length === 0 ? (
+            <p className="text-xs text-ink-muted py-4">
+              All tenant accounts are in good standing with no active support escalations.
+            </p>
+          ) : (
+            <div className="divide-y divide-divider/60">
+              {atRiskAccounts.map((biz) => (
+                <div key={biz.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link
+                      to={`/platform/businesses/${biz.id}`}
+                      className="text-xs sm:text-sm font-semibold text-ink hover:text-primary hover:underline truncate block"
+                    >
+                      {biz.name}
+                    </Link>
+                    <p className="text-xs text-ink-muted truncate">
+                      {biz.ownerName} · {biz.planId} plan · Renewal {biz.renewalDate || '—'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(biz.status)}`}>
+                      {biz.status}
+                    </span>
+                    <Link
+                      to={`/platform/businesses/${biz.id}`}
+                      className="inline-flex items-center h-7.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-primary hover:bg-selected/40 transition"
+                    >
+                      Resolve
+                    </Link>
                   </div>
                 </div>
-                {sess.status === 'Active' && (
+              ))}
+
+              {activeSupportSessions.map((sess) => (
+                <div key={sess.id} className="py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-semibold text-ink truncate">
+                      Support Session: {sess.businessName}
+                    </p>
+                    <p className="text-xs text-ink-muted truncate">
+                      {sess.reason} · {sess.durationMinutes} min grant
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
                       revokeSupportAccess(sess.id)
-                      setNotice(`Support session ${sess.id} revoked.`)
+                      setNotice(`Revoked support session ${sess.id} for ${sess.businessName}.`)
                     }}
-                    className="h-8 rounded-lg border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                    className="inline-flex items-center h-7.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition cursor-pointer shrink-0"
                   >
                     Revoke
                   </button>
-                )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Platform Services Health
+            </h2>
+            <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+              All Operational
+            </span>
+          </div>
+          <div className="divide-y divide-divider/60">
+            {SERVICES_HEALTH.map((svc) => (
+              <div key={svc.name} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <p className="font-semibold text-ink">{svc.name}</p>
+                  <p className="text-[11px] text-ink-muted">Latency {svc.latency}</p>
+                </div>
+                <div className="text-right">
+                  <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    {svc.status}
+                  </span>
+                  <p className="text-[11px] text-ink-muted tabular-nums mt-0.5">{svc.uptime}</p>
+                </div>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        </div>
+      </div>
 
-      {/* Business Accounts Table */}
-      <section className="rounded-xl border border-divider bg-surface overflow-hidden">
-        <div className="flex flex-col gap-2.5 border-b border-divider px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-          <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-            Onboarded Companies ({filtered.length})
-          </h2>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter by plan"
-              value={planFilter}
-              onChange={(e) => {
-                setPlanFilter(e.target.value as 'All' | SubscriptionPlanId)
-                setCurrentPage(1)
-              }}
-              className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
-            >
-              <option value="All">All Plans</option>
-              <option value="starter">Starter</option>
-              <option value="growth">Growth</option>
-              <option value="enterprise">Enterprise</option>
-            </select>
-
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as 'All' | SubscriptionStatus)
-                setCurrentPage(1)
-              }}
-              className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
-            >
-              {(['All', 'Trial', 'Active', 'Past Due', 'Grace Period', 'Suspended', 'Cancelled'] as const).map(
-                (st) => (
-                  <option key={st} value={st}>
-                    {st === 'All' ? 'All Statuses' : st}
-                  </option>
-                ),
-              )}
-            </select>
-
-            <div className="relative w-full sm:w-56">
-              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
-              <input
-                type="text"
-                placeholder="Search company or owner..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value)
-                  setCurrentPage(1)
-                }}
-                className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8 pr-3 text-xs text-ink focus:border-primary focus:outline-none"
-              />
-            </div>
+      {/* Bottom Summary Tables: Recent Companies + Recent Invoices */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Recent Companies
+            </h2>
+            <Link to="/platform/companies" className="text-xs font-semibold text-primary hover:underline">
+              View all ({platformBusinesses.length}) &rarr;
+            </Link>
           </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                <th className="py-2.5 px-4">Company / Owner</th>
-                <th className="py-2.5 px-3">Plan / MRR</th>
-                <th className="py-2.5 px-3">Subscription</th>
-                <th className="py-2.5 px-3 text-center">Shops / Tills</th>
-                <th className="py-2.5 px-3 text-center">Health</th>
-                <th className="py-2.5 px-4 text-right">Manage</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/60">
-              {paginated.map((biz) => (
-                <tr key={biz.id} className="hover:bg-app/40 transition-colors">
-                  <td className="py-3 px-4">
-                    <Link
-                      to={`/platform/businesses/${biz.id}`}
-                      className="font-semibold text-ink hover:text-primary hover:underline"
-                    >
-                      {biz.name}
-                    </Link>
-                    <div className="text-xs text-ink-muted">
-                      {biz.ownerName} · {biz.ownerEmail}
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <div className="capitalize font-semibold text-ink">{biz.planId}</div>
-                    <div className="text-[11px] text-ink-muted tabular-nums">
-                      {biz.currency} {formatMoney(biz.mrr)}/mo
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(
-                        biz.status,
-                      )}`}
-                    >
-                      {biz.status}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-center whitespace-nowrap tabular-nums">
-                    <div className="font-semibold text-ink">
-                      {biz.activeShops} / {biz.maxShops} shops
-                    </div>
-                    <div className="text-[11px] text-ink-muted">
-                      {biz.onlineTills}/{biz.activeTills} tills online
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 text-center whitespace-nowrap">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${healthPill(
-                        biz.healthStatus,
-                      )}`}
-                    >
-                      {biz.healthStatus}
-                    </span>
-                    {biz.pendingSyncEvents > 0 && (
-                      <div className="text-[10px] text-amber-800 mt-0.5">
-                        {biz.pendingSyncEvents} queued
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                    <Link
-                      to={`/platform/businesses/${biz.id}`}
-                      className="inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-primary hover:bg-selected/50 transition"
-                    >
-                      Inspect
-                    </Link>
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-divider/70 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <th className="py-2.5 px-4">Company</th>
+                  <th className="py-2.5 px-3">Plan</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-4 text-right">MRR</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-divider/60">
+                {platformBusinesses.slice(0, 5).map((biz) => (
+                  <tr key={biz.id} className="hover:bg-app/40 transition-colors">
+                    <td className="py-2.5 px-4">
+                      <Link
+                        to={`/platform/businesses/${biz.id}`}
+                        className="font-semibold text-ink hover:text-primary hover:underline"
+                      >
+                        {biz.name}
+                      </Link>
+                      <div className="text-[11px] text-ink-muted">{biz.ownerName}</div>
+                    </td>
+                    <td className="py-2.5 px-3 capitalize font-medium text-ink">{biz.planId}</td>
+                    <td className="py-2.5 px-3">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusPill(biz.status)}`}>
+                        {biz.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-semibold text-ink tabular-nums">
+                      {biz.currency} {formatMoney(biz.mrr)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-        {filtered.length > pageSize && (
-          <TablePagination
-            currentPage={safePage}
-            totalItems={filtered.length}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(s) => {
-              setPageSize(s)
-              setCurrentPage(1)
-            }}
-            itemLabel="companies"
-          />
-        )}
-      </section>
+        <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Recent SaaS Invoices
+            </h2>
+            <Link to="/platform/subscriptions" className="text-xs font-semibold text-primary hover:underline">
+              View all ({platformInvoices.length}) &rarr;
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-divider/70 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <th className="py-2.5 px-4">Invoice / Company</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Amount</th>
+                  <th className="py-2.5 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-divider/60">
+                {platformInvoices.slice(0, 5).map((inv) => (
+                  <tr key={inv.id} className="hover:bg-app/40 transition-colors">
+                    <td className="py-2.5 px-4">
+                      <div className="font-mono font-semibold text-ink">{inv.id}</div>
+                      <div className="text-[11px] text-ink-muted truncate max-w-[170px]">{inv.businessName}</div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${invoicePill(inv.status)}`}>
+                        {inv.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
+                      {inv.currency} {formatMoney(inv.amount)}
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                      {inv.status === 'Pending' || inv.status === 'Past Due' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markPlatformInvoicePaid(inv.id)
+                            setNotice(`Marked ${inv.id} Paid and synced ${inv.businessName}.`)
+                          }}
+                          className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
+                        >
+                          Mark Paid
+                        </button>
+                      ) : (
+                        <Link
+                          to={`/platform/businesses/${inv.businessId}`}
+                          className="text-xs font-semibold text-primary hover:underline"
+                        >
+                          Company
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     </div>
   )
 }

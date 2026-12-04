@@ -317,7 +317,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const staff = storedStaffUser(email)
     if (staff === null) throw new Error('This staff account is not active.')
     const demoUser = staff || DEMO_USERS[email]
-    if (!demoUser || !['owner@retailpos.gh', 'manager@retailpos.gh', 'cashier@retailpos.gh', 'stockkeeper@retailpos.gh'].includes(email)) throw new Error('Choose one of the available role demos.')
+    if (
+      !demoUser ||
+      ![
+        'superadmin@retailpos.gh',
+        'owner@retailpos.gh',
+        'sales@retailpos.gh',
+        'cashier@retailpos.gh',
+        'manager@retailpos.gh',
+        'stockkeeper@retailpos.gh',
+      ].includes(email)
+    ) {
+      throw new Error('Choose one of the available role demos.')
+    }
     setPendingMfaUser(null)
     persistSession({ user: demoUser, activeBusiness: demoUser.memberships[0], activeBranch: demoUser.memberships[0].branches[0], token: `jwt_mock_${Date.now()}` })
   }

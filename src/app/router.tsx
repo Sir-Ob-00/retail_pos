@@ -34,9 +34,20 @@ import { InventoryProvider } from '../features/inventory/context/InventoryProvid
 import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
+import EditPlatformPlanPage from '../features/platform/pages/EditPlatformPlanPage'
+import IssuePlatformInvoicePage from '../features/platform/pages/IssuePlatformInvoicePage'
 import OnboardBusinessPage from '../features/platform/pages/OnboardBusinessPage'
 import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
+import PlatformCompaniesPage from '../features/platform/pages/PlatformCompaniesPage'
 import PlatformConsolePage from '../features/platform/pages/PlatformConsolePage'
+import PlatformGatewaysPage from '../features/platform/pages/PlatformGatewaysPage'
+import PlatformPlansPage from '../features/platform/pages/PlatformPlansPage'
+import PlatformReportsPage from '../features/platform/pages/PlatformReportsPage'
+import PlatformSubscriptionsPage from '../features/platform/pages/PlatformSubscriptionsPage'
+import PlatformSupportPage from '../features/platform/pages/PlatformSupportPage'
+import PlatformTerminalsPage from '../features/platform/pages/PlatformTerminalsPage'
+import PlatformTransactionsPage from '../features/platform/pages/PlatformTransactionsPage'
+import PlatformUsersPage from '../features/platform/pages/PlatformUsersPage'
 import ReportsPage from '../features/reports/pages/ReportsPage'
 import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
@@ -378,6 +389,94 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <PlatformConsolePage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/companies"
+            element={
+              <DashboardLayout>
+                <PlatformCompaniesPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/reports"
+            element={
+              <DashboardLayout>
+                <PlatformReportsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/terminals"
+            element={
+              <DashboardLayout>
+                <PlatformTerminalsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/users"
+            element={
+              <DashboardLayout>
+                <PlatformUsersPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/transactions"
+            element={
+              <DashboardLayout>
+                <PlatformTransactionsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/gateways"
+            element={
+              <DashboardLayout>
+                <PlatformGatewaysPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/subscriptions"
+            element={
+              <DashboardLayout>
+                <PlatformSubscriptionsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/invoices/new"
+            element={
+              <DashboardLayout>
+                <IssuePlatformInvoicePage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/plans"
+            element={
+              <DashboardLayout>
+                <PlatformPlansPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/plans/:id/edit"
+            element={
+              <DashboardLayout>
+                <EditPlatformPlanPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/support"
+            element={
+              <DashboardLayout>
+                <PlatformSupportPage />
               </DashboardLayout>
             }
           />

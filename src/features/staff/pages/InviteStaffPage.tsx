@@ -6,10 +6,11 @@ import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, MailIcon } from '../../../shared/ui/icons'
 
 const ROLE_NOTES: Record<StaffRole, string> = {
-  Owner: 'Full access to shops, billing, staff, POS, reports, and settings.',
+  Owner: 'Full access to shops, billing, expenses, staff, POS, reports, and settings.',
+  'Sales Person': 'POS checkout, full customer management, stock viewing, receiving, and transfers.',
+  Cashier: 'Assigned till checkout, own receipts, offline sync, and approval requests.',
   'Branch Manager': 'Assigned shops, shifts, refunds, transfers, and reports.',
   Stockkeeper: 'Goods received, stock counts, adjustments, and transfers.',
-  Cashier: 'Assigned till checkout, receipt reprints, and own shifts.',
 }
 
 export function InviteStaffPage() {
@@ -118,7 +119,7 @@ export function InviteStaffPage() {
         <div className="space-y-2">
           <label className="block text-xs font-semibold text-ink">Role</label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {(['Branch Manager', 'Stockkeeper', 'Cashier'] as StaffRole[]).map((r) => (
+            {(['Owner', 'Sales Person', 'Cashier'] as StaffRole[]).map((r) => (
               <button
                 key={r}
                 type="button"

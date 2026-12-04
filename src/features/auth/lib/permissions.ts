@@ -1,14 +1,19 @@
 import type { UserRole } from '../types'
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  cashier: 'Cashier', stockkeeper: 'Stockkeeper', branch_manager: 'Branch manager',
-  business_owner: 'Business owner', platform_operator: 'Platform operator',
+  cashier: 'Cashier',
+  sales_person: 'Sales Person',
+  stockkeeper: 'Stockkeeper',
+  branch_manager: 'Branch Manager',
+  business_owner: 'Business Owner',
+  platform_operator: 'Super Admin',
 }
 
 export type Capability = 'checkout' | 'sales.view' | 'refund' | 'catalogue.write' | 'stock.prepare' | 'stock.receive' | 'stock.adjust' | 'stock.approve' | 'transfer' | 'transfer.writeoff' | 'reports' | 'export' | 'tills.view' | 'tills.manage' | 'approvals.review' | 'business.admin' | 'sync.view' | 'sync.review'
 const managers: Capability[] = ['checkout', 'sales.view', 'refund', 'stock.prepare', 'stock.receive', 'stock.adjust', 'stock.approve', 'transfer', 'transfer.writeoff', 'reports', 'export', 'tills.view', 'approvals.review', 'sync.view', 'sync.review']
 const permissions: Record<UserRole, readonly Capability[]> = {
   cashier: ['checkout', 'sales.view', 'sync.view'],
+  sales_person: ['checkout', 'sales.view', 'stock.prepare', 'stock.receive', 'transfer', 'sync.view'],
   stockkeeper: ['stock.prepare', 'stock.receive', 'transfer'],
   branch_manager: managers,
   business_owner: [...managers, 'catalogue.write', 'tills.manage', 'business.admin'],
@@ -20,7 +25,14 @@ export function can(role: UserRole | undefined, capability: Capability) {
 export function requireCapability(role: UserRole | undefined, capability: Capability) {
   if (!can(role, capability)) throw new Error('Access denied: your current role cannot perform this action.')
 }
-export const landingPath = (role?: UserRole) => role === 'cashier' ? '/pos' : role === 'stockkeeper' ? '/inventory' : '/dashboard'
+export const landingPath = (role?: UserRole) =>
+  role === 'platform_operator'
+    ? '/platform'
+    : role === 'cashier' || role === 'sales_person'
+      ? '/pos'
+      : role === 'stockkeeper'
+        ? '/inventory'
+        : '/dashboard'
 
 const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/dashboard': 'all', '/pos': 'checkout', '/sales': 'sales.view',

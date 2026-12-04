@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
-import { canVisit } from '../../features/auth/lib/permissions'
+import { canVisit, landingPath, ROLE_LABELS } from '../../features/auth/lib/permissions'
 import {
   ArrowRightLeftIcon,
   BarChart3Icon,
@@ -84,137 +84,245 @@ export function DashboardSidebar({
     navigate('/')
   }
 
-  const navigationGroups: NavGroup[] = [
-    {
-      title: 'Operations',
-      items: [
-        { name: 'Offline & Sync', href: '/sync', icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" /> },
-        {
-          name: 'Dashboard',
-          href: '/dashboard',
-          icon: <LayoutDashboardIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Make a Sale (POS)',
-          href: '/pos',
-          icon: <ShoppingCartIcon className="h-4.5 w-4.5 shrink-0" />,
-          badge: 'POS',
-        },
-        {
-          name: 'Sales & Receipts',
-          href: '/sales',
-          icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Customers',
-          href: '/customers',
-          icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Till Devices',
-          href: '/tills',
-          icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+  const navigationGroups: NavGroup[] =
+    currentRole === 'platform_operator'
+      ? [
+          {
+            title: 'Overview',
+            items: [
+              {
+                name: 'Dashboard',
+                href: '/platform',
+                icon: <LayoutDashboardIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Analytics & Reports',
+                href: '/platform/reports',
+                icon: <BarChart3Icon className="h-4.5 w-4.5 shrink-0" />,
+              },
+            ],
+          },
+          {
+            title: 'Business Management',
+            items: [
+              {
+                name: 'Companies',
+                href: '/platform/companies',
+                icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Onboard Company',
+                href: '/platform/businesses/new',
+                icon: <StoreIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Branches & Terminals',
+                href: '/platform/terminals',
+                icon: <ShoppingCartIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Users & Staff',
+                href: '/platform/users',
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+            ],
+          },
+          {
+            title: 'Financial Management',
+            items: [
+              {
+                name: 'Transactions',
+                href: '/platform/transactions',
+                icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Payment Gateways',
+                href: '/platform/gateways',
+                icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Subscriptions & Billing',
+                href: '/platform/subscriptions',
+                icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Plans & Pricing',
+                href: '/platform/plans',
+                icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+            ],
+          },
+          {
+            title: 'Operations & Security',
+            items: [
+              {
+                name: 'Support & Fleet',
+                href: '/platform/support',
+                icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Audit Logs',
+                href: '/audit',
+                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+                badge: openExceptionsCount > 0 ? String(openExceptionsCount) : undefined,
+              },
+              {
+                name: 'Switch Role',
+                href: '/demo/roles',
+                icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+            ],
+          },
+        ]
+      : [
+          {
+            title: 'Operations',
+            items: [
+              {
+                name: 'Dashboard',
+                href: '/dashboard',
+                icon: <LayoutDashboardIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager'],
+              },
+              {
+                name: 'Make a Sale (POS)',
+                href: '/pos',
+                icon: <ShoppingCartIcon className="h-4.5 w-4.5 shrink-0" />,
+                badge: 'POS',
+              },
+              {
+                name: 'Sales & Receipts',
+                href: '/sales',
+                icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Customers',
+                href: '/customers',
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'sales_person', 'branch_manager'],
+              },
+              {
+                name: 'Offline & Sync',
+                href: '/sync',
+                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Till Devices',
+                href: '/tills',
+                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager'],
+              },
+            ],
+          },
+          {
+            title: 'Catalogue & Stock',
+            items: [
+              {
+                name: 'Product Catalogue',
+                href: '/catalogue',
+                icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
+              },
+              {
+                name: 'Stock Balances',
+                href: '/inventory',
+                icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
+              },
+              {
+                name: 'Stock Transfers',
+                href: '/inventory/transfers',
+                icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
+              },
+              {
+                name: 'Opening Stock',
+                href: '/inventory/opening-stock',
+                icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager', 'stockkeeper'],
+              },
+              {
+                name: 'Stock Counts',
+                href: '/inventory/counts',
+                icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager', 'stockkeeper'],
+              },
+              {
+                name: 'Suppliers',
+                href: '/suppliers',
+                icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
+              },
+            ],
+          },
+          {
+            title: 'Administration',
+            items: [
+              {
+                name: 'Approvals & Requests',
+                href: '/approvals',
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
+                name: 'Expenses & Bills',
+                href: '/expenses',
+                icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager'],
+              },
+              {
+                name: 'Reports & Reconcile',
+                href: '/reports',
+                icon: <BarChart3Icon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager'],
+              },
+              {
+                name: 'Audit & Exceptions',
+                href: '/audit',
+                icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'branch_manager'],
+                badge: openExceptionsCount > 0 ? String(openExceptionsCount) : undefined,
+              },
+              {
+                name: 'Shops & Branches',
+                href: '/branches',
+                icon: <StoreIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner'],
+                badge: `${activeBranchCount}/${maxShopsLimit}`,
+              },
+              {
+                name: 'Staff & Roles',
+                href: '/staff',
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner'],
+              },
+              {
+                name: 'Subscriptions',
+                href: '/subscriptions',
+                icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner'],
+              },
+              {
+                name: 'Settings',
+                href: '/settings',
+                icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner'],
+              },
+              {
+                name: 'Switch Role',
+                href: '/demo/roles',
+                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+            ],
+          },
+        ]
 
-        },
-      ],
-    },
-    {
-      title: 'Catalogue & Stock',
-      items: [
-        {
-          name: 'Product Catalogue',
-          href: '/catalogue',
-          icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Stock Balances',
-          href: '/inventory',
-          icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Stock Transfers',
-          href: '/inventory/transfers',
-          icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Opening Stock',
-          href: '/inventory/opening-stock',
-          icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Stock Counts',
-          href: '/inventory/counts',
-          icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-        {
-          name: 'Suppliers',
-          href: '/suppliers',
-          icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
-        },
-      ],
-    },
-    {
-      title: 'Administration',
-      items: [
-        { name: 'Approvals & Requests', href: '/approvals', icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" /> },
-        { name: 'Explore Demo Roles', href: '/demo/roles', icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" /> },
-        {
-          name: 'Expenses & Bills',
-          href: '/expenses',
-          icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'branch_manager', 'platform_operator'],
-        },
-        {
-          name: 'Reports & Reconcile',
-          href: '/reports',
-          icon: <BarChart3Icon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'branch_manager', 'platform_operator'],
-        },
-        {
-          name: 'Audit & Exceptions',
-          href: '/audit',
-          icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'branch_manager', 'platform_operator'],
-          badge: openExceptionsCount > 0 ? String(openExceptionsCount) : undefined,
-        },
-        {
-          name: 'Shops & Branches',
-          href: '/branches',
-          icon: <StoreIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'platform_operator'],
-          badge: `${activeBranchCount}/${maxShopsLimit}`,
-        },
-        {
-          name: 'Staff & Roles',
-          href: '/staff',
-          icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'platform_operator'],
-        },
-        {
-          name: 'Subscriptions',
-          href: '/subscriptions',
-          icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'platform_operator'],
-        },
-        {
-          name: 'Platform Console',
-          href: '/platform',
-          icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['platform_operator'],
-        },
-        {
-          name: 'Settings',
-          href: '/settings',
-          icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
-          roles: ['business_owner', 'platform_operator'],
-        },
-      ],
-    },
-  ]
+  const isItemVisible = (item: NavItem) =>
+    canVisit(currentRole, item.href) &&
+    (!item.roles || (currentRole ? item.roles.includes(currentRole) : false))
 
   const pathname = location.pathname.replace(/\/$/, '')
   const activeHref = navigationGroups.flatMap((group) => group.items)
-    .filter((item) => canVisit(currentRole, item.href) &&
+    .filter((item) => isItemVisible(item) &&
       (pathname === item.href || pathname.startsWith(`${item.href}/`)))
     .reduce<string | undefined>((selected, item) =>
       !selected || item.href.length > selected.length ? item.href : selected, undefined)
@@ -225,7 +333,7 @@ export function DashboardSidebar({
       <div className="shrink-0 pb-4 border-b border-white/10">
         <div className="flex items-center justify-between px-1">
           <Link
-            to="/dashboard"
+            to={landingPath(currentRole)}
             onClick={onCloseMobile}
             className="flex items-center gap-3 group"
           >
@@ -264,8 +372,8 @@ export function DashboardSidebar({
                 <p className="text-xs font-bold text-white truncate">
                   {session.activeBusiness.businessName}
                 </p>
-                <p className="text-[10px] text-divider/70 capitalize truncate">
-                  {session.activeBusiness.role.replace('_', ' ')} &middot; {session.activeBusiness.currency}
+                <p className="text-[10px] text-divider/70 truncate">
+                  {ROLE_LABELS[session.activeBusiness.role]} &middot; {session.activeBusiness.currency}
                 </p>
               </div>
             </div>
@@ -283,9 +391,7 @@ export function DashboardSidebar({
       {/* Scrollable Navigation Groups */}
       <nav className="flex-1 overflow-y-auto py-4 space-y-6 pr-1">
         {navigationGroups.map((group) => {
-          const visibleItems = group.items.filter(
-            (item) => canVisit(currentRole, item.href),
-          )
+          const visibleItems = group.items.filter(isItemVisible)
 
           if (visibleItems.length === 0) return null
 
@@ -351,8 +457,8 @@ export function DashboardSidebar({
               <span className="text-xs font-bold text-white truncate">
                 {displayName}
               </span>
-              <span className="text-[10px] text-divider/70 capitalize truncate">
-                {currentRole?.replaceAll('_', ' ') || 'Staff'}
+              <span className="text-[10px] text-divider/70 truncate">
+                {currentRole ? ROLE_LABELS[currentRole] : 'Staff'}
               </span>
             </div>
           </div>

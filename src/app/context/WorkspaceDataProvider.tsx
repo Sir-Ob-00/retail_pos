@@ -2,6 +2,18 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useAuth } from '../../features/auth/context/useAuth'
 import { ROLE_LABELS } from '../../features/auth/lib/permissions'
 import { expireSupportSessions } from '../../features/platform/lib/supportAccess'
+import {
+  DEFAULT_MERCHANT_FLAGS,
+  INITIAL_PAYMENT_GATEWAYS,
+  INITIAL_PLATFORM_TERMINALS,
+  INITIAL_PLATFORM_TRANSACTIONS,
+  INITIAL_PLATFORM_USERS,
+  type MerchantFeatureFlags,
+  type PaymentGatewayConfig,
+  type PlatformTerminalRecord,
+  type PlatformTransaction,
+  type PlatformUserAccount,
+} from '../../features/platform/data/platformOperations'
 import { acceptStaffInvitation, expireStaffInvites, STAFF_CHANGED } from '../../features/staff/lib/staffAccess'
 import { advanceSubscription, checkoutBlocked, expansionBlocked, planLimitError, requireExpansion, selectSubscriptionStatus } from '../../features/subscriptions/lib/lifecycle'
 import { canReadAudit, decideException, demoAuditEntries, liveExceptions } from '../../features/audit/lib/reviews'
@@ -26,6 +38,8 @@ import {
   type ExceptionStatus,
   type ExpenseRecord,
   type PlatformBusinessAccount,
+  type PlatformInvoice,
+  type PlatformSettings,
   type StaffMember,
   type StaffStatus,
   type StockBalanceRow,
@@ -507,15 +521,19 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     country: 'Ghana',
     currency: 'GHS',
     planId: 'growth',
+    billingCycle: 'monthly',
     status: 'Active',
     activeShops: 2,
     maxShops: 3,
     activeTills: 3,
+    maxTills: 10,
     activeStaff: 5,
+    maxStaff: 20,
     onlineTills: 2,
     pendingSyncEvents: 6,
     mrr: 1150,
     createdAt: '2026-01-12',
+    renewalDate: '2027-01-01',
     lastActivityAt: '2 mins ago',
     healthStatus: 'Degraded',
   },
@@ -528,15 +546,19 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     country: 'Ghana',
     currency: 'GHS',
     planId: 'enterprise',
+    billingCycle: 'annual',
     status: 'Active',
     activeShops: 6,
     maxShops: 10,
     activeTills: 14,
+    maxTills: 50,
     activeStaff: 28,
+    maxStaff: 100,
     onlineTills: 14,
     pendingSyncEvents: 0,
     mrr: 2800,
     createdAt: '2025-09-03',
+    renewalDate: '2027-09-03',
     lastActivityAt: '1 min ago',
     healthStatus: 'Healthy',
   },
@@ -549,15 +571,19 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     country: 'Ghana',
     currency: 'GHS',
     planId: 'starter',
+    billingCycle: 'monthly',
     status: 'Past Due',
     activeShops: 1,
     maxShops: 1,
     activeTills: 2,
+    maxTills: 2,
     activeStaff: 4,
+    maxStaff: 5,
     onlineTills: 1,
     pendingSyncEvents: 12,
     mrr: 450,
     createdAt: '2026-05-19',
+    renewalDate: '2026-12-01',
     lastActivityAt: '3 hours ago',
     healthStatus: 'Degraded',
   },
@@ -570,15 +596,20 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     country: 'Ghana',
     currency: 'GHS',
     planId: 'growth',
+    billingCycle: 'monthly',
     status: 'Trial',
     activeShops: 2,
     maxShops: 3,
     activeTills: 2,
+    maxTills: 10,
     activeStaff: 4,
+    maxStaff: 20,
     onlineTills: 2,
     pendingSyncEvents: 0,
     mrr: 0,
     createdAt: '2026-11-26',
+    renewalDate: '2026-12-10',
+    trialEndsAt: '2026-12-10',
     lastActivityAt: '18 mins ago',
     healthStatus: 'Healthy',
   },
@@ -591,18 +622,120 @@ const INITIAL_PLATFORM_BUSINESSES: PlatformBusinessAccount[] = [
     country: 'Ghana',
     currency: 'GHS',
     planId: 'starter',
+    billingCycle: 'monthly',
     status: 'Suspended',
     activeShops: 1,
     maxShops: 1,
     activeTills: 1,
+    maxTills: 2,
+    activeStaff: 2,
+    maxStaff: 5,
     onlineTills: 0,
     pendingSyncEvents: 0,
     mrr: 0,
     createdAt: '2026-03-08',
+    renewalDate: '2026-11-15',
     lastActivityAt: '9 days ago',
     healthStatus: 'Critical',
   },
 ]
+
+const INITIAL_PLATFORM_INVOICES: PlatformInvoice[] = [
+  {
+    id: 'PINV-2026-108',
+    businessId: 'biz_apex_01',
+    businessName: 'Apex Computers & IT Retail',
+    planId: 'growth',
+    billingCycle: 'monthly',
+    amount: 1150,
+    currency: 'GHS',
+    issuedAt: '2026-12-01',
+    dueAt: '2026-12-08',
+    paidAt: '2026-12-01',
+    status: 'Paid',
+    paymentMethod: 'Mobile Money',
+    notes: 'December 2026 Growth Plan renewal',
+  },
+  {
+    id: 'PINV-2026-107',
+    businessId: 'biz_kumasi_02',
+    businessName: 'Ashanti Workstation Hub',
+    planId: 'enterprise',
+    billingCycle: 'annual',
+    amount: 28560,
+    currency: 'GHS',
+    issuedAt: '2026-11-15',
+    dueAt: '2026-11-30',
+    paidAt: '2026-11-18',
+    status: 'Paid',
+    paymentMethod: 'Bank Transfer',
+    notes: 'Annual Enterprise renewal (15% annual discount applied)',
+  },
+  {
+    id: 'PINV-2026-106',
+    businessId: 'biz_tema_03',
+    businessName: 'Harbour Tech Gadgets',
+    planId: 'starter',
+    billingCycle: 'monthly',
+    amount: 450,
+    currency: 'GHS',
+    issuedAt: '2026-11-24',
+    dueAt: '2026-12-01',
+    status: 'Past Due',
+    paymentMethod: 'Card',
+    notes: 'Auto-charge declined — dunning reminder #1 queued',
+  },
+  {
+    id: 'PINV-2026-105',
+    businessId: 'biz_tamale_05',
+    businessName: 'Northern Compute Solutions',
+    planId: 'starter',
+    billingCycle: 'monthly',
+    amount: 450,
+    currency: 'GHS',
+    issuedAt: '2026-11-01',
+    dueAt: '2026-11-15',
+    status: 'Past Due',
+    paymentMethod: 'Mobile Money',
+    notes: 'Unpaid past grace window — account suspended',
+  },
+  {
+    id: 'PINV-2026-104',
+    businessId: 'biz_takoradi_04',
+    businessName: 'Western Digital Mart',
+    planId: 'growth',
+    billingCycle: 'monthly',
+    amount: 1150,
+    currency: 'GHS',
+    issuedAt: '2026-12-03',
+    dueAt: '2026-12-10',
+    status: 'Pending',
+    paymentMethod: 'Bank Transfer',
+    notes: 'Upcoming first paid cycle after 14-day trial',
+  },
+  {
+    id: 'PINV-2026-103',
+    businessId: 'biz_apex_01',
+    businessName: 'Apex Computers & IT Retail',
+    planId: 'growth',
+    billingCycle: 'monthly',
+    amount: 1150,
+    currency: 'GHS',
+    issuedAt: '2026-11-01',
+    dueAt: '2026-11-08',
+    paidAt: '2026-11-02',
+    status: 'Paid',
+    paymentMethod: 'Card',
+    notes: 'November 2026 Growth Plan renewal',
+  },
+]
+
+const INITIAL_PLATFORM_SETTINGS: PlatformSettings = {
+  allowSelfServeSignups: true,
+  autoGracePeriodDays: 7,
+  enforceOwnerMfa: true,
+  maintenanceBanner: '',
+}
 
 const INITIAL_CUSTOMERS: CustomerRecord[] = [
   {
@@ -775,10 +908,18 @@ interface PersistedWorkspace {
   customers: CustomerRecord[]
   expenses: ExpenseRecord[]
   suppliers: SupplierRecord[]
+  plans: SubscriptionPlan[]
   subscription: SubscriptionState
   auditLogs: AuditEntry[]
   exceptions: ExceptionItem[]
   platformBusinesses: PlatformBusinessAccount[]
+  platformInvoices: PlatformInvoice[]
+  platformSettings: PlatformSettings
+  platformTransactions: PlatformTransaction[]
+  platformUsers: PlatformUserAccount[]
+  platformTerminals: PlatformTerminalRecord[]
+  paymentGateways: PaymentGatewayConfig[]
+  merchantFeatureFlags: Record<string, MerchantFeatureFlags>
   supportSessions: SupportAccessSession[]
 }
 
@@ -792,10 +933,18 @@ function defaultWorkspace(): PersistedWorkspace {
     customers: INITIAL_CUSTOMERS,
     expenses: INITIAL_EXPENSES,
     suppliers: INITIAL_SUPPLIERS,
+    plans: SUBSCRIPTION_PLANS,
     subscription: INITIAL_SUBSCRIPTION,
     auditLogs: INITIAL_AUDIT_LOGS,
     exceptions: INITIAL_EXCEPTIONS.filter((e) => e.status === 'Resolved' || e.status === 'Dismissed'),
     platformBusinesses: INITIAL_PLATFORM_BUSINESSES,
+    platformInvoices: INITIAL_PLATFORM_INVOICES,
+    platformSettings: INITIAL_PLATFORM_SETTINGS,
+    platformTransactions: INITIAL_PLATFORM_TRANSACTIONS,
+    platformUsers: INITIAL_PLATFORM_USERS,
+    platformTerminals: INITIAL_PLATFORM_TERMINALS,
+    paymentGateways: INITIAL_PAYMENT_GATEWAYS,
+    merchantFeatureFlags: DEFAULT_MERCHANT_FLAGS,
     supportSessions: [],
   }
 }
@@ -817,10 +966,18 @@ function loadWorkspace(): PersistedWorkspace {
       customers: parsed.customers ?? base.customers,
       expenses: parsed.expenses ?? base.expenses,
       suppliers: parsed.suppliers ?? base.suppliers,
+      plans: parsed.plans ?? base.plans,
       subscription,
       auditLogs: parsed.auditLogs ?? base.auditLogs,
       exceptions: (parsed.exceptions ?? base.exceptions).filter((e) => !['EXC-401', 'EXC-402', 'EXC-403'].includes(e.id) || Boolean(e.decisionNote || e.history?.length)),
       platformBusinesses: (parsed.platformBusinesses ?? base.platformBusinesses).map((b) => b.id === 'biz_apex_01' ? { ...b, status: subscription.status, healthStatus: checkoutBlocked(subscription.status) ? 'Critical' : expansionBlocked(subscription.status) ? 'Degraded' : 'Healthy' } : b),
+      platformInvoices: parsed.platformInvoices ?? base.platformInvoices,
+      platformSettings: { ...base.platformSettings, ...(parsed.platformSettings ?? {}) },
+      platformTransactions: parsed.platformTransactions ?? base.platformTransactions,
+      platformUsers: parsed.platformUsers ?? base.platformUsers,
+      platformTerminals: parsed.platformTerminals ?? base.platformTerminals,
+      paymentGateways: parsed.paymentGateways ?? base.paymentGateways,
+      merchantFeatureFlags: { ...base.merchantFeatureFlags, ...(parsed.merchantFeatureFlags ?? {}) },
       supportSessions: expireSupportSessions(parsed.supportSessions ?? base.supportSessions),
     }
   } catch {
@@ -915,8 +1072,8 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   )
 
   const currentPlan = useMemo(
-    () => SUBSCRIPTION_PLANS.find((p) => p.id === ws.subscription.planId) || SUBSCRIPTION_PLANS[1],
-    [ws.subscription.planId],
+    () => ws.plans.find((p) => p.id === ws.subscription.planId) || ws.plans[1] || SUBSCRIPTION_PLANS[1],
+    [ws.plans, ws.subscription.planId],
   )
   const isCheckoutBlocked = checkoutBlocked(ws.subscription.status)
   const isCreationBlocked = expansionBlocked(ws.subscription.status)
@@ -1852,11 +2009,11 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   ) => {
     const target = ws.platformBusinesses.find((b) => b.id === id)
     const nextPlan = patch.planId
-      ? SUBSCRIPTION_PLANS.find((p) => p.id === patch.planId)
+      ? ws.plans.find((p) => p.id === patch.planId)
       : undefined
     if (patch.planId && !nextPlan) throw new Error('Plan not found.')
     if (target && nextPlan) {
-      const oldPlan = SUBSCRIPTION_PLANS.find((p) => p.id === target.planId)
+      const oldPlan = ws.plans.find((p) => p.id === target.planId)
       if (id !== 'biz_apex_01' && target.activeStaff === undefined && oldPlan && nextPlan.maxStaff < oldPlan.maxStaff) throw new Error('Staff usage is unavailable for this account; cannot verify the downgrade.')
       const error = planLimitError(nextPlan, id === 'biz_apex_01' ? {
         shops: ws.branches.filter((b) => b.status === 'Active').length,
@@ -1873,13 +2030,17 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
           ? {
               ...b,
               ...patch,
-              maxShops: nextPlan ? nextPlan.maxShops : b.maxShops,
+              maxShops: patch.maxShops ?? (nextPlan ? nextPlan.maxShops : b.maxShops),
+              maxTills: patch.maxTills ?? (nextPlan ? nextPlan.maxTills : b.maxTills),
+              maxStaff: patch.maxStaff ?? (nextPlan ? nextPlan.maxStaff : b.maxStaff),
               mrr:
                 patch.status === 'Trial' || patch.status === 'Suspended' || patch.status === 'Cancelled'
                   ? 0
                   : nextPlan
                     ? nextPlan.monthlyPrice
-                    : b.mrr,
+                    : patch.status === 'Active' && b.mrr === 0
+                      ? (prev.plans.find((p) => p.id === b.planId)?.monthlyPrice ?? b.mrr)
+                      : b.mrr,
             }
           : b,
       ),
@@ -2221,7 +2382,16 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Platform Company Onboarding ---
   const onboardPlatformBusiness: WorkspaceDataContextValue['onboardPlatformBusiness'] = (input) => {
-    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === input.planId) || SUBSCRIPTION_PLANS[1]
+    const plan = ws.plans.find((p) => p.id === input.planId) || ws.plans[1] || SUBSCRIPTION_PLANS[1]
+    const billingCycle = input.billingCycle || 'monthly'
+    const trialDays = input.trialDays ?? 14
+    const today = new Date()
+    const trialEnd = new Date(today.getTime() + trialDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const nextRenewal = new Date(
+      today.getTime() + (billingCycle === 'annual' ? 365 : 30) * 24 * 60 * 60 * 1000,
+    )
+      .toISOString()
+      .slice(0, 10)
     const slug =
       input.slug
         .trim()
@@ -2236,20 +2406,88 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       country: input.country.trim() || 'Ghana',
       currency: input.currency.trim().toUpperCase() || 'GHS',
       planId: plan.id,
+      billingCycle,
       status: input.status,
       activeShops: 1,
       maxShops: plan.maxShops,
       activeTills: 1,
+      maxTills: plan.maxTills,
+      activeStaff: 1,
+      maxStaff: plan.maxStaff,
       onlineTills: 1,
       pendingSyncEvents: 0,
       mrr: input.status === 'Trial' ? 0 : plan.monthlyPrice,
-      createdAt: new Date().toISOString().slice(0, 10),
+      createdAt: today.toISOString().slice(0, 10),
+      renewalDate: input.status === 'Trial' ? trialEnd : nextRenewal,
+      trialEndsAt: input.status === 'Trial' ? trialEnd : undefined,
       lastActivityAt: 'Just now',
       healthStatus: 'Healthy',
     }
+    const billedAmount =
+      billingCycle === 'annual' ? Math.round(plan.monthlyPrice * 0.85 * 12) : plan.monthlyPrice
+    const initialInvoice: PlatformInvoice | null =
+      input.status === 'Active'
+        ? {
+            id: `PINV-2026-${String(ws.platformInvoices.length + 109).padStart(3, '0')}`,
+            businessId: created.id,
+            businessName: created.name,
+            planId: plan.id,
+            billingCycle,
+            amount: billedAmount,
+            currency: created.currency,
+            issuedAt: today.toISOString().slice(0, 10),
+            dueAt: today.toISOString().slice(0, 10),
+            paidAt: today.toISOString().slice(0, 10),
+            status: 'Paid',
+            paymentMethod: 'Bank Transfer',
+            notes: `Initial onboarding invoice (${plan.name} · ${billingCycle})`,
+          }
+        : null
+
     setWs((prev) => ({
       ...prev,
       platformBusinesses: [created, ...prev.platformBusinesses],
+      platformInvoices: initialInvoice ? [initialInvoice, ...prev.platformInvoices] : prev.platformInvoices,
+      platformUsers: [
+        {
+          id: `pu_${Date.now()}`,
+          name: created.ownerName,
+          email: created.ownerEmail,
+          businessId: created.id,
+          businessName: created.name,
+          role: 'Business Owner',
+          branchScope: input.hqBranchName.trim(),
+          mfaEnabled: true,
+          status: 'Active',
+          lastLoginAt: 'Just now',
+        },
+        ...prev.platformUsers,
+      ],
+      platformTerminals: [
+        {
+          id: `pterm_${Date.now()}`,
+          code: `${input.hqBranchCode.trim().toUpperCase()}-TILL-01`,
+          name: `${input.hqBranchName.trim()} Counter 1`,
+          businessId: created.id,
+          businessName: created.name,
+          branchName: input.hqBranchName.trim(),
+          status: 'Online',
+          appVersion: 'v2.4.1',
+          lastSyncAt: 'Just now',
+          pendingOfflineTx: 0,
+          activeCashier: created.ownerName,
+        },
+        ...prev.platformTerminals,
+      ],
+      merchantFeatureFlags: {
+        ...prev.merchantFeatureFlags,
+        [created.id]: {
+          offlinePos: true,
+          multiWarehouse: plan.id !== 'starter',
+          apiAccess: plan.id === 'enterprise',
+          advancedReports: plan.id !== 'starter',
+        },
+      },
     }))
     logAudit({
       category: 'Platform',
@@ -2260,6 +2498,307 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       details: `Owner: ${created.ownerName} (${created.ownerEmail}) · City: ${input.hqCity.trim()}`,
     })
     return created
+  }
+
+  const issuePlatformInvoice: WorkspaceDataContextValue['issuePlatformInvoice'] = (input) => {
+    const biz = ws.platformBusinesses.find((b) => b.id === input.businessId)
+    const today = new Date().toISOString().slice(0, 10)
+    const created: PlatformInvoice = {
+      id: `PINV-2026-${String(ws.platformInvoices.length + 109).padStart(3, '0')}`,
+      businessId: input.businessId,
+      businessName: biz?.name || input.businessId,
+      planId: input.planId,
+      billingCycle: input.billingCycle,
+      amount: Math.max(0, input.amount),
+      currency: biz?.currency || 'GHS',
+      issuedAt: today,
+      dueAt: input.dueAt || today,
+      paidAt: input.status === 'Paid' ? today : undefined,
+      status: input.status,
+      paymentMethod: input.paymentMethod || 'Bank Transfer',
+      notes: input.notes?.trim() || undefined,
+    }
+    setWs((prev) => ({
+      ...prev,
+      platformInvoices: [created, ...prev.platformInvoices],
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Invoice Issued',
+      summary: `Issued ${created.id} (${created.currency} ${created.amount.toFixed(2)} · ${created.status}) to ${created.businessName}`,
+      branchName: 'Platform Console',
+      entityRef: created.id,
+      details: created.notes,
+    })
+    return created
+  }
+
+  const markPlatformInvoicePaid = (invoiceId: string) => {
+    const target = ws.platformInvoices.find((inv) => inv.id === invoiceId)
+    if (!target || target.status === 'Paid' || target.status === 'Void') return
+    const today = new Date().toISOString().slice(0, 10)
+    setWs((prev) => ({
+      ...prev,
+      platformInvoices: prev.platformInvoices.map((inv) =>
+        inv.id === invoiceId ? { ...inv, status: 'Paid', paidAt: today } : inv,
+      ),
+      platformBusinesses: prev.platformBusinesses.map((b) => {
+        if (b.id !== target.businessId) return b
+        const plan = prev.plans.find((p) => p.id === b.planId)
+        if (b.status === 'Past Due' || b.status === 'Grace Period' || b.status === 'Suspended' || b.status === 'Trial') {
+          return {
+            ...b,
+            status: 'Active',
+            mrr: plan?.monthlyPrice ?? b.mrr,
+            healthStatus: b.pendingSyncEvents > 0 ? 'Degraded' : 'Healthy',
+          }
+        }
+        return b
+      }),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Invoice Marked Paid',
+      summary: `Marked ${target.id} (${target.currency} ${target.amount.toFixed(2)}) Paid for ${target.businessName}`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const voidPlatformInvoice = (invoiceId: string, reason: string) => {
+    const target = ws.platformInvoices.find((inv) => inv.id === invoiceId)
+    if (!target || target.status === 'Void') return
+    setWs((prev) => ({
+      ...prev,
+      platformInvoices: prev.platformInvoices.map((inv) =>
+        inv.id === invoiceId
+          ? { ...inv, status: 'Void', notes: `${inv.notes ? `${inv.notes} · ` : ''}Voided: ${reason}` }
+          : inv,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Invoice Voided',
+      summary: `Voided invoice ${target.id} for ${target.businessName}`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+      details: reason,
+    })
+  }
+
+  const extendPlatformTrial = (businessId: string, days: number, reason: string) => {
+    const target = ws.platformBusinesses.find((b) => b.id === businessId)
+    if (!target) return
+    const baseDate = target.trialEndsAt ? new Date(target.trialEndsAt) : new Date()
+    const nextDate = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    setWs((prev) => ({
+      ...prev,
+      platformBusinesses: prev.platformBusinesses.map((b) =>
+        b.id === businessId ? { ...b, status: 'Trial', trialEndsAt: nextDate, renewalDate: nextDate } : b,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Trial Extended',
+      summary: `Extended trial for ${target.name} by ${days} days (until ${nextDate})`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+      details: reason,
+    })
+  }
+
+  const updateSubscriptionPlanConfig: WorkspaceDataContextValue['updateSubscriptionPlanConfig'] = (
+    planId,
+    patch,
+    reason,
+  ) => {
+    setWs((prev) => {
+      const nextPlans = prev.plans.map((p) => (p.id === planId ? { ...p, ...patch } : p))
+      const updated = nextPlans.find((p) => p.id === planId)
+      return {
+        ...prev,
+        plans: nextPlans,
+        platformBusinesses: updated
+          ? prev.platformBusinesses.map((b) =>
+              b.planId === planId
+                ? {
+                    ...b,
+                    maxShops: updated.maxShops,
+                    maxTills: updated.maxTills,
+                    maxStaff: updated.maxStaff,
+                    mrr:
+                      b.status === 'Trial' || b.status === 'Suspended' || b.status === 'Cancelled'
+                        ? 0
+                        : updated.monthlyPrice,
+                  }
+                : b,
+            )
+          : prev.platformBusinesses,
+      }
+    })
+    logAudit({
+      category: 'Platform',
+      action: 'SaaS Plan Updated',
+      summary: `Updated ${planId.toUpperCase()} plan pricing & quotas`,
+      branchName: 'Platform Console',
+      entityRef: planId,
+      details: reason,
+    })
+  }
+
+  const updatePlatformSettings: WorkspaceDataContextValue['updatePlatformSettings'] = (patch) => {
+    setWs((prev) => ({
+      ...prev,
+      platformSettings: { ...prev.platformSettings, ...patch },
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Platform Policy Updated',
+      summary: `Updated global platform policy settings`,
+      branchName: 'Platform Console',
+      entityRef: 'platform_settings',
+      details: Object.keys(patch).join(', '),
+    })
+  }
+
+  const flagPlatformTransaction: WorkspaceDataContextValue['flagPlatformTransaction'] = (
+    txId,
+    flag,
+    reason,
+  ) => {
+    const target = ws.platformTransactions.find((t) => t.id === txId)
+    if (!target) return
+    setWs((prev) => ({
+      ...prev,
+      platformTransactions: prev.platformTransactions.map((t) =>
+        t.id === txId
+          ? {
+              ...t,
+              status: flag ? 'Flagged' : 'Completed',
+              flagReason: flag ? reason || 'Flagged for fraud/compliance review' : undefined,
+            }
+          : t,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: flag ? 'Transaction Flagged' : 'Transaction Cleared',
+      summary: `${flag ? 'Flagged' : 'Cleared'} ${target.reference} (${target.businessName})`,
+      branchName: 'Platform Console',
+      entityRef: target.reference,
+      details: reason,
+    })
+  }
+
+  const togglePlatformUserStatus: WorkspaceDataContextValue['togglePlatformUserStatus'] = (userId) => {
+    const target = ws.platformUsers.find((u) => u.id === userId)
+    if (!target) return
+    const nextStatus = target.status === 'Suspended' ? 'Active' : 'Suspended'
+    setWs((prev) => ({
+      ...prev,
+      platformUsers: prev.platformUsers.map((u) =>
+        u.id === userId ? { ...u, status: nextStatus } : u,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextStatus === 'Suspended' ? 'User Suspended' : 'User Reactivated',
+      summary: `${nextStatus === 'Suspended' ? 'Suspended' : 'Reactivated'} ${target.name} (${target.role} · ${target.businessName})`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const syncPlatformTerminal: WorkspaceDataContextValue['syncPlatformTerminal'] = (terminalId) => {
+    const target = ws.platformTerminals.find((t) => t.id === terminalId)
+    if (!target || target.status === 'Revoked') return
+    setWs((prev) => ({
+      ...prev,
+      platformTerminals: prev.platformTerminals.map((t) =>
+        t.id === terminalId
+          ? { ...t, status: 'Online', lastSyncAt: 'Just now', pendingOfflineTx: 0 }
+          : t,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Terminal Force Synced',
+      summary: `Synced ${target.pendingOfflineTx} offline events on ${target.code} (${target.businessName})`,
+      branchName: 'Platform Console',
+      entityRef: target.code,
+    })
+  }
+
+  const togglePlatformTerminalRevoke: WorkspaceDataContextValue['togglePlatformTerminalRevoke'] = (
+    terminalId,
+  ) => {
+    const target = ws.platformTerminals.find((t) => t.id === terminalId)
+    if (!target) return
+    const nextStatus = target.status === 'Revoked' ? 'Online' : 'Revoked'
+    setWs((prev) => ({
+      ...prev,
+      platformTerminals: prev.platformTerminals.map((t) =>
+        t.id === terminalId ? { ...t, status: nextStatus, lastSyncAt: nextStatus === 'Online' ? 'Just now' : t.lastSyncAt } : t,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextStatus === 'Revoked' ? 'Terminal Revoked' : 'Terminal Reactivated',
+      summary: `${nextStatus === 'Revoked' ? 'Revoked' : 'Reactivated'} terminal ${target.code} (${target.businessName})`,
+      branchName: 'Platform Console',
+      entityRef: target.code,
+    })
+  }
+
+  const togglePaymentGateway: WorkspaceDataContextValue['togglePaymentGateway'] = (gatewayId) => {
+    const target = ws.paymentGateways.find((g) => g.id === gatewayId)
+    if (!target) return
+    const nextEnabled = !target.enabled
+    setWs((prev) => ({
+      ...prev,
+      paymentGateways: prev.paymentGateways.map((g) =>
+        g.id === gatewayId ? { ...g, enabled: nextEnabled } : g,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextEnabled ? 'Payment Gateway Enabled' : 'Payment Gateway Disabled',
+      summary: `${nextEnabled ? 'Enabled' : 'Disabled'} ${target.name} across the POS platform`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const updateMerchantFeatureFlags: WorkspaceDataContextValue['updateMerchantFeatureFlags'] = (
+    businessId,
+    patch,
+  ) => {
+    const target = ws.platformBusinesses.find((b) => b.id === businessId)
+    setWs((prev) => {
+      const current: MerchantFeatureFlags = prev.merchantFeatureFlags[businessId] ?? {
+        offlinePos: true,
+        multiWarehouse: false,
+        apiAccess: false,
+        advancedReports: false,
+      }
+      return {
+        ...prev,
+        merchantFeatureFlags: {
+          ...prev.merchantFeatureFlags,
+          [businessId]: { ...current, ...patch },
+        },
+      }
+    })
+    logAudit({
+      category: 'Platform',
+      action: 'Merchant Feature Flags Updated',
+      summary: `Updated module flags for ${target?.name || businessId}`,
+      branchName: 'Platform Console',
+      entityRef: businessId,
+      details: Object.entries(patch)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', '),
+    })
   }
 
   // --- Reset Demo Data ---
@@ -2327,7 +2866,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         addSupplier,
         updateSupplier,
         recordSupplierPayment,
-        plans: SUBSCRIPTION_PLANS,
+        plans: ws.plans,
         subscription: ws.subscription,
         currentPlan,
         isCheckoutBlocked,
@@ -2342,9 +2881,28 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         addException,
         resolveException,
         platformBusinesses: ws.platformBusinesses,
+        platformInvoices: ws.platformInvoices,
+        platformSettings: ws.platformSettings,
+        platformTransactions: ws.platformTransactions,
+        platformUsers: ws.platformUsers,
+        platformTerminals: ws.platformTerminals,
+        paymentGateways: ws.paymentGateways,
+        merchantFeatureFlags: ws.merchantFeatureFlags,
         supportSessions: ws.supportSessions,
+        flagPlatformTransaction,
+        togglePlatformUserStatus,
+        syncPlatformTerminal,
+        togglePlatformTerminalRevoke,
+        togglePaymentGateway,
+        updateMerchantFeatureFlags,
         onboardPlatformBusiness,
         updatePlatformBusiness,
+        issuePlatformInvoice,
+        markPlatformInvoicePaid,
+        voidPlatformInvoice,
+        extendPlatformTrial,
+        updateSubscriptionPlanConfig,
+        updatePlatformSettings,
         startSupportAccess,
         revokeSupportAccess,
         resetDemoData,

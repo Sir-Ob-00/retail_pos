@@ -1,6 +1,7 @@
 export type UserRole =
   | 'platform_operator'
   | 'business_owner'
+  | 'sales_person'
   | 'branch_manager'
   | 'stockkeeper'
   | 'cashier'

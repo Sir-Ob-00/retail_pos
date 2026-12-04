@@ -1,4 +1,11 @@
 import { createContext } from 'react'
+import type {
+  MerchantFeatureFlags,
+  PaymentGatewayConfig,
+  PlatformTerminalRecord,
+  PlatformTransaction,
+  PlatformUserAccount,
+} from '../../features/platform/data/platformOperations'
 
 export type TillStatus = 'Online' | 'Offline' | 'Revoked'
 export interface TillDevice {
@@ -133,7 +140,7 @@ export interface BranchArchiveBlocker {
   resolveHref: string
 }
 
-export type StaffRole = 'Owner' | 'Branch Manager' | 'Stockkeeper' | 'Cashier'
+export type StaffRole = 'Owner' | 'Sales Person' | 'Cashier' | 'Branch Manager' | 'Stockkeeper'
 export type StaffStatus = 'Active' | 'Invited' | 'Expired' | 'Revoked'
 export interface StaffMember {
   business?: import('../../features/auth/types').BusinessMembership
@@ -299,17 +306,47 @@ export interface PlatformBusinessAccount {
   country: string
   currency: string
   planId: SubscriptionPlanId
+  billingCycle?: 'monthly' | 'annual'
   status: SubscriptionStatus
   activeShops: number
   maxShops: number
   activeTills: number
+  maxTills?: number
   activeStaff?: number
+  maxStaff?: number
   onlineTills: number
   pendingSyncEvents: number
   mrr: number
   createdAt: string
+  renewalDate?: string
+  trialEndsAt?: string
   lastActivityAt: string
   healthStatus: 'Healthy' | 'Degraded' | 'Critical'
+}
+
+export type PlatformInvoiceStatus = 'Paid' | 'Pending' | 'Past Due' | 'Void'
+
+export interface PlatformInvoice {
+  id: string
+  businessId: string
+  businessName: string
+  planId: SubscriptionPlanId
+  billingCycle: 'monthly' | 'annual'
+  amount: number
+  currency: string
+  issuedAt: string
+  dueAt: string
+  paidAt?: string
+  status: PlatformInvoiceStatus
+  paymentMethod?: string
+  notes?: string
+}
+
+export interface PlatformSettings {
+  allowSelfServeSignups: boolean
+  autoGracePeriodDays: number
+  enforceOwnerMfa: boolean
+  maintenanceBanner: string
 }
 
 export interface SupportAccessSession {
@@ -436,7 +473,20 @@ export interface WorkspaceDataContextValue {
 
   // Platform Operator Console
   platformBusinesses: PlatformBusinessAccount[]
+  platformInvoices: PlatformInvoice[]
+  platformSettings: PlatformSettings
+  platformTransactions: PlatformTransaction[]
+  platformUsers: PlatformUserAccount[]
+  platformTerminals: PlatformTerminalRecord[]
+  paymentGateways: PaymentGatewayConfig[]
+  merchantFeatureFlags: Record<string, MerchantFeatureFlags>
   supportSessions: SupportAccessSession[]
+  flagPlatformTransaction: (txId: string, flag: boolean, reason?: string) => void
+  togglePlatformUserStatus: (userId: string) => void
+  syncPlatformTerminal: (terminalId: string) => void
+  togglePlatformTerminalRevoke: (terminalId: string) => void
+  togglePaymentGateway: (gatewayId: string) => void
+  updateMerchantFeatureFlags: (businessId: string, patch: Partial<MerchantFeatureFlags>) => void
   onboardPlatformBusiness: (input: {
     name: string
     slug: string
@@ -445,6 +495,8 @@ export interface WorkspaceDataContextValue {
     country: string
     currency: string
     planId: SubscriptionPlanId
+    billingCycle?: 'monthly' | 'annual'
+    trialDays?: number
     status: 'Trial' | 'Active'
     hqBranchName: string
     hqBranchCode: string
@@ -452,9 +504,33 @@ export interface WorkspaceDataContextValue {
   }) => PlatformBusinessAccount
   updatePlatformBusiness: (
     id: string,
-    patch: Partial<Pick<PlatformBusinessAccount, 'planId' | 'status' | 'healthStatus'>>,
+    patch: Partial<
+      Pick<
+        PlatformBusinessAccount,
+        'planId' | 'billingCycle' | 'status' | 'healthStatus' | 'maxShops' | 'maxTills' | 'maxStaff' | 'renewalDate'
+      >
+    >,
     reason: string,
   ) => void
+  issuePlatformInvoice: (input: {
+    businessId: string
+    planId: SubscriptionPlanId
+    billingCycle: 'monthly' | 'annual'
+    amount: number
+    dueAt: string
+    status: 'Paid' | 'Pending' | 'Past Due'
+    paymentMethod?: string
+    notes?: string
+  }) => PlatformInvoice
+  markPlatformInvoicePaid: (invoiceId: string) => void
+  voidPlatformInvoice: (invoiceId: string, reason: string) => void
+  extendPlatformTrial: (businessId: string, days: number, reason: string) => void
+  updateSubscriptionPlanConfig: (
+    planId: SubscriptionPlanId,
+    patch: Partial<Omit<SubscriptionPlan, 'id'>>,
+    reason: string,
+  ) => void
+  updatePlatformSettings: (patch: Partial<PlatformSettings>) => void
   startSupportAccess: (businessId: string, durationMinutes: number, reason: string) => SupportAccessSession
   revokeSupportAccess: (sessionId: string) => void
 
