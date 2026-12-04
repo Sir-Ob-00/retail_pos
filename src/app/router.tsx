@@ -22,6 +22,8 @@ import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
 import CustomerDetailPage from '../features/customers/pages/CustomerDetailPage'
 import CustomerFormPage from '../features/customers/pages/CustomerFormPage'
 import CustomersPage from '../features/customers/pages/CustomersPage'
+import ExpenseFormPage from '../features/expenses/pages/ExpenseFormPage'
+import ExpensesPage from '../features/expenses/pages/ExpensesPage'
 import HomePage from '../features/home/pages/HomePage'
 import DeliveryDetailPage from '../features/inventory/pages/DeliveryDetailPage'
 import InventoryPage from '../features/inventory/pages/InventoryPage'
@@ -32,6 +34,7 @@ import { InventoryProvider } from '../features/inventory/context/InventoryProvid
 import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
+import OnboardBusinessPage from '../features/platform/pages/OnboardBusinessPage'
 import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
 import PlatformConsolePage from '../features/platform/pages/PlatformConsolePage'
 import ReportsPage from '../features/reports/pages/ReportsPage'
@@ -41,6 +44,10 @@ import EditStaffPage from '../features/staff/pages/EditStaffPage'
 import InviteStaffPage from '../features/staff/pages/InviteStaffPage'
 import StaffPage from '../features/staff/pages/StaffPage'
 import SubscriptionsPage from '../features/subscriptions/pages/SubscriptionsPage'
+import UpgradePlanPage from '../features/subscriptions/pages/UpgradePlanPage'
+import SupplierDetailPage from '../features/suppliers/pages/SupplierDetailPage'
+import SupplierFormPage from '../features/suppliers/pages/SupplierFormPage'
+import SuppliersPage from '../features/suppliers/pages/SuppliersPage'
 import EnrolTillPage from '../features/tills/pages/EnrolTillPage'
 import TillsPage from '../features/tills/pages/TillsPage'
 import AuthLayout from '../layouts/AuthLayout'
@@ -311,10 +318,74 @@ export default function AppRouter() {
             }
           />
           <Route
+            path="/expenses"
+            element={
+              <DashboardLayout>
+                <ExpensesPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/expenses/new"
+            element={
+              <DashboardLayout>
+                <ExpenseFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/expenses/:id/edit"
+            element={
+              <DashboardLayout>
+                <ExpenseFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/suppliers"
+            element={
+              <DashboardLayout>
+                <SuppliersPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/suppliers/new"
+            element={
+              <DashboardLayout>
+                <SupplierFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/suppliers/:id"
+            element={
+              <DashboardLayout>
+                <SupplierDetailPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/suppliers/:id/edit"
+            element={
+              <DashboardLayout>
+                <SupplierFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/platform"
             element={
               <DashboardLayout>
                 <PlatformConsolePage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/businesses/new"
+            element={
+              <DashboardLayout>
+                <OnboardBusinessPage />
               </DashboardLayout>
             }
           />
@@ -331,6 +402,14 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <SubscriptionsPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/subscriptions/upgrade/:planId"
+            element={
+              <DashboardLayout>
+                <UpgradePlanPage />
               </DashboardLayout>
             }
           />

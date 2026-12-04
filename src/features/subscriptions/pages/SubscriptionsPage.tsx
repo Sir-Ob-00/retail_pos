@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type {
   BillingInvoice,
-  SubscriptionPlan,
   SubscriptionStatus,
 } from '../../../app/context/workspaceDataDef'
 import { downloadHtmlFile, printHtmlDocument } from '../../../shared/lib/exportUtils'
@@ -36,6 +35,8 @@ const LIFECYCLE_STATES: {
 ]
 
 export function SubscriptionsPage() {
+  const location = useLocation()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
   const { session } = useAuth()
   const {
     plans,
@@ -45,7 +46,6 @@ export function SubscriptionsPage() {
     tills,
     staff,
     isCheckoutBlocked,
-    setSubscriptionPlan,
     setSubscriptionBillingCycle,
     setSubscriptionStatus,
   } = useWorkspaceData()
@@ -62,20 +62,11 @@ export function SubscriptionsPage() {
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'warning' | 'info'
     message: string
-  } | null>(null)
+  } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
   const totalPages = Math.max(1, Math.ceil(subscription.invoices.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
   const paginatedInvoices = subscription.invoices.slice((safePage - 1) * pageSize, safePage * pageSize)
-
-  const handleSelectPlan = (plan: SubscriptionPlan) => {
-    if (plan.id === subscription.planId) return
-    const result = setSubscriptionPlan(plan.id)
-    setFeedback({
-      variant: result.ok ? 'success' : 'warning',
-      message: result.message,
-    })
-  }
 
   const buildInvoiceHtml = (inv: BillingInvoice) => `<!doctype html>
 <html lang="en">
@@ -305,18 +296,18 @@ export function SubscriptionsPage() {
                   </ul>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isCurrent}
-                  onClick={() => handleSelectPlan(plan)}
-                  className={`h-9 w-full rounded-lg text-xs font-semibold transition cursor-pointer disabled:cursor-default ${
-                    isCurrent
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-primary text-on-primary hover:bg-primary-hover'
-                  }`}
-                >
-                  {isCurrent ? 'Active Plan' : `Switch to ${plan.name}`}
-                </button>
+                {isCurrent ? (
+                  <span className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/80 text-xs font-semibold text-emerald-800">
+                    Active Plan
+                  </span>
+                ) : (
+                  <Link
+                    to={`/subscriptions/upgrade/${plan.id}`}
+                    className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-primary text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
+                  >
+                    Switch to {plan.name}
+                  </Link>
+                )}
               </div>
             )
           })}

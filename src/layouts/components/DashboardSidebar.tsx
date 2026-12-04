@@ -146,6 +146,11 @@ export function DashboardSidebar({
           href: '/inventory/counts',
           icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
         },
+        {
+          name: 'Suppliers',
+          href: '/suppliers',
+          icon: <BuildingIcon className="h-4.5 w-4.5 shrink-0" />,
+        },
       ],
     },
     {
@@ -153,6 +158,12 @@ export function DashboardSidebar({
       items: [
         { name: 'Approvals & Requests', href: '/approvals', icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" /> },
         { name: 'Explore Demo Roles', href: '/demo/roles', icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" /> },
+        {
+          name: 'Expenses & Bills',
+          href: '/expenses',
+          icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
+          roles: ['business_owner', 'branch_manager', 'platform_operator'],
+        },
         {
           name: 'Reports & Reconcile',
           href: '/reports',

@@ -160,6 +160,45 @@ export interface CustomerRecord {
   createdAt: string
 }
 
+export type ExpenseCategory =
+  | 'Rent'
+  | 'Utilities & Internet'
+  | 'Staff Salaries'
+  | 'Delivery & Logistics'
+  | 'Marketing'
+  | 'Shop Maintenance'
+  | 'Other'
+
+export type ExpenseStatus = 'Paid' | 'Unpaid' | 'Recurring'
+
+export interface ExpenseRecord {
+  id: string
+  title: string
+  category: ExpenseCategory
+  branchId: string
+  branchName: string
+  vendor: string
+  amount: number
+  date: string
+  paymentMethod: 'Cash' | 'Mobile Money' | 'Card' | 'Bank Transfer'
+  status: ExpenseStatus
+  reference?: string
+  notes?: string
+  createdBy: string
+}
+
+export interface SupplierRecord {
+  id: string
+  name: string
+  contactName?: string
+  phone?: string
+  email?: string
+  paymentTerms: string
+  outstandingBalance: number
+  notes?: string
+  createdAt: string
+}
+
 export type SubscriptionPlanId = 'starter' | 'growth' | 'enterprise'
 export type SubscriptionStatus =
   | 'Trial'
@@ -361,6 +400,18 @@ export interface WorkspaceDataContextValue {
   updateCustomer: (id: string, input: Partial<Omit<CustomerRecord, 'id' | 'createdAt'>>) => void
   upsertCustomerFromSale: (name: string, phone?: string) => CustomerRecord
 
+  // Expenses
+  expenses: ExpenseRecord[]
+  addExpense: (input: Omit<ExpenseRecord, 'id'>) => ExpenseRecord
+  updateExpense: (id: string, input: Partial<Omit<ExpenseRecord, 'id'>>) => void
+  markExpensePaid: (id: string) => void
+
+  // Suppliers
+  suppliers: SupplierRecord[]
+  addSupplier: (input: Omit<SupplierRecord, 'id' | 'createdAt'>) => SupplierRecord
+  updateSupplier: (id: string, input: Partial<Omit<SupplierRecord, 'id' | 'createdAt'>>) => void
+  recordSupplierPayment: (id: string, amount: number, reference?: string) => void
+
   // Subscription Lifecycle
   plans: SubscriptionPlan[]
   subscription: SubscriptionState
@@ -370,6 +421,11 @@ export interface WorkspaceDataContextValue {
   setSubscriptionPlan: (planId: SubscriptionPlanId) => { ok: boolean; message: string }
   setSubscriptionBillingCycle: (cycle: 'monthly' | 'annual') => void
   setSubscriptionStatus: (status: SubscriptionStatus, reason?: string) => void
+  upgradeSubscriptionWithInvoice: (input: {
+    planId: SubscriptionPlanId
+    billingCycle: 'monthly' | 'annual'
+    paymentMethod: 'Card' | 'Mobile Money' | 'Bank Transfer'
+  }) => { ok: boolean; message: string; invoiceId?: string }
 
   // Audit & Exceptions
   auditLogs: AuditEntry[]
@@ -381,6 +437,19 @@ export interface WorkspaceDataContextValue {
   // Platform Operator Console
   platformBusinesses: PlatformBusinessAccount[]
   supportSessions: SupportAccessSession[]
+  onboardPlatformBusiness: (input: {
+    name: string
+    slug: string
+    ownerName: string
+    ownerEmail: string
+    country: string
+    currency: string
+    planId: SubscriptionPlanId
+    status: 'Trial' | 'Active'
+    hqBranchName: string
+    hqBranchCode: string
+    hqCity: string
+  }) => PlatformBusinessAccount
   updatePlatformBusiness: (
     id: string,
     patch: Partial<Pick<PlatformBusinessAccount, 'planId' | 'status' | 'healthStatus'>>,

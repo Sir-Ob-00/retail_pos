@@ -24,6 +24,7 @@ import {
   type DeliveryLine,
   type ExceptionItem,
   type ExceptionStatus,
+  type ExpenseRecord,
   type PlatformBusinessAccount,
   type StaffMember,
   type StaffStatus,
@@ -34,6 +35,7 @@ import {
   type SubscriptionPlan,
   type SubscriptionState,
   type SubscriptionStatus,
+  type SupplierRecord,
   type SupportAccessSession,
   type TillDevice,
   type TillStatus,
@@ -641,6 +643,129 @@ const INITIAL_CUSTOMERS: CustomerRecord[] = [
   },
 ]
 
+const INITIAL_EXPENSES: ExpenseRecord[] = [
+  {
+    id: 'EXP-2026-011',
+    title: 'Osu Flagship Showroom Rent (December)',
+    category: 'Rent',
+    branchId: 'br_osu',
+    branchName: 'Osu Flagship',
+    vendor: 'Oxford Street Properties Ltd',
+    amount: 6500,
+    date: '2026-12-01',
+    paymentMethod: 'Bank Transfer',
+    status: 'Recurring',
+    reference: 'RENT-OSU-12',
+    createdBy: 'Kwame Asante',
+  },
+  {
+    id: 'EXP-2026-010',
+    title: 'East Legon Branch Rent (December)',
+    category: 'Rent',
+    branchId: 'br_east_legon',
+    branchName: 'East Legon Branch',
+    vendor: 'Boundary Commercial Estates',
+    amount: 4200,
+    date: '2026-12-01',
+    paymentMethod: 'Bank Transfer',
+    status: 'Recurring',
+    reference: 'RENT-ELG-12',
+    createdBy: 'Kwame Asante',
+  },
+  {
+    id: 'EXP-2026-009',
+    title: 'ECG Power & Fiber Internet',
+    category: 'Utilities & Internet',
+    branchId: 'br_osu',
+    branchName: 'Osu Flagship',
+    vendor: 'ECG / Telecel Business Fiber',
+    amount: 1450,
+    date: '2026-12-01',
+    paymentMethod: 'Mobile Money',
+    status: 'Paid',
+    reference: 'UTL-8841',
+    createdBy: 'Ama Osei',
+  },
+  {
+    id: 'EXP-2026-008',
+    title: 'Same-Day Hardware Courier Deliveries',
+    category: 'Delivery & Logistics',
+    branchId: 'br_osu',
+    branchName: 'Osu Flagship',
+    vendor: 'Accra Express Dispatch',
+    amount: 680,
+    date: '2026-11-30',
+    paymentMethod: 'Cash',
+    status: 'Paid',
+    reference: 'DSP-309',
+    createdBy: 'Yaw Boateng',
+  },
+  {
+    id: 'EXP-2026-007',
+    title: 'Showroom Security & Cleaning Services',
+    category: 'Shop Maintenance',
+    branchId: 'br_east_legon',
+    branchName: 'East Legon Branch',
+    vendor: 'ShieldPro Facility Care',
+    amount: 1200,
+    date: '2026-11-29',
+    paymentMethod: 'Bank Transfer',
+    status: 'Unpaid',
+    reference: 'INV-SP-442',
+    createdBy: 'Ama Osei',
+  },
+  {
+    id: 'EXP-2026-006',
+    title: 'Digital Ads — Year-End Laptop Promo',
+    category: 'Marketing',
+    branchId: 'br_osu',
+    branchName: 'Osu Flagship',
+    vendor: 'Meta / Google Ads',
+    amount: 1800,
+    date: '2026-11-28',
+    paymentMethod: 'Card',
+    status: 'Paid',
+    reference: 'ADS-NOV-28',
+    createdBy: 'Kwame Asante',
+  },
+]
+
+const INITIAL_SUPPLIERS: SupplierRecord[] = [
+  {
+    id: 'sup_01',
+    name: 'Accra Tech Distributors Ltd',
+    contactName: 'Samuel Mensah',
+    phone: '+233 30 278 4410',
+    email: 'orders@accratechdist.example',
+    paymentTerms: 'Net 30',
+    outstandingBalance: 44000,
+    notes: 'Primary Apple MacBook, Dell UltraSharp & OptiPlex distributor.',
+    createdAt: '2026-01-18T09:00:00Z',
+  },
+  {
+    id: 'sup_02',
+    name: 'West Africa IT Supply Co.',
+    contactName: 'Beatrice Addo',
+    phone: '+233 24 610 9920',
+    email: 'sales@waitsupply.example',
+    paymentTerms: 'Net 15',
+    outstandingBalance: 12400,
+    notes: 'Logitech, Samsung NVMe SSDs, networking routers & accessories.',
+    createdAt: '2026-02-11T11:30:00Z',
+  },
+  {
+    id: 'sup_03',
+    name: 'Global Peripherals Ghana',
+    contactName: 'David Quartey',
+    phone: '+233 50 441 8832',
+    email: 'wholesale@globalperipherals.example',
+    paymentTerms: 'Cash on Delivery',
+    outstandingBalance: 0,
+    notes: 'Gaming monitors, mechanical keyboards, and UPS power backups.',
+    createdAt: '2026-04-05T15:00:00Z',
+  },
+]
+
 interface PersistedWorkspace {
   tills: TillDevice[]
   deliveries: StockDelivery[]
@@ -648,6 +773,8 @@ interface PersistedWorkspace {
   branches: BranchRow[]
   staff: StaffMember[]
   customers: CustomerRecord[]
+  expenses: ExpenseRecord[]
+  suppliers: SupplierRecord[]
   subscription: SubscriptionState
   auditLogs: AuditEntry[]
   exceptions: ExceptionItem[]
@@ -663,6 +790,8 @@ function defaultWorkspace(): PersistedWorkspace {
     branches: INITIAL_BRANCHES,
     staff: expireStaffInvites(INITIAL_STAFF),
     customers: INITIAL_CUSTOMERS,
+    expenses: INITIAL_EXPENSES,
+    suppliers: INITIAL_SUPPLIERS,
     subscription: INITIAL_SUBSCRIPTION,
     auditLogs: INITIAL_AUDIT_LOGS,
     exceptions: INITIAL_EXCEPTIONS.filter((e) => e.status === 'Resolved' || e.status === 'Dismissed'),
@@ -686,6 +815,8 @@ function loadWorkspace(): PersistedWorkspace {
       branches: parsed.branches ?? base.branches,
       staff: expireStaffInvites(parsed.staff ?? base.staff),
       customers: parsed.customers ?? base.customers,
+      expenses: parsed.expenses ?? base.expenses,
+      suppliers: parsed.suppliers ?? base.suppliers,
       subscription,
       auditLogs: parsed.auditLogs ?? base.auditLogs,
       exceptions: (parsed.exceptions ?? base.exceptions).filter((e) => !['EXC-401', 'EXC-402', 'EXC-403'].includes(e.id) || Boolean(e.decisionNote || e.history?.length)),
@@ -1893,6 +2024,244 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     return addCustomer({ name: cleanName, phone: cleanPhone })
   }
 
+  // --- Expenses ---
+  const addExpense: WorkspaceDataContextValue['addExpense'] = (input) => {
+    const created: ExpenseRecord = {
+      ...input,
+      id: `EXP-2026-${String(ws.expenses.length + 12).padStart(3, '0')}`,
+      title: input.title.trim(),
+      vendor: input.vendor.trim(),
+    }
+    setWs((prev) => ({ ...prev, expenses: [created, ...prev.expenses] }))
+    logAudit({
+      category: 'Sales',
+      action: 'Expense Recorded',
+      summary: `Recorded ${created.category} expense "${created.title}" (${session?.activeBusiness.currency || 'GHS'} ${created.amount.toFixed(2)})`,
+      branchName: created.branchName,
+      entityRef: created.id,
+    })
+    return created
+  }
+
+  const updateExpense: WorkspaceDataContextValue['updateExpense'] = (id, input) => {
+    setWs((prev) => ({
+      ...prev,
+      expenses: prev.expenses.map((e) => (e.id === id ? { ...e, ...input } : e)),
+    }))
+    logAudit({
+      category: 'Sales',
+      action: 'Expense Updated',
+      summary: `Updated expense ${input.title || id}`,
+      branchName: input.branchName || session?.activeBranch?.name || 'All Branches',
+      entityRef: id,
+    })
+  }
+
+  const markExpensePaid = (id: string) => {
+    const target = ws.expenses.find((e) => e.id === id)
+    setWs((prev) => ({
+      ...prev,
+      expenses: prev.expenses.map((e) => (e.id === id ? { ...e, status: 'Paid' } : e)),
+    }))
+    if (target) {
+      logAudit({
+        category: 'Sales',
+        action: 'Expense Marked Paid',
+        summary: `Marked "${target.title}" (${target.amount.toFixed(2)}) as Paid`,
+        branchName: target.branchName,
+        entityRef: target.id,
+      })
+    }
+  }
+
+  // --- Suppliers ---
+  const addSupplier: WorkspaceDataContextValue['addSupplier'] = (input) => {
+    const created: SupplierRecord = {
+      id: `sup_${Date.now()}`,
+      name: input.name.trim(),
+      contactName: input.contactName?.trim() || undefined,
+      phone: input.phone?.trim() || undefined,
+      email: input.email?.trim() || undefined,
+      paymentTerms: input.paymentTerms.trim() || 'Net 30',
+      outstandingBalance: Math.max(0, input.outstandingBalance || 0),
+      notes: input.notes?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    }
+    setWs((prev) => ({ ...prev, suppliers: [created, ...prev.suppliers] }))
+    logAudit({
+      category: 'Stock',
+      action: 'Supplier Added',
+      summary: `Added supplier "${created.name}" (${created.paymentTerms})`,
+      branchName: 'All Branches',
+      entityRef: created.id,
+    })
+    return created
+  }
+
+  const updateSupplier: WorkspaceDataContextValue['updateSupplier'] = (id, input) => {
+    setWs((prev) => ({
+      ...prev,
+      suppliers: prev.suppliers.map((s) => (s.id === id ? { ...s, ...input } : s)),
+    }))
+    logAudit({
+      category: 'Stock',
+      action: 'Supplier Updated',
+      summary: `Updated supplier ${input.name || id}`,
+      branchName: 'All Branches',
+      entityRef: id,
+    })
+  }
+
+  const recordSupplierPayment = (id: string, amount: number, reference?: string) => {
+    const target = ws.suppliers.find((s) => s.id === id)
+    if (!target || amount <= 0) return
+    setWs((prev) => ({
+      ...prev,
+      suppliers: prev.suppliers.map((s) =>
+        s.id === id ? { ...s, outstandingBalance: Math.max(0, s.outstandingBalance - amount) } : s,
+      ),
+    }))
+    logAudit({
+      category: 'Stock',
+      action: 'Supplier Payment Recorded',
+      summary: `Paid ${session?.activeBusiness.currency || 'GHS'} ${amount.toFixed(2)} to ${target.name}${reference ? ` (Ref: ${reference})` : ''}`,
+      branchName: 'All Branches',
+      entityRef: target.id,
+    })
+  }
+
+  // --- Plan Upgrade Checkout & Auto-Invoicing ---
+  const upgradeSubscriptionWithInvoice: WorkspaceDataContextValue['upgradeSubscriptionWithInvoice'] = ({
+    planId,
+    billingCycle,
+    paymentMethod,
+  }) => {
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId)
+    if (!plan) return { ok: false, message: 'Selected plan not found.' }
+
+    const activeShopsCount = ws.branches.filter((b) => b.status === 'Active').length
+    const activeTillsCount = ws.tills.filter((t) => t.status !== 'Revoked').length
+    const activeStaffCount = ws.staff.filter((s) => s.status === 'Active' || s.status === 'Invited').length
+
+    if (activeShopsCount > plan.maxShops) {
+      return {
+        ok: false,
+        message: `Cannot switch to ${plan.name} (${plan.maxShops} shop max) while ${activeShopsCount} shops are active.`,
+      }
+    }
+    if (activeTillsCount > plan.maxTills) {
+      return {
+        ok: false,
+        message: `Cannot switch to ${plan.name} (${plan.maxTills} till max) while ${activeTillsCount} tills are active.`,
+      }
+    }
+    if (activeStaffCount > plan.maxStaff) {
+      return {
+        ok: false,
+        message: `Cannot switch to ${plan.name} (${plan.maxStaff} staff max) while ${activeStaffCount} staff accounts are active.`,
+      }
+    }
+
+    const billedAmount =
+      billingCycle === 'annual' ? Math.round(plan.monthlyPrice * 0.85 * 12) : plan.monthlyPrice
+    const invId = `INV-2026-${String(ws.subscription.invoices.length + 12).padStart(2, '0')}`
+    const todayLabel = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })
+
+    setWs((prev) => ({
+      ...prev,
+      subscription: {
+        ...prev.subscription,
+        planId,
+        billingCycle,
+        status: 'Active',
+        statusReason: undefined,
+        invoices: [
+          {
+            id: invId,
+            date: todayLabel,
+            plan: `${plan.name} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'} · ${paymentMethod})`,
+            amount: billedAmount,
+            status: 'Paid',
+          },
+          ...prev.subscription.invoices,
+        ],
+      },
+      platformBusinesses: prev.platformBusinesses.map((b) =>
+        b.id === 'biz_apex_01'
+          ? {
+              ...b,
+              planId,
+              status: 'Active',
+              maxShops: plan.maxShops,
+              mrr: plan.monthlyPrice,
+              healthStatus: 'Healthy',
+            }
+          : b,
+      ),
+    }))
+
+    logAudit({
+      category: 'Subscription',
+      action: 'Plan Upgraded & Invoiced',
+      summary: `Upgraded to ${plan.name} (${billingCycle}) via ${paymentMethod} — Invoice ${invId} (${billedAmount.toFixed(2)})`,
+      branchName: 'All Branches',
+      entityRef: invId,
+    })
+
+    return {
+      ok: true,
+      invoiceId: invId,
+      message: `Upgraded to ${plan.name} (${plan.maxShops} shops · ${plan.maxTills} tills · ${plan.maxStaff} staff). Invoice ${invId} added to Billing History.`,
+    }
+  }
+
+  // --- Platform Company Onboarding ---
+  const onboardPlatformBusiness: WorkspaceDataContextValue['onboardPlatformBusiness'] = (input) => {
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === input.planId) || SUBSCRIPTION_PLANS[1]
+    const slug =
+      input.slug
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-') || `company-${Date.now().toString().slice(-4)}`
+    const created: PlatformBusinessAccount = {
+      id: `biz_${slug.replace(/-/g, '_').slice(0, 14)}_${Date.now().toString().slice(-3)}`,
+      name: input.name.trim(),
+      slug,
+      ownerName: input.ownerName.trim(),
+      ownerEmail: input.ownerEmail.trim().toLowerCase(),
+      country: input.country.trim() || 'Ghana',
+      currency: input.currency.trim().toUpperCase() || 'GHS',
+      planId: plan.id,
+      status: input.status,
+      activeShops: 1,
+      maxShops: plan.maxShops,
+      activeTills: 1,
+      onlineTills: 1,
+      pendingSyncEvents: 0,
+      mrr: input.status === 'Trial' ? 0 : plan.monthlyPrice,
+      createdAt: new Date().toISOString().slice(0, 10),
+      lastActivityAt: 'Just now',
+      healthStatus: 'Healthy',
+    }
+    setWs((prev) => ({
+      ...prev,
+      platformBusinesses: [created, ...prev.platformBusinesses],
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Company Onboarded',
+      summary: `Onboarded "${created.name}" (${plan.name} · ${created.status}) with HQ "${input.hqBranchName.trim()}" (${input.hqBranchCode.trim().toUpperCase()})`,
+      branchName: 'Platform Console',
+      entityRef: created.id,
+      details: `Owner: ${created.ownerName} (${created.ownerEmail}) · City: ${input.hqCity.trim()}`,
+    })
+    return created
+  }
+
   // --- Reset Demo Data ---
   const resetDemoData = () => {
     try {
@@ -1950,6 +2319,14 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         addCustomer,
         updateCustomer,
         upsertCustomerFromSale,
+        expenses: ws.expenses,
+        addExpense,
+        updateExpense,
+        markExpensePaid,
+        suppliers: ws.suppliers,
+        addSupplier,
+        updateSupplier,
+        recordSupplierPayment,
         plans: SUBSCRIPTION_PLANS,
         subscription: ws.subscription,
         currentPlan,
@@ -1958,6 +2335,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         setSubscriptionPlan,
         setSubscriptionBillingCycle,
         setSubscriptionStatus,
+        upgradeSubscriptionWithInvoice,
         auditLogs: visibleAudit,
         logAudit,
         exceptions: visibleExceptions,
@@ -1965,6 +2343,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         resolveException,
         platformBusinesses: ws.platformBusinesses,
         supportSessions: ws.supportSessions,
+        onboardPlatformBusiness,
         updatePlatformBusiness,
         startSupportAccess,
         revokeSupportAccess,

@@ -26,7 +26,7 @@ export function DashboardKpis({
     customStartDate,
     customEndDate,
   )
-  const { deliveries } = useWorkspaceData()
+  const { deliveries, expenses } = useWorkspaceData()
 
   // Map latest known unit cost per product from posted deliveries (fallback to 76% of selling price)
   const unitCostByProduct = new Map<string, number>()
@@ -56,8 +56,13 @@ export function DashboardKpis({
     0,
   )
 
-  const estProfit = totals.net - totalCogs - damagedLoss
-  const profitMargin = totals.net > 0 ? (estProfit / totals.net) * 100 : 0
+  const operatingExpenses = expenses
+    .filter((e) => selectedBranchId === 'all' || e.branchId === selectedBranchId)
+    .reduce((sum, e) => sum + e.amount, 0)
+
+  const grossProfit = totals.net - totalCogs - damagedLoss
+  const netProfit = grossProfit - operatingExpenses
+  const profitMargin = totals.net > 0 ? (netProfit / totals.net) * 100 : 0
   const avgSale = sales.length > 0 ? totals.net / sales.length : 0
 
   // Inventory metrics for selected branch(es)
@@ -98,10 +103,16 @@ export function DashboardKpis({
       tone: 'primary',
     },
     {
-      label: 'Est. Profit',
-      value: `${currency} ${formatMoney(estProfit)}`,
-      sub: `${profitMargin.toFixed(1)}% gross margin`,
-      tone: estProfit > 0 ? 'positive' : estProfit < 0 ? 'negative' : 'neutral',
+      label: 'Net Profit',
+      value: `${currency} ${formatMoney(netProfit)}`,
+      sub: `Gross ${currency} ${formatMoney(grossProfit)} · ${profitMargin.toFixed(1)}%`,
+      tone: netProfit > 0 ? 'positive' : netProfit < 0 ? 'negative' : 'neutral',
+    },
+    {
+      label: 'Expenses',
+      value: `${currency} ${formatMoney(operatingExpenses)}`,
+      sub: 'Operating bills & rent',
+      tone: operatingExpenses > 0 ? 'warning' : 'neutral',
     },
     {
       label: 'Refund Loss',
@@ -115,15 +126,9 @@ export function DashboardKpis({
       tone: totals.refunds > 0 ? 'negative' : 'neutral',
     },
     {
-      label: 'Net Tax',
-      value: `${currency} ${formatMoney(totals.tax)}`,
-      sub: 'After refund adjustments',
-      tone: 'neutral',
-    },
-    {
       label: 'Transactions',
       value: String(sales.length),
-      sub: `${totalItemsSold} ${totalItemsSold === 1 ? 'unit' : 'units'} sold`,
+      sub: `${totalItemsSold} ${totalItemsSold === 1 ? 'unit' : 'units'} · Tax ${currency} ${formatMoney(totals.tax)}`,
       tone: 'neutral',
     },
     {

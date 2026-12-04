@@ -25,7 +25,7 @@ export function ReceiveDeliveryPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { session, user } = useAuth()
-  const { catalogue, balances, receiveDelivery } = useWorkspaceData()
+  const { catalogue, balances, suppliers, receiveDelivery } = useWorkspaceData()
 
   const branches = session?.activeBusiness.branches || []
   const currency = session?.activeBusiness.currency || 'GHS'
@@ -227,12 +227,18 @@ export function ReceiveDeliveryPage() {
                   <input
                     id="grn-supplier"
                     type="text"
+                    list="grn-saved-suppliers"
                     required
                     value={supplier}
                     onChange={(e) => setSupplier(e.target.value)}
-                    placeholder="e.g. Accra Tech Distributors Ltd"
+                    placeholder="Select or type supplier name..."
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
                   />
+                  <datalist id="grn-saved-suppliers">
+                    {suppliers.map((sup) => (
+                      <option key={sup.id} value={sup.name} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className="space-y-1.5">

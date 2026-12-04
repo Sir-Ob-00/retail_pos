@@ -6,6 +6,7 @@ import { can } from '../../auth/lib/permissions'
 import {
   DashboardActivityTables,
   DashboardCharts,
+  DashboardCustomerSection,
   DashboardFilterBar,
   DashboardKpis,
   type DatePreset,
@@ -104,6 +105,15 @@ function DashboardWorkspace() {
 
       {/* Sales Trend & Payment Methods */}
       <DashboardCharts
+        currency={currency}
+        selectedBranchId={selectedBranchId}
+        datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
+      />
+
+      {/* Customer Insights Charts & Customers Table */}
+      <DashboardCustomerSection
         currency={currency}
         selectedBranchId={selectedBranchId}
         datePreset={datePreset}

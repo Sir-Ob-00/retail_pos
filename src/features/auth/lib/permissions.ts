@@ -33,9 +33,11 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/reports': 'reports', '/tills': 'tills.view', '/tills/new': 'tills.manage',
   '/branches': 'business.admin', '/branches/new': 'business.admin',
   '/staff': 'business.admin', '/staff/invite': 'business.admin',
+  '/expenses': 'reports', '/expenses/new': 'reports',
+  '/suppliers': 'stock.read', '/suppliers/new': 'stock.receive',
   '/subscriptions': 'business.admin', '/settings': 'business.admin',
   '/approvals': 'all', '/audit': 'reports', '/demo/roles': 'all', '/sync': 'sync.view',
-  '/platform': 'business.admin',
+  '/platform': 'business.admin', '/platform/businesses/new': 'business.admin',
 }
 
 function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 'stock.read' | undefined {
@@ -45,6 +47,9 @@ function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 's
   if (/^\/inventory\/deliveries\/[^/]+$/.test(normalizedPath)) return 'stock.read'
   if (/^\/branches\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
   if (/^\/staff\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
+  if (/^\/expenses\/[^/]+\/edit$/.test(normalizedPath)) return 'reports'
+  if (/^\/suppliers\/[^/]+(\/edit)?$/.test(normalizedPath)) return 'stock.read'
+  if (/^\/subscriptions\/upgrade\/[^/]+$/.test(normalizedPath)) return 'business.admin'
   if (/^\/platform\/businesses\/[^/]+$/.test(normalizedPath)) return 'business.admin'
   return undefined
 }
