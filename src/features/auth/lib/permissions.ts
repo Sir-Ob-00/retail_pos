@@ -49,7 +49,25 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/suppliers': 'stock.read', '/suppliers/new': 'stock.receive',
   '/subscriptions': 'business.admin', '/settings': 'business.admin',
   '/approvals': 'all', '/audit': 'reports', '/demo/roles': 'all', '/sync': 'sync.view',
-  '/platform': 'business.admin', '/platform/businesses/new': 'business.admin',
+  '/platform': 'business.admin',
+  '/platform/companies': 'business.admin',
+  '/platform/businesses/new': 'business.admin',
+  '/platform/reports': 'business.admin',
+  '/platform/terminals': 'business.admin',
+  '/platform/users': 'business.admin',
+  '/platform/transactions': 'business.admin',
+  '/platform/gateways': 'business.admin',
+  '/platform/subscriptions': 'business.admin',
+  '/platform/invoices/new': 'business.admin',
+  '/platform/plans': 'business.admin',
+  '/platform/announcements': 'business.admin',
+  '/platform/announcements/new': 'business.admin',
+  '/platform/support': 'business.admin',
+  '/platform/integrations': 'business.admin',
+  '/platform/integrations/keys/new': 'business.admin',
+  '/platform/security': 'business.admin',
+  '/platform/system': 'business.admin',
+  '/platform/coupons/new': 'business.admin',
 }
 
 function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 'stock.read' | undefined {
@@ -63,6 +81,7 @@ function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 's
   if (/^\/suppliers\/[^/]+(\/edit)?$/.test(normalizedPath)) return 'stock.read'
   if (/^\/subscriptions\/upgrade\/[^/]+$/.test(normalizedPath)) return 'business.admin'
   if (/^\/platform\/businesses\/[^/]+$/.test(normalizedPath)) return 'business.admin'
+  if (/^\/platform\/plans\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
   return undefined
 }
 

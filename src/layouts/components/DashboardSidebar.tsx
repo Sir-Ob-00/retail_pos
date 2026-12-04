@@ -377,11 +377,11 @@ export function DashboardSidebar({
             </div>
             {!isCollapsed && (
               <div className="flex flex-col">
-                <span className="font-heading text-base font-bold tracking-tight text-white leading-tight">
+                <span className="font-heading text-lg font-bold tracking-tight text-white leading-tight">
                   Retail POS
                 </span>
-                <span className="text-[10px] uppercase font-bold tracking-widest text-selected/70">
-                  Inventory System
+                <span className="text-[11px] uppercase font-bold tracking-widest text-selected/75">
+                  {currentRole === 'platform_operator' ? 'Super Admin' : 'Inventory System'}
                 </span>
               </div>
             )}
@@ -433,7 +433,7 @@ export function DashboardSidebar({
           return (
             <div key={group.title} className="space-y-1.5">
               {!isCollapsed && (
-                <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-divider/50">
+                <p className="px-3 text-xs font-bold uppercase tracking-wider text-divider/65">
                   {group.title}
                 </p>
               )}
@@ -449,22 +449,22 @@ export function DashboardSidebar({
                       aria-current={isActive ? 'page' : undefined}
                       onClick={onCloseMobile}
                       title={isCollapsed ? item.name : undefined}
-                      className={`flex items-center gap-3 rounded-xl px-3 py-3 lg:py-2.5 text-sm lg:text-xs font-semibold transition-all ${
+                      className={`flex items-center gap-3 rounded-xl px-3 py-3 lg:py-2.5 text-[15px] lg:text-sm font-semibold transition-all ${
                         isActive
                           ? 'bg-primary text-white shadow-xs'
-                          : 'text-divider/80 hover:bg-white/5 hover:text-white'
+                          : 'text-divider/85 hover:bg-white/5 hover:text-white'
                       }`}
                     >
                       {item.icon}
                       {!isCollapsed && (
-                        <div className="flex flex-1 items-center justify-between">
-                          <span>{item.name}</span>
+                        <div className="flex flex-1 items-center justify-between gap-2 min-w-0">
+                          <span className="truncate">{item.name}</span>
                           {item.badge && (
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                              className={`rounded-full px-2 py-0.5 text-[11px] font-bold shrink-0 ${
                                 isActive
                                   ? 'bg-white/20 text-white'
-                                  : 'bg-white/10 text-divider/80'
+                                  : 'bg-white/10 text-divider/85'
                               }`}
                             >
                               {item.badge}
@@ -484,15 +484,15 @@ export function DashboardSidebar({
       {/* Bottom Footer Section: User Profile & Direct Logout Action */}
       <div className="shrink-0 pt-3 border-t border-white/10 space-y-2">
         {!isCollapsed && (
-          <div className="flex items-center gap-3 px-3 py-2 rounded-xl bg-white/5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary font-heading text-xs font-bold text-white shadow-xs">
+          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary font-heading text-sm font-bold text-white shadow-xs">
               {userInitials}
             </div>
             <div className="flex flex-col min-w-0 flex-1">
-              <span className="text-xs font-bold text-white truncate">
+              <span className="text-sm font-bold text-white truncate">
                 {displayName}
               </span>
-              <span className="text-[10px] text-divider/70 truncate">
+              <span className="text-xs text-divider/75 truncate">
                 {currentRole ? ROLE_LABELS[currentRole] : 'Staff'}
               </span>
             </div>
@@ -503,9 +503,9 @@ export function DashboardSidebar({
           type="button"
           onClick={resetDemoData}
           title="Reset all demo data to initial state"
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold text-amber-200/90 hover:bg-amber-500/15 hover:text-amber-100 transition cursor-pointer"
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-amber-200/90 hover:bg-amber-500/15 hover:text-amber-100 transition cursor-pointer"
         >
-          <RefreshCwIcon className="h-4 w-4 shrink-0" />
+          <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />
           {!isCollapsed && <span>Reset Demo Data</span>}
         </button>
 
@@ -513,7 +513,7 @@ export function DashboardSidebar({
           type="button"
           onClick={handleLogout}
           title="Sign out of workspace"
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-100 transition group cursor-pointer"
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-rose-300 hover:bg-rose-500/15 hover:text-rose-100 transition group cursor-pointer"
         >
           <LogOutIcon className="h-4.5 w-4.5 shrink-0 transition-transform group-hover:-translate-x-0.5" />
           {!isCollapsed && <span>Sign Out</span>}
