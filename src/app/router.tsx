@@ -15,8 +15,12 @@ import AuditHistoryPage from '../features/audit/pages/AuditHistoryPage'
 import BranchesPage from '../features/branches/pages/BranchesPage'
 import BranchFormPage from '../features/branches/pages/BranchFormPage'
 import CatalogueImportPage from '../features/catalogue/pages/CatalogueImportPage'
+import CategoriesPage from '../features/catalogue/pages/CategoriesPage'
+import CategoryDetailPage from '../features/catalogue/pages/CategoryDetailPage'
+import CategoryFormPage from '../features/catalogue/pages/CategoryFormPage'
 import CataloguePage from '../features/catalogue/pages/CataloguePage'
 import CatalogueOptionsPage from '../features/catalogue/pages/CatalogueOptionsPage'
+import ProductDetailPage from '../features/catalogue/pages/ProductDetailPage'
 import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
 import CustomerDetailPage from '../features/customers/pages/CustomerDetailPage'
 import CustomerFormPage from '../features/customers/pages/CustomerFormPage'
@@ -166,6 +170,10 @@ export default function AppRouter() {
 
           {/* Catalogue & Stock Modules */}
           <Route path="/catalogue/options" element={<DashboardLayout><CatalogueOptionsPage /></DashboardLayout>} />
+          <Route path="/catalogue/categories" element={<DashboardLayout><CategoriesPage /></DashboardLayout>} />
+          <Route path="/catalogue/categories/new" element={<DashboardLayout><CategoryFormPage /></DashboardLayout>} />
+          <Route path="/catalogue/categories/:id" element={<DashboardLayout><CategoryDetailPage /></DashboardLayout>} />
+          <Route path="/catalogue/categories/:id/edit" element={<DashboardLayout><CategoryFormPage /></DashboardLayout>} />
           <Route
             path="/catalogue"
             element={
@@ -183,18 +191,26 @@ export default function AppRouter() {
             }
           />
           <Route
-            path="/catalogue/:id/edit"
-            element={
-              <DashboardLayout>
-                <ProductFormPage />
-              </DashboardLayout>
-            }
-          />
-          <Route
             path="/catalogue/import"
             element={
               <DashboardLayout>
                 <CatalogueImportPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/catalogue/:id"
+            element={
+              <DashboardLayout>
+                <ProductDetailPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/catalogue/:id/edit"
+            element={
+              <DashboardLayout>
+                <ProductFormPage />
               </DashboardLayout>
             }
           />

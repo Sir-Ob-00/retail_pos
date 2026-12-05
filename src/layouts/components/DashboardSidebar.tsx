@@ -18,6 +18,7 @@ import {
   ShieldCheckIcon,
   ShoppingCartIcon,
   StoreIcon,
+  TagIcon,
   UsersIcon,
   XIcon,
 } from '../../shared/ui/icons'
@@ -51,11 +52,11 @@ export function DashboardSidebar({
   const navigate = useNavigate()
   const { session, logout } = useAuth()
   const {
-    branches: wsBranches,
+    branches: wsBranches = [],
     planMaxShops,
-    exceptions,
-    securityAlerts,
-    notifications,
+    exceptions = [],
+    securityAlerts = [],
+    notifications = [],
   } = useWorkspaceData()
 
   const currentRole = session?.activeBusiness.role
@@ -240,6 +241,12 @@ export function DashboardSidebar({
                 name: 'Product Catalogue',
                 href: '/catalogue',
                 icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
+                roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
+              },
+              {
+                name: 'Categories',
+                href: '/catalogue/categories',
+                icon: <TagIcon className="h-4.5 w-4.5 shrink-0" />,
                 roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
               },
               {

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CategoryType } from '../../../app/context/workspaceDataDef'
 import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
@@ -172,6 +172,7 @@ export function ProductFormPage() {
 function ProductFormWorkspace() {
   const { settings } = useSettings()
   const { id } = useParams<{ id: string }>()
+  const location = useLocation()
   const navigate = useNavigate()
   const { session } = useAuth()
   const {
@@ -197,11 +198,18 @@ function ProductFormWorkspace() {
       pricingBranches.map((br) => [br.id, br.id === primaryBranchId ? '10' : '0']),
     )
 
+  const prefillCategory = !existing
+    ? new URLSearchParams(location.search).get('category') || ''
+    : ''
+  const matchedPrefillCategory = activeCategories.find(
+    (o) => o.name.toLowerCase() === prefillCategory.toLowerCase(),
+  )?.name
+
   const [name, setName] = useState(existing?.name || '')
   const [sku, setSku] = useState(existing?.sku || '')
   const [barcode, setBarcode] = useState(existing?.barcode || '')
   const [category, setCategory] = useState<CategoryType>(
-    existing?.category || activeCategories[0]?.name || '',
+    existing?.category || matchedPrefillCategory || activeCategories[0]?.name || '',
   )
   const [unit, setUnit] = useState(
     existing?.unit || activeUnits.find((o) => o.name === 'Each')?.name || activeUnits[0]?.name || '',
@@ -580,12 +588,21 @@ function ProductFormWorkspace() {
                 <h2 className="text-sm font-bold text-ink">Basic Details</h2>
                 <p className="text-xs text-ink-muted">Name, category, selling unit, and scan codes</p>
               </div>
-              <Link
-                to="/catalogue/options"
-                className="text-xs font-semibold text-primary hover:underline"
-              >
-                Manage categories &amp; units
-              </Link>
+              <div className="flex items-center gap-3">
+                <Link
+                  to="/catalogue/categories"
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Manage categories
+                </Link>
+                <span className="text-divider">|</span>
+                <Link
+                  to="/catalogue/options"
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  Selling units
+                </Link>
+              </div>
             </div>
 
             <div className="p-5 space-y-4">

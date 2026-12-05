@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CatalogueItem, CategoryType } from '../../../app/context/workspaceDataDef'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
@@ -13,6 +13,7 @@ import {
   RefreshCwIcon,
   SearchIcon,
   SlidersIcon,
+  TagIcon,
   TrashIcon,
   XIcon,
 } from '../../../shared/ui/icons'
@@ -58,27 +59,30 @@ function ArchiveSvg({ className = 'h-4 w-4' }: { className?: string }) {
 
 export function CataloguePage() {
   const location = useLocation()
+  const navigate = useNavigate()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
   const {
     catalogue,
     catalogueCategories,
-    balances,
-    movements,
     toggleProductStatus,
     deleteProduct,
   } = useWorkspaceData()
 
   const currency = session?.activeBusiness.currency || 'GHS'
-  const branches = session?.activeBusiness.branches || []
   const canWrite = can(session?.activeBusiness.role, 'catalogue.write')
   const canExport = can(session?.activeBusiness.role, 'export')
 
   const [viewMode, setViewMode] = useState<CatalogueViewMode>('cards')
-  const [categorySelection, setCategoryFilter] = useState<'all' | CategoryType>('all')
+  const urlCategory = new URLSearchParams(location.search).get('category')
+  const [categorySelection, setCategoryFilter] = useState<'all' | CategoryType>(
+    () => urlCategory || 'all',
+  )
   const categoryFilter =
-    categorySelection === 'all' || catalogue.some((p) => p.category === categorySelection)
+    categorySelection === 'all' ||
+    catalogue.some((p) => p.category === categorySelection) ||
+    catalogueCategories.some((c) => c.name === categorySelection)
       ? categorySelection
       : 'all'
   const [activeTab, setActiveTab] = useState<CatalogueTab>('all')
@@ -86,29 +90,20 @@ export function CataloguePage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(9)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<CatalogueItem | null>(null)
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'info' | 'warning'
     message: string
   } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
-  const selectedProduct = useMemo(
-    () => (selectedId ? catalogue.find((c) => c.id === selectedId) : undefined),
-    [selectedId, catalogue],
-  )
-
   useEffect(() => {
-    if (!selectedId && !deleteTarget) return
+    if (!deleteTarget) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (deleteTarget) setDeleteTarget(null)
-        else setSelectedId(null)
-      }
+      if (e.key === 'Escape') setDeleteTarget(null)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedId, deleteTarget])
+  }, [deleteTarget])
 
   const isLowStock = (item: CatalogueItem) =>
     item.status === 'Active' && item.trackStock && item.stock <= item.reorderThreshold
@@ -207,7 +202,6 @@ export function CataloguePage() {
     const target = deleteTarget
     try {
       deleteProduct(target.id)
-      if (selectedId === target.id) setSelectedId(null)
       setDeleteTarget(null)
       setFeedback({
         variant: 'success',
@@ -256,18 +250,6 @@ export function CataloguePage() {
     })
   }
 
-  const selectedProductBalances = useMemo(() => {
-    if (!selectedProduct) return []
-    return balances.filter(
-      (b) => b.productId === selectedProduct.id || b.sku === selectedProduct.sku,
-    )
-  }, [selectedProduct, balances])
-
-  const selectedProductMovements = useMemo(() => {
-    if (!selectedProduct) return []
-    return movements.filter((m) => m.sku === selectedProduct.sku).slice(0, 5)
-  }, [selectedProduct, movements])
-
   const statusPill = (status: CatalogueItem['status']) =>
     status === 'Active'
       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
@@ -282,18 +264,18 @@ export function CataloguePage() {
     }
     if (item.stock <= 0) {
       return {
-        label: `0 ${item.unit || 'Each'} in stock`,
+        label: 'Out of stock',
         cls: 'bg-rose-50 text-rose-800 border border-rose-200/80',
       }
     }
     if (item.stock <= item.reorderThreshold) {
       return {
-        label: `${item.stock} ${item.unit || 'Each'} in stock`,
+        label: `Low (${item.stock})`,
         cls: 'bg-amber-50 text-amber-900 border border-amber-200/80',
       }
     }
     return {
-      label: `${item.stock} ${item.unit || 'Each'} in stock`,
+      label: `${item.stock} in stock`,
       cls: 'bg-emerald-50 text-emerald-800 border border-emerald-200/80',
     }
   }
@@ -312,13 +294,20 @@ export function CataloguePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            to="/catalogue/categories"
+            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:border-primary/40 hover:text-primary transition whitespace-nowrap"
+          >
+            <TagIcon className="h-3.5 w-3.5 text-ink-muted" />
+            <span>Categories</span>
+          </Link>
           {canWrite && (
             <Link
               to="/catalogue/options"
               className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:border-primary/40 hover:text-primary transition whitespace-nowrap"
             >
               <SlidersIcon className="h-3.5 w-3.5 text-ink-muted" />
-              <span>Categories &amp; Units</span>
+              <span>Units</span>
             </Link>
           )}
           {canExport && (
@@ -474,11 +463,18 @@ export function CataloguePage() {
                 className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
               >
                 <option value="all">All Categories</option>
-                {[...new Set(catalogue.map((p) => p.category))].sort().map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
+                {[
+                  ...new Set([
+                    ...catalogueCategories.map((c) => c.name),
+                    ...catalogue.map((p) => p.category),
+                  ]),
+                ]
+                  .sort()
+                  .map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
               </select>
 
               <select
@@ -612,12 +608,11 @@ export function CataloguePage() {
                   key={item.id}
                   className="group flex flex-col justify-between gap-2.5 rounded-xl border border-divider bg-surface p-3 hover:border-primary/40 transition-colors"
                 >
-                  {/* Top Row: Thumbnail + Identity + Status */}
+                  {/* Essential Info Only: Photo + Name + Category/Unit + Price + Stock */}
                   <div className="flex items-start gap-3 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(item.id)}
-                      className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-divider/70 bg-app cursor-pointer"
+                    <Link
+                      to={`/catalogue/${item.id}`}
+                      className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-divider/70 bg-app"
                     >
                       <img
                         src={item.image}
@@ -625,65 +620,50 @@ export function CataloguePage() {
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                       />
-                    </button>
+                    </Link>
 
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-start justify-between gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(item.id)}
-                          className="font-heading text-sm font-bold text-ink hover:text-primary hover:underline text-left truncate cursor-pointer"
+                      <div className="flex items-start justify-between gap-2">
+                        <Link
+                          to={`/catalogue/${item.id}`}
+                          className="min-w-0 font-heading text-sm font-bold text-ink hover:text-primary hover:underline truncate"
                         >
                           {item.name}
-                        </button>
+                        </Link>
                         <span
-                          className={`shrink-0 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusPill(
-                            item.status,
-                          )}`}
-                        >
-                          {item.status}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                        <span className="font-mono truncate">{item.sku}</span>
-                        <span>&middot;</span>
-                        <span className="truncate">
-                          {item.category} / {item.unit || 'Each'}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <span className="font-heading text-sm font-extrabold text-primary tabular-nums">
-                          {currency} {formatMoney(item.price)}
-                        </span>
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${badge.cls}`}
+                          className={`shrink-0 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums whitespace-nowrap ${badge.cls}`}
                         >
                           {badge.label}
                         </span>
                       </div>
+                      <p className="text-[11px] text-ink-muted truncate">
+                        {item.category} / {item.unit || 'Each'}
+                      </p>
+                      <p className="font-heading text-sm font-extrabold text-primary tabular-nums pt-0.5">
+                        {currency} {formatMoney(item.price)}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Compact Card Footer: Barcode + View, Edit, Retire/Restore, Delete */}
+                  {/* Footer: Status + Actions */}
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider/60">
-                    <span className="font-mono text-[10px] text-ink-muted truncate">
-                      {item.branchOverridePrice !== undefined
-                        ? `Shop: ${currency} ${formatMoney(item.branchOverridePrice)}`
-                        : item.barcode}
+                    <span
+                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusPill(
+                        item.status,
+                      )}`}
+                    >
+                      {item.status}
                     </span>
 
                     <div className="inline-flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(item.id)}
+                      <Link
+                        to={`/catalogue/${item.id}`}
                         title={`View ${item.name}`}
                         aria-label={`View ${item.name}`}
-                        className="flex h-7.5 w-7.5 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition cursor-pointer"
+                        className="flex h-7.5 w-7.5 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
                       >
                         <EyeIcon className="h-3.5 w-3.5" />
-                      </button>
+                      </Link>
 
                       {canWrite && (
                         <>
@@ -736,17 +716,15 @@ export function CataloguePage() {
             })}
           </div>
         ) : (
-          /* LIST (TABLE) VIEW */
+          /* SIMPLIFIED LIST (TABLE) VIEW */
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-sm">
+            <table className="w-full min-w-[600px] text-left text-sm">
               <thead>
                 <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   <th className="py-2.5 px-4">Product</th>
-                  <th className="py-2.5 px-3">Category / Unit</th>
-                  <th className="py-2.5 px-3">Barcode</th>
                   <th className="py-2.5 px-3 text-right">Price ({currency})</th>
                   <th className="py-2.5 px-3 text-center">Stock</th>
-                  <th className="py-2.5 px-3 text-right">Status</th>
+                  <th className="py-2.5 px-3 text-center">Status</th>
                   <th className="py-2.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -756,7 +734,7 @@ export function CataloguePage() {
                   return (
                     <tr
                       key={item.id}
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => navigate(`/catalogue/${item.id}`)}
                       className="hover:bg-app/40 transition-colors cursor-pointer"
                     >
                       <td className="py-3 px-4">
@@ -767,33 +745,18 @@ export function CataloguePage() {
                             className="h-9 w-9 shrink-0"
                           />
                           <div className="min-w-0">
-                            <div className="font-semibold text-ink text-sm truncate max-w-[220px]">
+                            <div className="font-semibold text-ink text-sm truncate max-w-[260px]">
                               {item.name}
                             </div>
-                            <div className="font-mono text-xs text-ink-muted mt-0.5">
-                              {item.sku}
+                            <div className="text-[11px] text-ink-muted mt-0.5">
+                              {item.category} / {item.unit || 'Each'}
                             </div>
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <span className="rounded-md bg-app border border-divider/70 px-2 py-0.5 text-xs font-medium text-ink">
-                          {item.category} / {item.unit || 'Each'}
-                        </span>
-                      </td>
-
-                      <td className="py-3 px-3 font-mono text-xs text-ink-muted whitespace-nowrap">
-                        {item.barcode}
-                      </td>
-
-                      <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap">
-                        <div className="font-bold text-ink text-sm">{formatMoney(item.price)}</div>
-                        {item.branchOverridePrice !== undefined && (
-                          <div className="text-[11px] text-primary font-medium">
-                            Shop: {formatMoney(item.branchOverridePrice)}
-                          </div>
-                        )}
+                      <td className="py-3 px-3 text-right font-bold text-ink tabular-nums whitespace-nowrap">
+                        {formatMoney(item.price)}
                       </td>
 
                       <td className="py-3 px-3 text-center whitespace-nowrap">
@@ -804,7 +767,7 @@ export function CataloguePage() {
                         </span>
                       </td>
 
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
                         <span
                           className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(
                             item.status,
@@ -819,15 +782,14 @@ export function CataloguePage() {
                           className="inline-flex items-center gap-1"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            onClick={() => setSelectedId(item.id)}
+                          <Link
+                            to={`/catalogue/${item.id}`}
                             title={`View ${item.name}`}
                             aria-label={`View ${item.name}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition cursor-pointer"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
                           >
                             <EyeIcon className="h-4 w-4" />
-                          </button>
+                          </Link>
 
                           {canWrite && (
                             <>
@@ -899,261 +861,6 @@ export function CataloguePage() {
           />
         )}
       </section>
-
-      {/* Slide-Over Product Detail Drawer (View) */}
-      {selectedProduct && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="product-detail-title"
-        >
-          <div
-            className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
-            onClick={() => setSelectedId(null)}
-            aria-hidden="true"
-          />
-
-          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-divider bg-surface shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-divider px-5 py-4">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                  <span
-                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusPill(
-                      selectedProduct.status,
-                    )}`}
-                  >
-                    {selectedProduct.status}
-                  </span>
-                  <span className="inline-flex rounded-full bg-app border border-divider px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
-                    {selectedProduct.category} / {selectedProduct.unit || 'Each'}
-                  </span>
-                </div>
-                <h2
-                  id="product-detail-title"
-                  className="font-heading text-base font-bold text-ink leading-snug"
-                >
-                  {selectedProduct.name}
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedId(null)}
-                aria-label="Close product details"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-divider text-ink-muted hover:bg-app hover:text-ink transition cursor-pointer"
-              >
-                <XIcon className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              {/* Product Hero Image */}
-              <div className="overflow-hidden rounded-xl border border-divider bg-app h-48">
-                <img
-                  src={selectedProduct.image}
-                  alt={selectedProduct.name}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-
-              {/* Key Pricing & Identifier Grid */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-lg border border-divider bg-surface p-3">
-                  <p className="text-[11px] text-ink-muted">Default Price</p>
-                  <p className="mt-0.5 font-heading text-base font-extrabold text-primary tabular-nums">
-                    {currency} {formatMoney(selectedProduct.price)}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-divider bg-surface p-3">
-                  <p className="text-[11px] text-ink-muted">Total On Hand</p>
-                  <p className="mt-0.5 font-heading text-base font-extrabold text-ink tabular-nums">
-                    {selectedProduct.trackStock
-                      ? `${selectedProduct.stock} ${selectedProduct.unit || 'Each'}`
-                      : 'Service'}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-divider bg-surface p-3">
-                  <p className="text-[11px] text-ink-muted">SKU</p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold text-ink">
-                    {selectedProduct.sku}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-divider bg-surface p-3">
-                  <p className="text-[11px] text-ink-muted">Barcode</p>
-                  <p className="mt-0.5 font-mono text-xs font-semibold text-ink">
-                    {selectedProduct.barcode}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-divider bg-surface p-3">
-                  <p className="text-[11px] text-ink-muted">Reorder Point</p>
-                  <p className="mt-0.5 text-xs font-semibold text-ink tabular-nums">
-                    {selectedProduct.trackStock
-                      ? `${selectedProduct.reorderThreshold} ${selectedProduct.unit || 'Each'}`
-                      : 'Not tracked'}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-divider bg-surface p-3">
-                  <p className="text-[11px] text-ink-muted">Inventory Value</p>
-                  <p className="mt-0.5 text-xs font-semibold text-ink tabular-nums">
-                    {selectedProduct.trackStock
-                      ? `${currency} ${formatMoney(selectedProduct.price * Math.max(0, selectedProduct.stock))}`
-                      : '—'}
-                  </p>
-                </div>
-                {selectedProduct.costPrice !== undefined && (
-                  <>
-                    <div className="rounded-lg border border-divider bg-surface p-3">
-                      <p className="text-[11px] text-ink-muted">Cost Price</p>
-                      <p className="mt-0.5 text-xs font-semibold text-ink tabular-nums">
-                        {currency} {formatMoney(selectedProduct.costPrice)}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-divider bg-surface p-3">
-                      <p className="text-[11px] text-ink-muted">Unit Margin</p>
-                      <p
-                        className={`mt-0.5 text-xs font-semibold tabular-nums ${
-                          selectedProduct.price - selectedProduct.costPrice < 0
-                            ? 'text-rose-700'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {selectedProduct.price > 0
-                          ? `${(((selectedProduct.price - selectedProduct.costPrice) / selectedProduct.price) * 100).toFixed(1)}% (${currency} ${formatMoney(selectedProduct.price - selectedProduct.costPrice)})`
-                          : '—'}
-                      </p>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Branch Price Overrides */}
-              {selectedProduct.branchPrices &&
-                Object.keys(selectedProduct.branchPrices).length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                      Branch Price Overrides
-                    </p>
-                    <div className="rounded-xl border border-divider divide-y divide-divider/60">
-                      {Object.entries(selectedProduct.branchPrices).map(([bId, bPrice]) => {
-                        const br = branches.find((b) => b.id === bId)
-                        return (
-                          <div
-                            key={bId}
-                            className="flex items-center justify-between px-3.5 py-2.5 text-xs"
-                          >
-                            <span className="font-medium text-ink">{br?.name || bId}</span>
-                            <span className="font-bold text-primary tabular-nums">
-                              {currency} {formatMoney(bPrice)}
-                            </span>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-
-              {/* Stock by Branch */}
-              {selectedProduct.trackStock && selectedProductBalances.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                    Stock by Shop
-                  </p>
-                  <div className="rounded-xl border border-divider divide-y divide-divider/60">
-                    {selectedProductBalances.map((bal) => (
-                      <div
-                        key={bal.id}
-                        className="flex items-center justify-between px-3.5 py-2.5 text-xs"
-                      >
-                        <span className="font-medium text-ink">{bal.branchName}</span>
-                        <span
-                          className={`font-bold tabular-nums ${
-                            bal.onHand <= bal.reorder ? 'text-amber-800' : 'text-emerald-700'
-                          }`}
-                        >
-                          {bal.onHand} {selectedProduct.unit || 'Each'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Recent Movements */}
-              {selectedProductMovements.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                    Recent Stock Movements
-                  </p>
-                  <div className="rounded-xl border border-divider divide-y divide-divider/60">
-                    {selectedProductMovements.map((m) => (
-                      <div
-                        key={m.ref}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-semibold text-ink truncate">
-                            {m.type} · {m.branchName}
-                          </p>
-                          <p className="text-[11px] text-ink-muted truncate">{m.actor}</p>
-                        </div>
-                        <span
-                          className={`font-bold tabular-nums shrink-0 ${
-                            m.qtyChange > 0 ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
-                        >
-                          {m.qtyChange > 0 ? `+${m.qtyChange}` : m.qtyChange}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer Actions */}
-            {canWrite && (
-              <div className="border-t border-divider px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 bg-surface">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(selectedProduct)}
-                    className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
-                  >
-                    {selectedProduct.status === 'Active' ? (
-                      <>
-                        <ArchiveSvg className="h-3.5 w-3.5 text-ink-muted" />
-                        <span>Retire</span>
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCwIcon className="h-3.5 w-3.5 text-ink-muted" />
-                        <span>Restore</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(selectedProduct)}
-                    className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
-                  >
-                    <TrashIcon className="h-3.5 w-3.5" />
-                    <span>Delete</span>
-                  </button>
-                </div>
-
-                <Link
-                  to={`/catalogue/${selectedProduct.id}/edit`}
-                  className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
-                >
-                  <PencilSvg className="h-3.5 w-3.5" />
-                  <span>Edit Product</span>
-                </Link>
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
 
       {/* Delete Confirmation Alert Dialog */}
       {deleteTarget && (

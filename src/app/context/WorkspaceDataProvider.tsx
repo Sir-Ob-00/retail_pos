@@ -48,7 +48,7 @@ import { postManualStockMovement } from '../../features/inventory/context/stockL
 import { requireCapability } from '../../features/auth/lib/permissions'
 import { branchArchiveBlockers, canonicalBranchId } from '../../features/branches/lib/archive'
 import { advanceTransfer, createTransfer as createLiveTransfer, saveProduct } from '../../features/demo/lib/operations'
-import { catalogueOptions, saveOption, toggleOption, validateProductOptions } from '../../features/catalogue/lib/options'
+import { catalogueOptions, deleteOption, saveOption, toggleOption, validateProductOptions } from '../../features/catalogue/lib/options'
 import { useDemo } from '../../features/demo/context/useDemo'
 import { DEMO_STORAGE_KEY } from '../../features/demo/sync/persistence'
 import { PRODUCT_IMAGES, STAFF_AVATARS } from '../../shared/lib/productImages'
@@ -1145,14 +1145,19 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   const isCheckoutBlocked = checkoutBlocked(ws.subscription.status)
   const isCreationBlocked = expansionBlocked(ws.subscription.status)
   const productOptions = useMemo(() => catalogueOptions(demoState), [demoState])
-  const saveCatalogueOption: WorkspaceDataContextValue['saveCatalogueOption'] = (kind, name, existingId) => {
+  const saveCatalogueOption: WorkspaceDataContextValue['saveCatalogueOption'] = (kind, name, existingId, meta) => {
     const id = existingId || `${kind}-${crypto.randomUUID()}`
-    demoMutate((current, acting) => saveOption(current, kind, { id, name }, acting))
-    logAudit({ category: 'Catalogue', action: existingId ? 'Catalogue Option Renamed' : 'Catalogue Option Created', summary: `${kind}: ${name.trim()}`, branchName: 'All Branches', entityRef: id })
+    demoMutate((current, acting) => saveOption(current, kind, { id, name, description: meta?.description, color: meta?.color }, acting))
+    logAudit({ category: 'Catalogue', action: existingId ? 'Catalogue Option Updated' : 'Catalogue Option Created', summary: `${kind}: ${name.trim()}`, branchName: 'All Branches', entityRef: id })
   }
   const toggleCatalogueOption: WorkspaceDataContextValue['toggleCatalogueOption'] = (kind, id) => {
     demoMutate((current, acting) => toggleOption(current, kind, id, acting))
     logAudit({ category: 'Catalogue', action: 'Catalogue Option Status Changed', summary: `${kind}: ${productOptions[kind].find((o) => o.id === id)?.name || id}`, branchName: 'All Branches', entityRef: id })
+  }
+  const deleteCatalogueOption: WorkspaceDataContextValue['deleteCatalogueOption'] = (kind, id) => {
+    const existingOption = productOptions[kind].find((o) => o.id === id)
+    demoMutate((current, acting) => deleteOption(current, kind, id, acting))
+    logAudit({ category: 'Catalogue', action: 'Catalogue Option Deleted', summary: `Deleted ${kind}: ${existingOption?.name || id}`, branchName: 'All Branches', entityRef: id })
   }
 
   // Live catalogue bridged from DemoProvider (includes newly created products + live stock totals)
@@ -3485,6 +3490,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         productUnits: productOptions.units,
         saveCatalogueOption,
         toggleCatalogueOption,
+        deleteCatalogueOption,
         addProduct,
         updateProduct,
         toggleProductStatus,

@@ -21,16 +21,50 @@ export function catalogueOptions(state: OptionState) {
   }
 }
 
-export function saveOption(state: DemoState, kind: CatalogueOptionKind, input: { id: string; name: string }, actor: InventoryActor): DemoState {
+export function saveOption(
+  state: DemoState,
+  kind: CatalogueOptionKind,
+  input: { id: string; name: string; description?: string; color?: string },
+  actor: InventoryActor,
+): DemoState {
   requireCapability(actor.role, 'catalogue.write')
   const name = input.name.trim()
   if (!name || name.length > 60 || name.toLowerCase() === 'all') throw new Error('Enter a name of 1–60 characters. All is reserved for filtering.')
   const lists = catalogueOptions(state)
   const previous = lists[kind].find((o) => o.id === input.id)
   if (lists[kind].some((o) => o.id !== input.id && o.name.toLowerCase() === name.toLowerCase())) throw new Error('That name already exists. Restore the existing entry if it is archived.')
-  const option: CatalogueOption = { id: input.id, name, status: previous?.status || 'Active' }
+  const trimmedDesc = input.description !== undefined ? input.description.trim().slice(0, 200) : previous?.description
+  const color = input.color !== undefined ? input.color : previous?.color
+  const option: CatalogueOption = {
+    id: input.id,
+    name,
+    status: previous?.status || 'Active',
+    ...(trimmedDesc ? { description: trimmedDesc } : {}),
+    ...(color ? { color } : {}),
+  }
   return { ...state, ...lists, [kind]: previous ? lists[kind].map((o) => o.id === input.id ? option : o) : [...lists[kind], option],
     products: previous ? state.products.map((p) => kind === 'categories' && p.category === previous.name ? { ...p, category: name } : kind === 'units' && (p.unit || 'Each') === previous.name ? { ...p, unit: name } : p) : state.products }
+}
+
+export function deleteOption(
+  state: DemoState,
+  kind: CatalogueOptionKind,
+  id: string,
+  actor: InventoryActor,
+): DemoState {
+  requireCapability(actor.role, 'catalogue.write')
+  const lists = catalogueOptions(state)
+  const option = lists[kind].find((o) => o.id === id)
+  if (!option) throw new Error('Entry not found.')
+  const usedCount = state.products.filter(
+    (p) => (kind === 'categories' ? p.category : p.unit || 'Each') === option.name,
+  ).length
+  if (usedCount > 0) {
+    throw new Error(
+      `Cannot delete "${option.name}" because ${usedCount} product${usedCount === 1 ? '' : 's'} still use it. Reassign those products first, or archive it instead.`,
+    )
+  }
+  return { ...state, ...lists, [kind]: lists[kind].filter((o) => o.id !== id) }
 }
 
 export function toggleOption(state: DemoState, kind: CatalogueOptionKind, id: string, actor: InventoryActor): DemoState {

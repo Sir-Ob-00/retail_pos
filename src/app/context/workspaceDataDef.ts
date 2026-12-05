@@ -46,7 +46,13 @@ export interface TillDevice {
 }
 
 export type CategoryType = string
-export interface CatalogueOption { id: string; name: string; status: 'Active' | 'Archived' }
+export interface CatalogueOption {
+  id: string
+  name: string
+  status: 'Active' | 'Archived'
+  description?: string
+  color?: string
+}
 export type CatalogueOptionKind = 'categories' | 'units'
 export interface CatalogueItem {
   id: string
@@ -394,8 +400,14 @@ export interface WorkspaceDataContextValue {
   catalogue: CatalogueItem[]
   catalogueCategories: CatalogueOption[]
   productUnits: CatalogueOption[]
-  saveCatalogueOption: (kind: CatalogueOptionKind, name: string, id?: string) => void
+  saveCatalogueOption: (
+    kind: CatalogueOptionKind,
+    name: string,
+    id?: string,
+    meta?: { description?: string; color?: string },
+  ) => void
   toggleCatalogueOption: (kind: CatalogueOptionKind, id: string) => void
+  deleteCatalogueOption: (kind: CatalogueOptionKind, id: string) => void
   addProduct: (
     input: Omit<CatalogueItem, 'id' | 'status'> & {
       openingStockByBranch?: Record<string, number>
