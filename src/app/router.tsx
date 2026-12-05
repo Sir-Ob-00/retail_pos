@@ -34,6 +34,7 @@ import { InventoryProvider } from '../features/inventory/context/InventoryProvid
 import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
+import NotificationsPage from '../features/notifications/pages/NotificationsPage'
 import EditPlatformPlanPage from '../features/platform/pages/EditPlatformPlanPage'
 import IssuePlatformInvoicePage from '../features/platform/pages/IssuePlatformInvoicePage'
 import NewAnnouncementPage from '../features/platform/pages/NewAnnouncementPage'
@@ -268,6 +269,7 @@ export default function AppRouter() {
           <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
           <Route path="/sync" element={<DashboardLayout><SyncPage /></DashboardLayout>} />
           <Route path="/approvals" element={<DashboardLayout><ApprovalsPage /></DashboardLayout>} />
+          <Route path="/notifications" element={<DashboardLayout><NotificationsPage /></DashboardLayout>} />
           <Route path="/demo/roles" element={<DashboardLayout><RoleDemosPage /></DashboardLayout>} />
 
           {/* Administration & Reports Modules */}
@@ -524,6 +526,14 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <NewAnnouncementPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/notifications"
+            element={
+              <DashboardLayout>
+                <NotificationsPage />
               </DashboardLayout>
             }
           />

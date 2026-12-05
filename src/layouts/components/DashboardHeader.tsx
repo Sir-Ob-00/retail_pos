@@ -2,7 +2,8 @@ import {
   BellIcon,
   MenuIcon,
 } from '../../shared/ui/icons'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
+import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { useSyncDemo } from '../../features/demo/sync/useSyncDemo'
 import { pendingEvent } from '../../features/demo/sync/engine'
@@ -16,7 +17,15 @@ export interface DashboardHeaderProps {
 
 export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps) {
   const { session } = useAuth()
+  const location = useLocation()
+  const { notifications } = useWorkspaceData()
   const isSuperAdmin = session?.activeBusiness.role === 'platform_operator'
+  const notificationScope = isSuperAdmin ? 'platform' : 'merchant'
+  const notificationsHref = isSuperAdmin ? '/platform/notifications' : '/notifications'
+  const isNotificationsActive = location.pathname.replace(/\/$/, '') === notificationsHref
+  const unreadNotificationsCount = notifications.filter(
+    (n) => n.scope === notificationScope && !n.archived && !n.read,
+  ).length
   const { till, state, persistenceError } = useSyncDemo()
   const pending = state.outbox.filter((e) => e.tillCode === till?.code && pendingEvent(e)).length
   const review = state.outbox.filter((e) => e.tillCode === till?.code && e.status === 'review').length
@@ -61,12 +70,29 @@ export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps)
 
         {/* Notifications Bell */}
         <Link
-          to={isSuperAdmin ? '/platform/announcements' : '/approvals'}
-          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-divider/80 text-ink-muted hover:bg-app hover:text-ink transition focus:outline-none focus:ring-2 focus:ring-primary/20"
-          aria-label="Notifications"
+          to={notificationsHref}
+          title={
+            unreadNotificationsCount > 0
+              ? `${unreadNotificationsCount} unread notification${unreadNotificationsCount === 1 ? '' : 's'}`
+              : 'Notifications'
+          }
+          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-primary/20 ${
+            isNotificationsActive
+              ? 'border-primary/40 bg-selected/60 text-primary'
+              : 'border-divider/80 text-ink-muted hover:bg-app hover:text-ink'
+          }`}
+          aria-label={
+            unreadNotificationsCount > 0
+              ? `Notifications (${unreadNotificationsCount} unread)`
+              : 'Notifications'
+          }
         >
           <BellIcon className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
+          {unreadNotificationsCount > 0 && (
+            <span className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-white shadow-xs tabular-nums">
+              {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+            </span>
+          )}
         </Link>
 
         {/* Divider */}

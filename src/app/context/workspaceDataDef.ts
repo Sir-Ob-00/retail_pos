@@ -9,6 +9,12 @@ import type {
   PlatformUserAccount,
 } from '../../features/platform/data/platformOperations'
 import type {
+  AppNotification,
+  NotificationCategory,
+  NotificationScope,
+  NotificationSettings,
+} from '../../features/notifications/data/initialNotifications'
+import type {
   AnnouncementAudience,
   AnnouncementStatus,
   GlobalPosConfig,
@@ -535,7 +541,9 @@ export interface WorkspaceDataContextValue {
     audience: AnnouncementAudience
     channels: PlatformAnnouncement['channels']
     status: AnnouncementStatus
+    publishedAt?: string
   }) => PlatformAnnouncement
+  publishScheduledAnnouncement: (id: string) => void
   toggleAnnouncementArchive: (id: string) => void
   createApiKey: (input: {
     name: string
@@ -608,6 +616,24 @@ export interface WorkspaceDataContextValue {
   updatePlatformSettings: (patch: Partial<PlatformSettings>) => void
   startSupportAccess: (businessId: string, durationMinutes: number, reason: string) => SupportAccessSession
   revokeSupportAccess: (sessionId: string) => void
+
+  // Notifications
+  notifications: AppNotification[]
+  notificationSettings: NotificationSettings
+  markNotificationRead: (id: string, read?: boolean) => void
+  markAllNotificationsRead: (scope: NotificationScope) => void
+  toggleNotificationArchive: (id: string) => void
+  toggleNotificationPin: (id: string) => void
+  clearArchivedNotifications: (scope: NotificationScope) => void
+  updateNotificationPreference: (
+    scope: NotificationScope,
+    category: NotificationCategory,
+    channel: 'inApp' | 'email' | 'sms',
+    value: boolean,
+  ) => void
+  updateNotificationSettings: (
+    patch: Partial<Pick<NotificationSettings, 'digestFrequency' | 'quietHoursEnabled' | 'quietHoursRange'>>,
+  ) => void
 
   // Demo Persistence
   resetDemoData: () => void

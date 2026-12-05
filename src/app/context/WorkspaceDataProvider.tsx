@@ -17,6 +17,12 @@ import {
   type PlatformUserAccount,
 } from '../../features/platform/data/platformOperations'
 import {
+  INITIAL_NOTIFICATION_SETTINGS,
+  INITIAL_NOTIFICATIONS,
+  type AppNotification,
+  type NotificationSettings,
+} from '../../features/notifications/data/initialNotifications'
+import {
   INITIAL_ANNOUNCEMENTS,
   INITIAL_API_KEYS,
   INITIAL_BACKUPS,
@@ -950,6 +956,8 @@ interface PersistedWorkspace {
   backups: PlatformBackupSnapshot[]
   globalPosConfig: GlobalPosConfig
   supportSessions: SupportAccessSession[]
+  notifications: AppNotification[]
+  notificationSettings: NotificationSettings
 }
 
 function defaultWorkspace(): PersistedWorkspace {
@@ -984,6 +992,8 @@ function defaultWorkspace(): PersistedWorkspace {
     backups: INITIAL_BACKUPS,
     globalPosConfig: INITIAL_GLOBAL_POS_CONFIG,
     supportSessions: [],
+    notifications: INITIAL_NOTIFICATIONS,
+    notificationSettings: INITIAL_NOTIFICATION_SETTINGS,
   }
 }
 
@@ -1026,6 +1036,16 @@ function loadWorkspace(): PersistedWorkspace {
       backups: parsed.backups ?? base.backups,
       globalPosConfig: { ...base.globalPosConfig, ...(parsed.globalPosConfig ?? {}) },
       supportSessions: expireSupportSessions(parsed.supportSessions ?? base.supportSessions),
+      notifications: parsed.notifications ?? base.notifications,
+      notificationSettings: parsed.notificationSettings
+        ? {
+            ...base.notificationSettings,
+            ...parsed.notificationSettings,
+            preferences: parsed.notificationSettings.preferences?.length
+              ? parsed.notificationSettings.preferences
+              : base.notificationSettings.preferences,
+          }
+        : base.notificationSettings,
     }
   } catch {
     return defaultWorkspace()
@@ -3036,19 +3056,103 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       audience: input.audience,
       channels: input.channels.length ? input.channels : ['In-App'],
       status: input.status,
-      publishedAt: new Date().toISOString().slice(0, 10),
+      publishedAt: input.publishedAt || new Date().toISOString().slice(0, 10),
       deliveredCount: input.status === 'Active' ? matchingCompanies : 0,
       readRatePct: input.status === 'Active' ? 12 : 0,
     }
-    setWs((prev) => ({ ...prev, announcements: [created, ...prev.announcements] }))
+    const merchantNotice: AppNotification | null =
+      input.status === 'Active'
+        ? {
+            id: `NTF-M-${Date.now()}`,
+            scope: 'merchant',
+            title: created.title,
+            message: created.message,
+            category: created.category === 'Billing Notice' ? 'Billing' : 'System',
+            priority: created.category === 'Maintenance' ? 'High' : 'Normal',
+            source: 'Platform Announcement',
+            entityRef: created.id,
+            actionLabel: created.category === 'Billing Notice' ? 'Open Subscriptions' : 'View Tills',
+            actionPath: created.category === 'Billing Notice' ? '/subscriptions' : '/tills',
+            createdAt: 'Just now',
+            read: false,
+            archived: false,
+            meta: [
+              { label: 'Notice ID', value: created.id },
+              { label: 'Category', value: created.category },
+              { label: 'Audience', value: created.audience },
+              { label: 'Channels', value: created.channels.join(', ') },
+            ],
+          }
+        : null
+    setWs((prev) => ({
+      ...prev,
+      announcements: [created, ...prev.announcements],
+      notifications: merchantNotice ? [merchantNotice, ...prev.notifications] : prev.notifications,
+    }))
     logAudit({
       category: 'Platform',
-      action: 'Announcement Published',
-      summary: `Published "${created.title}" to ${created.audience} (${created.channels.join(', ')})`,
+      action: input.status === 'Scheduled' ? 'Announcement Scheduled' : 'Announcement Published',
+      summary: `${input.status === 'Scheduled' ? 'Scheduled' : 'Published'} "${created.title}" to ${created.audience} (${created.channels.join(', ')})`,
       branchName: 'Platform Console',
       entityRef: created.id,
     })
     return created
+  }
+
+  const publishScheduledAnnouncement: WorkspaceDataContextValue['publishScheduledAnnouncement'] = (
+    id,
+  ) => {
+    const target = ws.announcements.find((a) => a.id === id)
+    if (!target || target.status !== 'Scheduled') return
+    const matchingCompanies =
+      target.audience === 'All Companies'
+        ? ws.platformBusinesses.length
+        : ws.platformBusinesses.filter((b) =>
+            target.audience.toLowerCase().startsWith(b.planId),
+          ).length
+    const merchantNotice: AppNotification = {
+      id: `NTF-M-${Date.now()}`,
+      scope: 'merchant',
+      title: target.title,
+      message: target.message,
+      category: target.category === 'Billing Notice' ? 'Billing' : 'System',
+      priority: target.category === 'Maintenance' ? 'High' : 'Normal',
+      source: 'Platform Announcement',
+      entityRef: target.id,
+      actionLabel: target.category === 'Billing Notice' ? 'Open Subscriptions' : 'View Tills',
+      actionPath: target.category === 'Billing Notice' ? '/subscriptions' : '/tills',
+      createdAt: 'Just now',
+      read: false,
+      archived: false,
+      meta: [
+        { label: 'Notice ID', value: target.id },
+        { label: 'Category', value: target.category },
+        { label: 'Audience', value: target.audience },
+        { label: 'Channels', value: target.channels.join(', ') },
+      ],
+    }
+    setWs((prev) => ({
+      ...prev,
+      announcements: prev.announcements.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              status: 'Active',
+              publishedAt: new Date().toISOString().slice(0, 10),
+              deliveredCount: Math.max(1, matchingCompanies),
+              readRatePct: 18,
+            }
+          : a,
+      ),
+      notifications: [merchantNotice, ...prev.notifications],
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Announcement Published',
+      summary: `Published scheduled notice "${target.title}" to ${target.audience}`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
   }
 
   const toggleAnnouncementArchive: WorkspaceDataContextValue['toggleAnnouncementArchive'] = (id) => {
@@ -3228,6 +3332,79 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  // --- Notifications ---
+  const markNotificationRead: WorkspaceDataContextValue['markNotificationRead'] = (id, read = true) => {
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read } : n)),
+    }))
+  }
+
+  const markAllNotificationsRead: WorkspaceDataContextValue['markAllNotificationsRead'] = (scope) => {
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.scope === scope && !n.archived ? { ...n, read: true } : n,
+      ),
+    }))
+  }
+
+  const toggleNotificationArchive: WorkspaceDataContextValue['toggleNotificationArchive'] = (id) => {
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.id === id
+          ? { ...n, archived: !n.archived, read: !n.archived ? true : n.read, pinned: !n.archived ? false : n.pinned }
+          : n,
+      ),
+    }))
+  }
+
+  const toggleNotificationPin: WorkspaceDataContextValue['toggleNotificationPin'] = (id) => {
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.id === id ? { ...n, pinned: !n.pinned } : n,
+      ),
+    }))
+  }
+
+  const clearArchivedNotifications: WorkspaceDataContextValue['clearArchivedNotifications'] = (scope) => {
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter((n) => !(n.scope === scope && n.archived)),
+    }))
+  }
+
+  const updateNotificationPreference: WorkspaceDataContextValue['updateNotificationPreference'] = (
+    scope,
+    category,
+    channel,
+    value,
+  ) => {
+    setWs((prev) => ({
+      ...prev,
+      notificationSettings: {
+        ...prev.notificationSettings,
+        preferences: prev.notificationSettings.preferences.map((pref) =>
+          pref.scope === scope && pref.category === category
+            ? { ...pref, [channel]: value }
+            : pref,
+        ),
+      },
+    }))
+  }
+
+  const updateNotificationSettings: WorkspaceDataContextValue['updateNotificationSettings'] = (patch) => {
+    setWs((prev) => ({
+      ...prev,
+      notificationSettings: {
+        ...prev.notificationSettings,
+        ...patch,
+      },
+    }))
+  }
+
   // --- Reset Demo Data ---
   const resetDemoData = () => {
     try {
@@ -3338,6 +3515,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         updateMerchantFeatureFlags,
         updateSecurityAlertStatus,
         createAnnouncement,
+        publishScheduledAnnouncement,
         toggleAnnouncementArchive,
         createApiKey,
         revokeApiKey,
@@ -3359,6 +3537,15 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         updatePlatformSettings,
         startSupportAccess,
         revokeSupportAccess,
+        notifications: ws.notifications,
+        notificationSettings: ws.notificationSettings,
+        markNotificationRead,
+        markAllNotificationsRead,
+        toggleNotificationArchive,
+        toggleNotificationPin,
+        clearArchivedNotifications,
+        updateNotificationPreference,
+        updateNotificationSettings,
         resetDemoData,
       }}
     >

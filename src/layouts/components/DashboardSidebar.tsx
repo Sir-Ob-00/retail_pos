@@ -6,6 +6,7 @@ import { canVisit, landingPath, ROLE_LABELS } from '../../features/auth/lib/perm
 import {
   ArrowRightLeftIcon,
   BarChart3Icon,
+  BellIcon,
   BoxesIcon,
   BuildingIcon,
   LayoutDashboardIcon,
@@ -54,6 +55,7 @@ export function DashboardSidebar({
     planMaxShops,
     exceptions,
     securityAlerts,
+    notifications,
   } = useWorkspaceData()
 
   const currentRole = session?.activeBusiness.role
@@ -64,6 +66,12 @@ export function DashboardSidebar({
   ).length
   const openSecurityCount = securityAlerts.filter(
     (a) => a.status === 'Open' || a.status === 'Investigating',
+  ).length
+  const unreadPlatformNotifications = notifications.filter(
+    (n) => n.scope === 'platform' && !n.archived && !n.read,
+  ).length
+  const unreadMerchantNotifications = notifications.filter(
+    (n) => n.scope === 'merchant' && !n.archived && !n.read,
   ).length
 
   // Close mobile/tablet drawer on Escape key
@@ -145,6 +153,12 @@ export function DashboardSidebar({
           {
             title: 'Platform Operations',
             items: [
+              {
+                name: 'Notifications',
+                href: '/platform/notifications',
+                icon: <BellIcon className="h-4.5 w-4.5 shrink-0" />,
+                badge: unreadPlatformNotifications > 0 ? String(unreadPlatformNotifications) : undefined,
+              },
               {
                 name: 'Announcements',
                 href: '/platform/announcements',
@@ -274,6 +288,12 @@ export function DashboardSidebar({
           {
             title: 'Administration',
             items: [
+              {
+                name: 'Notifications',
+                href: '/notifications',
+                icon: <BellIcon className="h-4.5 w-4.5 shrink-0" />,
+                badge: unreadMerchantNotifications > 0 ? String(unreadMerchantNotifications) : undefined,
+              },
               {
                 name: 'Approvals & Requests',
                 href: '/approvals',
