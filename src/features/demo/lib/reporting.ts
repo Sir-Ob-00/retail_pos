@@ -10,6 +10,30 @@ export function businessDate(date = new Date(), timezone = 'Africa/Accra') {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
 }
 
+export function safeBusinessDate(value: string | undefined, timezone = 'Africa/Accra'): string | null {
+  if (!value) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const lower = value.trim().toLowerCase()
+  if (lower === 'just now' || lower.startsWith('today')) return businessDate(new Date(), timezone)
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return null
+  return businessDate(parsed, timezone)
+}
+
+export function previousDateRange(range: DateRange): DateRange {
+  if (range.start === '0000-01-01' || range.end === '9999-12-31') return range
+  const startMs = Date.parse(`${range.start}T12:00:00Z`)
+  const endMs = Date.parse(`${range.end}T12:00:00Z`)
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return range
+  const spanDays = Math.max(1, Math.round((endMs - startMs) / 86_400_000) + 1)
+  const prevEnd = new Date(startMs - 86_400_000)
+  const prevStart = new Date(startMs - spanDays * 86_400_000)
+  return {
+    start: prevStart.toISOString().slice(0, 10),
+    end: prevEnd.toISOString().slice(0, 10),
+  }
+}
+
 export function dateRange(period: Period, timezone = 'Africa/Accra', custom?: DateRange, now = new Date()): DateRange {
   const end = businessDate(now, timezone)
   const previous = (days: number) => { const date = new Date(`${end}T12:00:00Z`); date.setUTCDate(date.getUTCDate() - days); return date.toISOString().slice(0, 10) }

@@ -1372,7 +1372,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
                 qtyChange: input.stock,
                 balanceAfter: input.stock,
                 actor: currentActor,
-                time: 'Just now',
+                time: new Date().toISOString(),
                 reason: 'Initial stock on product creation',
               },
               ...current.movements,
@@ -1616,7 +1616,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
           qtyChange: line.quantity,
           balanceAfter: newBalance,
           actor: input.actor,
-          time: 'Just now',
+          time: new Date().toISOString(),
           reason: `${input.supplier} (${delivery.deliveryReference}) · Unit cost ${line.unitCost.toFixed(2)}`,
         })
       })

@@ -126,9 +126,9 @@ export function DashboardFilterBar({
             <button
               type="button"
               onClick={handleResetFilters}
-              className="px-2 py-1 text-xs font-medium text-ink-muted hover:text-ink transition cursor-pointer"
+              className="h-9 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-selected/40 transition cursor-pointer"
             >
-              Reset
+              Clear
             </button>
           )}
         </div>

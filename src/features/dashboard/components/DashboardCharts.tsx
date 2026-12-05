@@ -5,16 +5,24 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Line,
-  LineChart,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { useDemoReport } from '../../demo/context/useDemoReport'
+import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
 import { formatMoney } from '../../sales/data/mockSales'
 import type { DatePreset } from './DashboardFilterBar'
+
+const BAR_PALETTE = [
+  '#6B336F', // Brand Plum
+  '#2563EB', // Royal Blue
+  '#0D9488', // Teal
+  '#D97706', // Amber
+  '#E11D48', // Rose
+  '#7C3AED', // Violet
+]
 
 export interface DashboardChartsProps {
   currency: string
@@ -22,6 +30,7 @@ export interface DashboardChartsProps {
   datePreset: DatePreset
   customStartDate?: string
   customEndDate?: string
+  report?: DemoReportResult
 }
 
 export function DashboardCharts({
@@ -30,11 +39,19 @@ export function DashboardCharts({
   datePreset,
   customStartDate,
   customEndDate,
+  report: providedReport,
 }: DashboardChartsProps) {
   const [metricView, setMetricView] = useState<'revenue' | 'orders'>('revenue')
   const [breakdownView, setBreakdownView] = useState<'products' | 'shops'>('products')
 
-  const report = useDemoReport(selectedBranchId, datePreset, customStartDate, customEndDate)
+  const fallbackReport = useDemoReport(
+    selectedBranchId,
+    datePreset,
+    customStartDate,
+    customEndDate,
+  )
+  const report = providedReport ?? fallbackReport
+
   const hourly = datePreset === 'today' || datePreset === 'yesterday'
   const buckets = new Map<string, { time: string; revenue: number; orders: number }>()
   const bucket = (key: string) => {
@@ -74,8 +91,8 @@ export function DashboardCharts({
   const collected = report.sales.reduce((sum, sale) => sum + sale.totalAmount, 0)
   const tenderRows = [
     { name: 'Cash', barClass: 'bg-primary' },
-    { name: 'Mobile Money', barClass: 'bg-ink/70' },
-    { name: 'Card', barClass: 'bg-ink-muted/55' },
+    { name: 'Mobile Money', barClass: 'bg-sky-600' },
+    { name: 'Card', barClass: 'bg-emerald-600' },
   ].map((tender) => {
     const matching = report.sales.filter((sale) => sale.tender === tender.name)
     const rawAmount = matching.reduce((sum, sale) => sum + sale.totalAmount, 0)
@@ -89,25 +106,36 @@ export function DashboardCharts({
     }
   })
 
-  // Chart 3: Revenue by Category (Vertical Bar Chart)
-  const categoryOrder = ['Laptops', 'Desktops', 'Monitors', 'Accessories']
-  const categoryData = categoryOrder.map((cat) => {
-    const found = report.categories.find((c) => c.category === cat)
-    return {
-      category: cat,
-      revenue: found ? Math.max(0, found.revenue) : 0,
-      units: found ? found.units : 0,
-    }
-  })
+  // Chart 3: Revenue by Category (Dynamic — includes custom categories automatically)
+  const knownCategories = new Set<string>(
+    report.categories.map((c) => c.category),
+  )
+  for (const product of report.state.products) {
+    if (product.category) knownCategories.add(product.category)
+  }
+  const categoryData = [...knownCategories]
+    .map((cat) => {
+      const found = report.categories.find((c) => c.category === cat)
+      return {
+        category: cat,
+        revenue: found ? Math.max(0, found.revenue) : 0,
+        units: found ? found.units : 0,
+      }
+    })
+    .sort((a, b) => b.revenue - a.revenue || a.category.localeCompare(b.category))
+    .slice(0, 6)
 
-  // Chart 4: Top Products OR Shop Comparison (Horizontal Bar Chart)
-  const productTotals = new Map<string, { label: string; fullName: string; revenue: number; units: number }>()
+  // Chart 4: Top Products OR Sales by Shop (Horizontal Bar Chart)
+  const productTotals = new Map<
+    string,
+    { label: string; fullName: string; revenue: number; units: number }
+  >()
   for (const sale of report.sales) {
     for (const line of sale.lines) {
       const netQty = Math.max(0, line.quantity - line.refundedQty)
       const lineRev = netQty * line.unitPrice
       const existing = productTotals.get(line.productId)
-      const shortLabel = line.name.length > 22 ? `${line.name.slice(0, 21)}…` : line.name
+      const shortLabel = line.name.length > 20 ? `${line.name.slice(0, 19)}…` : line.name
       if (existing) {
         existing.revenue += lineRev
         existing.units += netQty
@@ -125,16 +153,21 @@ export function DashboardCharts({
     .sort((a, b) => b.revenue - a.revenue)
     .slice(0, 5)
 
-  const shopTotals = new Map<string, { label: string; fullName: string; revenue: number; units: number }>()
+  const shopTotals = new Map<
+    string,
+    { label: string; fullName: string; revenue: number; units: number }
+  >()
   for (const sale of report.sales) {
     const existing = shopTotals.get(sale.branchId)
     const netSale = Math.max(0, sale.totalAmount - sale.refundedAmount)
+    const shortLabel =
+      sale.branchName.length > 20 ? `${sale.branchName.slice(0, 19)}…` : sale.branchName
     if (existing) {
       existing.revenue += netSale
       existing.units += 1
     } else {
       shopTotals.set(sale.branchId, {
-        label: sale.branchName,
+        label: shortLabel,
         fullName: sale.branchName,
         revenue: netSale,
         units: 1,
@@ -142,12 +175,7 @@ export function DashboardCharts({
     }
   }
   const shopComparisonData = [...shopTotals.values()].sort((a, b) => b.revenue - a.revenue)
-  const composedData = (breakdownView === 'products' ? topProductsData : shopComparisonData).map(
-    (item) => ({
-      ...item,
-      shortLabel: item.fullName.length > 14 ? `${item.fullName.slice(0, 13)}…` : item.fullName,
-    }),
-  )
+  const breakdownData = breakdownView === 'products' ? topProductsData : shopComparisonData
 
   return (
     <div className="space-y-4">
@@ -287,7 +315,7 @@ export function DashboardCharts({
         </div>
       </div>
 
-      {/* Row 2: Sales by Category (Vertical Bar) & Top Products / Shops (Horizontal Bar) */}
+      {/* Row 2: Sales by Category (Vertical Bar) & Top Products / Sales by Shop (Horizontal Bar) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Chart 3: Sales by Category */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
@@ -298,61 +326,73 @@ export function DashboardCharts({
             <span className="text-xs text-ink-muted">Net revenue ({currency})</span>
           </div>
 
-          <div className="h-52 sm:h-56 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={categoryData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
-                <XAxis
-                  dataKey="category"
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fill: '#4B5563', fontSize: 12 }}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={48}
-                  tick={{ fill: '#6B7280', fontSize: 11 }}
-                  tickFormatter={(val: number) =>
-                    val >= 1000 ? `${(val / 1000).toFixed(0)}k` : `${val}`
-                  }
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(107, 51, 111, 0.05)' }}
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const d = payload[0].payload as {
-                        category: string
-                        revenue: number
-                        units: number
-                      }
-                      return (
-                        <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
-                          <p className="font-semibold text-ink">{d.category}</p>
-                          <p className="mt-1 text-ink tabular-nums">
-                            {currency} {formatMoney(d.revenue)}
-                          </p>
-                          <p className="text-ink-muted tabular-nums">
-                            {d.units} {d.units === 1 ? 'unit' : 'units'} sold
-                          </p>
-                        </div>
-                      )
+          {categoryData.length === 0 ? (
+            <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
+              No category sales recorded for this period.
+            </div>
+          ) : (
+            <div className="h-52 sm:h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
+                  <XAxis
+                    dataKey="category"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: '#4B5563', fontSize: 11 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={48}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                    tickFormatter={(val: number) =>
+                      val >= 1000 ? `${(val / 1000).toFixed(0)}k` : `${val}`
                     }
-                    return null
-                  }}
-                />
-                <Bar
-                  dataKey="revenue"
-                  fill="var(--color-primary, #6B336F)"
-                  radius={[6, 6, 0, 0]}
-                  maxBarSize={48}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(107, 51, 111, 0.05)' }}
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const d = payload[0].payload as {
+                          category: string
+                          revenue: number
+                          units: number
+                        }
+                        return (
+                          <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
+                            <p className="font-semibold text-ink">{d.category}</p>
+                            <p className="mt-1 text-ink tabular-nums">
+                              {currency} {formatMoney(d.revenue)}
+                            </p>
+                            <p className="text-ink-muted tabular-nums">
+                              {d.units} {d.units === 1 ? 'unit' : 'units'} sold
+                            </p>
+                          </div>
+                        )
+                      }
+                      return null
+                    }}
+                  />
+                  <Bar
+                    dataKey="revenue"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={48}
+                  >
+                    {categoryData.map((entry, idx) => (
+                      <Cell
+                        key={entry.category}
+                        fill={BAR_PALETTE[idx % BAR_PALETTE.length]}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
-        {/* Chart 4: Top Products / Sales by Shop (Line Chart) */}
+        {/* Chart 4: Top Products / Sales by Shop (Horizontal Bar Chart) */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
@@ -385,34 +425,43 @@ export function DashboardCharts({
             </div>
           </div>
 
-          {composedData.length === 0 ? (
+          {breakdownData.length === 0 ? (
             <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
               No sales recorded for this period.
             </div>
           ) : (
             <div className="h-52 sm:h-56 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={composedData}
-                  margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
+                <BarChart
+                  data={breakdownData}
+                  layout="vertical"
+                  margin={{ top: 4, right: 16, left: 4, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
-                  <XAxis
-                    dataKey="shortLabel"
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fill: '#4B5563', fontSize: 11 }}
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    horizontal={false}
+                    stroke="#E5E7EB"
+                    opacity={0.7}
                   />
-                  <YAxis
+                  <XAxis
+                    type="number"
                     tickLine={false}
                     axisLine={false}
-                    width={48}
                     tick={{ fill: '#6B7280', fontSize: 11 }}
                     tickFormatter={(val: number) =>
                       val >= 1000 ? `${(val / 1000).toFixed(0)}k` : `${val}`
                     }
                   />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    width={136}
+                    tick={{ fill: '#374151', fontSize: 11 }}
+                  />
                   <Tooltip
+                    cursor={{ fill: 'rgba(107, 51, 111, 0.05)' }}
                     content={({ active, payload }) => {
                       if (active && payload && payload.length) {
                         const d = payload[0].payload as {
@@ -423,7 +472,7 @@ export function DashboardCharts({
                         return (
                           <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
                             <p className="font-semibold text-ink">{d.fullName}</p>
-                            <p className="mt-1 text-ink tabular-nums">
+                            <p className="mt-1 font-semibold text-ink tabular-nums">
                               {currency} {formatMoney(d.revenue)}
                             </p>
                             <p className="text-ink-muted tabular-nums">
@@ -442,15 +491,19 @@ export function DashboardCharts({
                       return null
                     }}
                   />
-                  <Line
-                    type="monotone"
+                  <Bar
                     dataKey="revenue"
-                    stroke="var(--color-primary, #6B336F)"
-                    strokeWidth={2.5}
-                    dot={{ r: 4.5, fill: 'var(--color-primary, #6B336F)', strokeWidth: 2, stroke: '#FFFFFF' }}
-                    activeDot={{ r: 6 }}
-                  />
-                </LineChart>
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={26}
+                  >
+                    {breakdownData.map((entry, idx) => (
+                      <Cell
+                        key={entry.fullName}
+                        fill={BAR_PALETTE[idx % BAR_PALETTE.length]}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
               </ResponsiveContainer>
             </div>
           )}

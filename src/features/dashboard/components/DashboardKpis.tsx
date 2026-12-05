@@ -1,5 +1,8 @@
+import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import { useDemoReport } from '../../demo/context/useDemoReport'
+import { canonicalBranchId } from '../../branches/lib/archive'
+import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
+import { inRange, safeBusinessDate } from '../../demo/lib/reporting'
 import { formatMoney } from '../../sales/data/mockSales'
 import type { DatePreset } from './DashboardFilterBar'
 
@@ -9,9 +12,17 @@ export interface DashboardKpisProps {
   datePreset: DatePreset
   customStartDate?: string
   customEndDate?: string
+  report?: DemoReportResult
 }
 
-type CardTone = 'neutral' | 'primary' | 'positive' | 'negative' | 'warning'
+function formatPctDelta(current: number, previous: number): { label: string; positive: boolean } | null {
+  if (previous <= 0 && current <= 0) return null
+  if (previous <= 0) return { label: 'New vs prev', positive: true }
+  const pct = ((current - previous) / previous) * 100
+  if (Math.abs(pct) < 0.1) return { label: '0% vs prev', positive: true }
+  const sign = pct > 0 ? '+' : ''
+  return { label: `${sign}${pct.toFixed(1)}% vs prev`, positive: pct >= 0 }
+}
 
 export function DashboardKpis({
   currency,
@@ -19,13 +30,16 @@ export function DashboardKpis({
   datePreset,
   customStartDate,
   customEndDate,
+  report: providedReport,
 }: DashboardKpisProps) {
-  const { totals, sales, refunds, state } = useDemoReport(
+  const fallbackReport = useDemoReport(
     selectedBranchId,
     datePreset,
     customStartDate,
     customEndDate,
   )
+  const report = providedReport ?? fallbackReport
+  const { totals, sales, refunds, state, range, timezone, previous } = report
   const { deliveries, expenses } = useWorkspaceData()
 
   // Map latest known unit cost per product from posted deliveries (fallback to 76% of selling price)
@@ -56,14 +70,33 @@ export function DashboardKpis({
     0,
   )
 
-  const operatingExpenses = expenses
-    .filter((e) => selectedBranchId === 'all' || e.branchId === selectedBranchId)
-    .reduce((sum, e) => sum + e.amount, 0)
+  // Filter expenses accurately by canonical branch AND active report date range
+  const canonicalSelected =
+    selectedBranchId === 'all' ? 'all' : canonicalBranchId(selectedBranchId)
+  const matchingExpenses = expenses.filter((e) => {
+    const branchMatch =
+      canonicalSelected === 'all' || canonicalBranchId(e.branchId) === canonicalSelected
+    if (!branchMatch) return false
+    const expenseDay = safeBusinessDate(e.date, timezone)
+    return expenseDay ? inRange(expenseDay, range) : false
+  })
+  const operatingExpenses = matchingExpenses.reduce((sum, e) => sum + e.amount, 0)
 
   const grossProfit = totals.net - totalCogs - damagedLoss
   const netProfit = grossProfit - operatingExpenses
   const profitMargin = totals.net > 0 ? (netProfit / totals.net) * 100 : 0
   const avgSale = sales.length > 0 ? totals.net / sales.length : 0
+
+  // Period-over-period comparisons
+  const netSalesDelta = formatPctDelta(totals.net, previous.totals.net)
+  const txDiff = sales.length - previous.sales.length
+  const txDelta =
+    sales.length === 0 && previous.sales.length === 0
+      ? null
+      : {
+          label: `${txDiff >= 0 ? '+' : ''}${txDiff} vs prev`,
+          positive: txDiff >= 0,
+        }
 
   // Inventory metrics for selected branch(es)
   const balances = state.balances.filter(
@@ -85,7 +118,9 @@ export function DashboardKpis({
     label: string
     value: string
     sub: string
-    tone: CardTone
+    href: string
+    valueClass: string
+    delta?: { label: string; positive: boolean } | null
   }[] = [
     {
       label: 'Gross Sales',
@@ -94,28 +129,37 @@ export function DashboardKpis({
         totals.discount > 0
           ? `Discounts ${currency} ${formatMoney(totals.discount)}`
           : 'Before deductions',
-      tone: 'neutral',
+      href: '/sales',
+      valueClass: 'text-ink',
     },
     {
       label: 'Net Sales',
       value: `${currency} ${formatMoney(totals.net)}`,
       sub: `Avg ${currency} ${formatMoney(avgSale)} / sale`,
-      tone: 'primary',
+      href: '/sales',
+      valueClass: 'text-primary',
+      delta: netSalesDelta,
     },
     {
       label: 'Net Profit',
       value: `${currency} ${formatMoney(netProfit)}`,
       sub: `Gross ${currency} ${formatMoney(grossProfit)} · ${profitMargin.toFixed(1)}%`,
-      tone: netProfit > 0 ? 'positive' : netProfit < 0 ? 'negative' : 'neutral',
+      href: '/reports',
+      valueClass:
+        netProfit > 0 ? 'text-emerald-700' : netProfit < 0 ? 'text-rose-700' : 'text-ink',
     },
     {
       label: 'Expenses',
       value: `${currency} ${formatMoney(operatingExpenses)}`,
-      sub: 'Operating bills & rent',
-      tone: operatingExpenses > 0 ? 'warning' : 'neutral',
+      sub:
+        matchingExpenses.length === 0
+          ? 'No bills in this period'
+          : `${matchingExpenses.length} ${matchingExpenses.length === 1 ? 'bill' : 'bills'} in period`,
+      href: '/expenses',
+      valueClass: operatingExpenses > 0 ? 'text-amber-800' : 'text-ink',
     },
     {
-      label: 'Refund Loss',
+      label: 'Refunds',
       value: `${currency} ${formatMoney(totals.refunds)}`,
       sub:
         refunds.length === 0
@@ -123,19 +167,23 @@ export function DashboardKpis({
           : `${refunds.length} refund${refunds.length > 1 ? 's' : ''}${
               damagedLoss > 0 ? ` · ${currency} ${formatMoney(damagedLoss)} damaged` : ''
             }`,
-      tone: totals.refunds > 0 ? 'negative' : 'neutral',
+      href: '/sales',
+      valueClass: totals.refunds > 0 ? 'text-rose-700' : 'text-ink',
     },
     {
       label: 'Transactions',
       value: String(sales.length),
       sub: `${totalItemsSold} ${totalItemsSold === 1 ? 'unit' : 'units'} · Tax ${currency} ${formatMoney(totals.tax)}`,
-      tone: 'neutral',
+      href: '/sales',
+      valueClass: 'text-ink',
+      delta: txDelta,
     },
     {
       label: 'Stock Value',
       value: `${currency} ${formatMoney(stockRetailValue)}`,
       sub: `${totalUnits.toLocaleString()} units on hand`,
-      tone: 'neutral',
+      href: '/inventory',
+      valueClass: 'text-ink',
     },
     {
       label: 'Stock Alerts',
@@ -149,57 +197,46 @@ export function DashboardKpis({
             ]
               .filter(Boolean)
               .join(' · '),
-      tone: negativeCount > 0 ? 'negative' : lowStockCount > 0 ? 'warning' : 'positive',
+      href: '/inventory',
+      valueClass:
+        negativeCount > 0
+          ? 'text-rose-700'
+          : lowStockCount > 0
+            ? 'text-amber-800'
+            : 'text-emerald-700',
     },
   ]
 
-  const toneStyles: Record<CardTone, { card: string; value: string; sub: string }> = {
-    neutral: {
-      card: 'border-divider bg-surface',
-      value: 'text-ink',
-      sub: 'text-ink-muted',
-    },
-    primary: {
-      card: 'border-primary/25 bg-selected/30',
-      value: 'text-primary',
-      sub: 'text-ink-muted',
-    },
-    positive: {
-      card: 'border-emerald-200/80 bg-emerald-50/35',
-      value: 'text-emerald-700',
-      sub: 'text-emerald-800/80',
-    },
-    negative: {
-      card: 'border-rose-200/80 bg-rose-50/35',
-      value: 'text-rose-700',
-      sub: 'text-rose-800/80',
-    },
-    warning: {
-      card: 'border-amber-200/80 bg-amber-50/35',
-      value: 'text-amber-800',
-      sub: 'text-amber-900/80',
-    },
-  }
-
   return (
     <section aria-label="Key performance metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      {metrics.map((metric) => {
-        const style = toneStyles[metric.tone]
-        return (
-          <div
-            key={metric.label}
-            className={`rounded-xl border p-4 sm:p-5 min-w-0 transition-colors ${style.card}`}
-          >
-            <p className="text-sm sm:text-base font-bold text-black">{metric.label}</p>
-            <p
-              className={`mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold tracking-tight tabular-nums truncate ${style.value}`}
-            >
-              {metric.value}
-            </p>
-            <p className={`mt-1.5 text-xs tabular-nums truncate ${style.sub}`}>{metric.sub}</p>
+      {metrics.map((metric) => (
+        <Link
+          key={metric.label}
+          to={metric.href}
+          className="group rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition-colors"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm sm:text-base font-bold text-black truncate">{metric.label}</p>
+            {metric.delta && (
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                  metric.delta.positive
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200/80'
+                }`}
+              >
+                {metric.delta.label}
+              </span>
+            )}
           </div>
-        )
-      })}
+          <p
+            className={`mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold tracking-tight tabular-nums truncate ${metric.valueClass}`}
+          >
+            {metric.value}
+          </p>
+          <p className="mt-1.5 text-xs text-ink-muted tabular-nums truncate">{metric.sub}</p>
+        </Link>
+      ))}
     </section>
   )
 }
