@@ -83,6 +83,7 @@ function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 's
   if (/^\/catalogue\/[^/]+$/.test(normalizedPath)) return 'stock.read'
   if (/^\/inventory\/balances\/[^/]+$/.test(normalizedPath)) return 'stock.read'
   if (/^\/inventory\/deliveries\/[^/]+$/.test(normalizedPath)) return 'stock.read'
+  if (/^\/inventory\/transfers\/[^/]+$/.test(normalizedPath)) return 'transfer'
   if (/^\/branches\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
   if (/^\/staff\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
   if (/^\/expenses\/[^/]+\/edit$/.test(normalizedPath)) return 'reports'

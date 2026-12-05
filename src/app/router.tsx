@@ -36,6 +36,7 @@ import StockBalanceDetailPage from '../features/inventory/pages/StockBalanceDeta
 import StockEntryPage from '../features/inventory/pages/StockEntryPage'
 import { InventoryProvider } from '../features/inventory/context/InventoryProvider'
 import { DemoProvider } from '../features/demo/context/DemoProvider'
+import TransferDetailPage from '../features/inventory/pages/TransferDetailPage'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
 import NotificationsPage from '../features/notifications/pages/NotificationsPage'
@@ -268,6 +269,14 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <NewTransferPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/inventory/transfers/:id"
+            element={
+              <DashboardLayout>
+                <TransferDetailPage />
               </DashboardLayout>
             }
           />
