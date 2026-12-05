@@ -21,7 +21,7 @@ import { can } from '../../auth/lib/permissions'
 import { formatMoney } from '../../sales/data/mockSales'
 
 type CatalogueTab = 'all' | 'active' | 'low' | 'retired'
-type CatalogueSortBy = 'name' | 'price_desc' | 'price_asc' | 'stock_asc'
+type CatalogueSortBy = 'recent' | 'name' | 'price_desc' | 'price_asc' | 'stock_asc'
 type CatalogueViewMode = 'cards' | 'list'
 
 function GridSvg({ className = 'h-4 w-4' }: { className?: string }) {
@@ -82,7 +82,7 @@ export function CataloguePage() {
       ? categorySelection
       : 'all'
   const [activeTab, setActiveTab] = useState<CatalogueTab>('all')
-  const [sortBy, setSortBy] = useState<CatalogueSortBy>('name')
+  const [sortBy, setSortBy] = useState<CatalogueSortBy>('recent')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(9)
@@ -144,6 +144,8 @@ export function CataloguePage() {
             ? baseFiltered.filter((i) => i.status === 'Retired')
             : baseFiltered
 
+    if (sortBy === 'recent') return tabbed
+
     return [...tabbed].sort((a, b) => {
       if (sortBy === 'price_desc') return b.price - a.price
       if (sortBy === 'price_asc') return a.price - b.price
@@ -159,13 +161,13 @@ export function CataloguePage() {
   const hasFilters =
     categoryFilter !== 'all' ||
     activeTab !== 'all' ||
-    sortBy !== 'name' ||
+    sortBy !== 'recent' ||
     searchQuery.trim() !== ''
 
   const resetFilters = () => {
     setCategoryFilter('all')
     setActiveTab('all')
-    setSortBy('name')
+    setSortBy('recent')
     setSearchQuery('')
     setCurrentPage(1)
   }
@@ -488,6 +490,7 @@ export function CataloguePage() {
                 }}
                 className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
               >
+                <option value="recent">Sort: Newest First</option>
                 <option value="name">Sort: Name A–Z</option>
                 <option value="price_desc">Sort: Price High–Low</option>
                 <option value="price_asc">Sort: Price Low–High</option>
@@ -998,6 +1001,30 @@ export function CataloguePage() {
                       : '—'}
                   </p>
                 </div>
+                {selectedProduct.costPrice !== undefined && (
+                  <>
+                    <div className="rounded-lg border border-divider bg-surface p-3">
+                      <p className="text-[11px] text-ink-muted">Cost Price</p>
+                      <p className="mt-0.5 text-xs font-semibold text-ink tabular-nums">
+                        {currency} {formatMoney(selectedProduct.costPrice)}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-divider bg-surface p-3">
+                      <p className="text-[11px] text-ink-muted">Unit Margin</p>
+                      <p
+                        className={`mt-0.5 text-xs font-semibold tabular-nums ${
+                          selectedProduct.price - selectedProduct.costPrice < 0
+                            ? 'text-rose-700'
+                            : 'text-emerald-700'
+                        }`}
+                      >
+                        {selectedProduct.price > 0
+                          ? `${(((selectedProduct.price - selectedProduct.costPrice) / selectedProduct.price) * 100).toFixed(1)}% (${currency} ${formatMoney(selectedProduct.price - selectedProduct.costPrice)})`
+                          : '—'}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
 
               {/* Branch Price Overrides */}

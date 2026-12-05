@@ -36,6 +36,7 @@ export interface CheckoutBasket {
 }
 
 export interface DemoProduct extends Omit<PosProduct, 'stock'> {
+  costPrice?: number
   branchPrices?: Record<string, number>
   reorderThreshold: number
   trackStock: boolean

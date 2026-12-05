@@ -34,6 +34,7 @@ export function saveProduct(state: DemoState, product: DemoProduct, actor: Inven
   if (!normalized.name || !normalized.sku || !normalized.barcode) throw new Error('Enter a product name, SKU and barcode.')
   validateProductOptions(state, normalized.category, normalized.unit)
   if (!validCash(normalized.price) || !validStockQuantity(normalized.reorderThreshold)) throw new Error('Enter a valid price and a whole reorder quantity.')
+  if (normalized.costPrice !== undefined && !validCash(normalized.costPrice)) throw new Error('Enter a valid cost price with at most two decimal places.')
   if (state.products.some((p) => p.id !== normalized.id && p.sku.toUpperCase() === normalized.sku)) throw new Error('This SKU is already assigned to another product.')
   if (state.products.some((p) => p.id !== normalized.id && p.barcode === normalized.barcode)) throw new Error('This barcode is already assigned to another product.')
   const exists = state.products.some((p) => p.id === normalized.id)

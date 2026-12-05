@@ -56,6 +56,7 @@ export interface CatalogueItem {
   category: CategoryType
   unit?: string
   price: number
+  costPrice?: number
   branchOverridePrice?: number
   branchPrices?: Record<string, number>
   stock: number
@@ -395,7 +396,11 @@ export interface WorkspaceDataContextValue {
   productUnits: CatalogueOption[]
   saveCatalogueOption: (kind: CatalogueOptionKind, name: string, id?: string) => void
   toggleCatalogueOption: (kind: CatalogueOptionKind, id: string) => void
-  addProduct: (input: Omit<CatalogueItem, 'id' | 'status'>) => CatalogueItem
+  addProduct: (
+    input: Omit<CatalogueItem, 'id' | 'status'> & {
+      openingStockByBranch?: Record<string, number>
+    },
+  ) => CatalogueItem
   updateProduct: (id: string, input: Partial<CatalogueItem>) => void
   toggleProductStatus: (id: string) => 'Active' | 'Retired'
   deleteProduct: (id: string) => void

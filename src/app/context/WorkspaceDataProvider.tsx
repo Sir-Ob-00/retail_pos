@@ -1169,6 +1169,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         category: p.category,
         unit: p.unit || 'Each',
         price: p.price,
+        costPrice: p.costPrice,
         branchPrices: p.branchPrices,
         branchOverridePrice: p.branchPrices?.[session?.activeBranch?.id || session?.activeBusiness.branches[0]?.id || ''],
         stock: totalStock,
@@ -1322,87 +1323,111 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   // --- Catalogue (writes straight into DemoProvider so POS & Inventory see it immediately!) ---
   const addProduct: WorkspaceDataContextValue['addProduct'] = (input) => {
     const id = `p_${Date.now()}`
-    const newItem: CatalogueItem = { ...input, id, status: 'Active' }
+    const { openingStockByBranch, ...productFields } = input
     const sessionBranches = session?.activeBusiness.branches ?? []
     const primaryBranchId = session?.activeBranch?.id || sessionBranches[0]?.id || 'br_osu_01'
+    const nowIso = new Date().toISOString()
+
+    const qtyForBranch = (branchId: string) => {
+      if (!productFields.trackStock) return 0
+      if (openingStockByBranch) {
+        return Math.max(0, Math.floor(openingStockByBranch[branchId] ?? 0))
+      }
+      return branchId === primaryBranchId ? Math.max(0, Math.floor(productFields.stock || 0)) : 0
+    }
+
+    const totalOpeningStock = productFields.trackStock
+      ? sessionBranches.length > 0
+        ? sessionBranches.reduce((sum, br) => sum + qtyForBranch(br.id), 0)
+        : Math.max(0, Math.floor(productFields.stock || 0))
+      : 0
+
+    const newItem: CatalogueItem = { ...productFields, stock: totalOpeningStock, id, status: 'Active' }
 
     demoMutate((current, acting) => {
       const nextProducts = saveProduct(current, {
-          id,
-          name: input.name,
-          sku: input.sku,
-          barcode: input.barcode,
-          category: input.category,
-          unit: input.unit || 'Each',
-          price: input.price,
-          branchPrices: input.branchPrices,
-          image: input.image,
-          reorderThreshold: input.reorderThreshold,
-          trackStock: input.trackStock,
-          status: 'Active' as const,
-        }, acting).products
+        id,
+        name: productFields.name,
+        sku: productFields.sku,
+        barcode: productFields.barcode,
+        category: productFields.category,
+        unit: productFields.unit || 'Each',
+        price: productFields.price,
+        costPrice: productFields.costPrice,
+        branchPrices: productFields.branchPrices,
+        image: productFields.image,
+        reorderThreshold: productFields.reorderThreshold,
+        trackStock: productFields.trackStock,
+        status: 'Active' as const,
+      }, acting).products
+
       const newBalances = sessionBranches.map((br) => {
-        const initialQty = br.id === primaryBranchId ? Math.max(0, input.stock) : 0
+        const initialQty = qtyForBranch(br.id)
         return {
           id: `bal_${id}_${br.id}`,
           branchId: br.id,
           branchName: br.name,
           productId: id,
-          productName: input.name,
-          sku: input.sku,
-          image: input.image,
+          productName: productFields.name,
+          sku: productFields.sku,
+          image: productFields.image,
           onHand: initialQty,
-          reorder: input.reorderThreshold,
+          reorder: productFields.reorderThreshold,
           revision: 1,
           initialized: initialQty > 0,
         }
       })
-      const newMovements =
-        input.stock > 0
-          ? [
-              {
-                ref: `INIT-${Date.now().toString().slice(-5)}`,
-                branchId: primaryBranchId,
-                branchName:
-                  sessionBranches.find((b) => b.id === primaryBranchId)?.name || 'Osu Flagship Store',
-                productName: input.name,
-                sku: input.sku,
-                image: input.image,
+
+      const createdMovements = productFields.trackStock
+        ? sessionBranches
+            .map((br, idx) => {
+              const initialQty = qtyForBranch(br.id)
+              if (initialQty <= 0) return null
+              return {
+                ref: `INIT-${Date.now().toString().slice(-5)}-${idx + 1}`,
+                branchId: br.id,
+                branchName: br.name,
+                productName: productFields.name,
+                sku: productFields.sku,
+                image: productFields.image,
                 type: 'Opening Stock' as const,
-                qtyChange: input.stock,
-                balanceAfter: input.stock,
+                qtyChange: initialQty,
+                balanceAfter: initialQty,
                 actor: currentActor,
-                time: new Date().toISOString(),
+                time: nowIso,
                 reason: 'Initial stock on product creation',
-              },
-              ...current.movements,
-            ]
-          : current.movements
+              }
+            })
+            .filter((m): m is NonNullable<typeof m> => m !== null)
+        : []
 
       return {
         ...current,
         products: nextProducts,
         balances: [...newBalances, ...current.balances],
-        movements: newMovements,
+        movements: createdMovements.length > 0 ? [...createdMovements, ...current.movements] : current.movements,
       }
     })
 
     logAudit({
       category: 'Catalogue',
       action: 'Product Created',
-      summary: `Created "${input.name}" (${input.sku}) at ${session?.activeBusiness.currency || 'GHS'} ${input.price.toFixed(2)}`,
+      summary: `Created "${productFields.name}" (${productFields.sku}) at ${session?.activeBusiness.currency || 'GHS'} ${productFields.price.toFixed(2)}`,
       branchName: session?.activeBranch?.name || 'All Branches',
-      entityRef: input.sku,
+      entityRef: productFields.sku,
     })
 
     return newItem
   }
 
   const updateProduct: WorkspaceDataContextValue['updateProduct'] = (id, input) => {
+    const productPatch = { ...input }
+    delete productPatch.stock
+    delete productPatch.branchOverridePrice
     demoMutate((current, acting) => {
       const product = current.products.find((p) => p.id === id)
       if (!product) throw new Error('Product not found.')
-      return saveProduct(current, { ...product, ...input }, acting)
+      return saveProduct(current, { ...product, ...productPatch }, acting)
     })
     logAudit({
       category: 'Catalogue',
