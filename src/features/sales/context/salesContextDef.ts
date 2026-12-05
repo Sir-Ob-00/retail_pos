@@ -11,6 +11,7 @@ export interface PosProduct {
   unit?: string
   price: number
   stock: number
+  trackStock?: boolean
   image: string
 }
 

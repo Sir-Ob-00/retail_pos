@@ -23,7 +23,7 @@ export function SalesProvider({ children }: { children: ReactNode }) {
   const offline = till && !canReachDemoServer(till)
   const value: SalesContextValue = {
     sales: state.sales, shifts: state.shifts, activeShift,
-    products: (offline ? till.catalogue : state.products).filter((p) => p.status === 'Active').map((p) => ({ ...p, price: productPrice(p, branch?.id), stock: offline ? till.cachedStock[p.id] ?? 0 : state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0 })),
+    products: (offline ? till.catalogue : state.products).filter((p) => p.status === 'Active').map((p) => ({ ...p, price: productPrice(p, branch?.id), trackStock: p.trackStock, stock: offline ? till.cachedStock[p.id] ?? 0 : state.balances.find((b) => b.productId === p.id && b.branchId === branch?.id)?.onHand ?? 0 })),
     openCashierShift: (openingFloat) => {
       if (!business || !branch || !user) throw new Error('Sign in and select a shop before opening a shift.')
       if (isCheckoutBlocked || checkoutBlocked(advanceSubscription(subscription).status)) throw new Error(`Checkout is blocked. Update billing in Subscriptions.`)
