@@ -3650,11 +3650,17 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     }))
   }
 
-  const markAllNotificationsRead: WorkspaceDataContextValue['markAllNotificationsRead'] = (scope) => {
+  const markAllNotificationsRead: WorkspaceDataContextValue['markAllNotificationsRead'] = (
+    scope,
+    ids,
+  ) => {
+    const idSet = ids ? new Set(ids) : null
     setWs((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) =>
-        n.scope === scope && !n.archived ? { ...n, read: true } : n,
+        n.scope === scope && !n.archived && (!idSet || idSet.has(n.id))
+          ? { ...n, read: true }
+          : n,
       ),
     }))
   }
@@ -3664,10 +3670,39 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       ...prev,
       notifications: prev.notifications.map((n) =>
         n.id === id
-          ? { ...n, archived: !n.archived, read: !n.archived ? true : n.read, pinned: !n.archived ? false : n.pinned }
+          ? {
+              ...n,
+              archived: !n.archived,
+              read: !n.archived ? true : n.read,
+              pinned: !n.archived ? false : n.pinned,
+            }
           : n,
       ),
     }))
+  }
+
+  const archiveReadNotifications: WorkspaceDataContextValue['archiveReadNotifications'] = (
+    scope,
+    ids,
+  ) => {
+    const idSet = ids ? new Set(ids) : null
+    const matches = ws.notifications.filter(
+      (n) =>
+        n.scope === scope &&
+        !n.archived &&
+        n.read &&
+        !n.pinned &&
+        (!idSet || idSet.has(n.id)),
+    )
+    if (matches.length === 0) return 0
+    const matchIds = new Set(matches.map((n) => n.id))
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        matchIds.has(n.id) ? { ...n, archived: true, pinned: false } : n,
+      ),
+    }))
+    return matches.length
   }
 
   const toggleNotificationPin: WorkspaceDataContextValue['toggleNotificationPin'] = (id) => {
@@ -3679,10 +3714,23 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     }))
   }
 
-  const clearArchivedNotifications: WorkspaceDataContextValue['clearArchivedNotifications'] = (scope) => {
+  const deleteNotification: WorkspaceDataContextValue['deleteNotification'] = (id) => {
     setWs((prev) => ({
       ...prev,
-      notifications: prev.notifications.filter((n) => !(n.scope === scope && n.archived)),
+      notifications: prev.notifications.filter((n) => n.id !== id),
+    }))
+  }
+
+  const clearArchivedNotifications: WorkspaceDataContextValue['clearArchivedNotifications'] = (
+    scope,
+    ids,
+  ) => {
+    const idSet = ids ? new Set(ids) : null
+    setWs((prev) => ({
+      ...prev,
+      notifications: prev.notifications.filter(
+        (n) => !(n.scope === scope && n.archived && (!idSet || idSet.has(n.id))),
+      ),
     }))
   }
 
@@ -3711,6 +3759,27 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       notificationSettings: {
         ...prev.notificationSettings,
         ...patch,
+      },
+    }))
+  }
+
+  const resetNotificationPreferences: WorkspaceDataContextValue['resetNotificationPreferences'] = (
+    scope,
+  ) => {
+    const defaultsForScope = new Map(
+      INITIAL_NOTIFICATION_SETTINGS.preferences
+        .filter((p) => p.scope === scope)
+        .map((p) => [p.category, p]),
+    )
+    setWs((prev) => ({
+      ...prev,
+      notificationSettings: {
+        digestFrequency: INITIAL_NOTIFICATION_SETTINGS.digestFrequency,
+        quietHoursEnabled: INITIAL_NOTIFICATION_SETTINGS.quietHoursEnabled,
+        quietHoursRange: INITIAL_NOTIFICATION_SETTINGS.quietHoursRange,
+        preferences: prev.notificationSettings.preferences.map((pref) =>
+          pref.scope === scope ? (defaultsForScope.get(pref.category) ?? pref) : pref,
+        ),
       },
     }))
   }
@@ -3856,10 +3925,13 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         markNotificationRead,
         markAllNotificationsRead,
         toggleNotificationArchive,
+        archiveReadNotifications,
         toggleNotificationPin,
+        deleteNotification,
         clearArchivedNotifications,
         updateNotificationPreference,
         updateNotificationSettings,
+        resetNotificationPreferences,
         resetDemoData,
       }}
     >

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../app/context/useWorkspaceData'
+import { getVisibleUnreadCount } from '../../features/notifications/data/initialNotifications'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { canVisit, landingPath, ROLE_LABELS } from '../../features/auth/lib/permissions'
 import {
@@ -57,6 +58,7 @@ export function DashboardSidebar({
     exceptions = [],
     securityAlerts = [],
     notifications = [],
+    notificationSettings,
   } = useWorkspaceData()
 
   const currentRole = session?.activeBusiness.role
@@ -68,12 +70,19 @@ export function DashboardSidebar({
   const openSecurityCount = securityAlerts.filter(
     (a) => a.status === 'Open' || a.status === 'Investigating',
   ).length
-  const unreadPlatformNotifications = notifications.filter(
-    (n) => n.scope === 'platform' && !n.archived && !n.read,
-  ).length
-  const unreadMerchantNotifications = notifications.filter(
-    (n) => n.scope === 'merchant' && !n.archived && !n.read,
-  ).length
+  const prefList = notificationSettings?.preferences ?? []
+  const unreadPlatformNotifications = getVisibleUnreadCount(
+    notifications,
+    'platform',
+    currentRole,
+    prefList,
+  )
+  const unreadMerchantNotifications = getVisibleUnreadCount(
+    notifications,
+    'merchant',
+    currentRole,
+    prefList,
+  )
 
   // Close mobile/tablet drawer on Escape key
   useEffect(() => {

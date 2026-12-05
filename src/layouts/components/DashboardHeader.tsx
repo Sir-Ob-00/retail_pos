@@ -5,6 +5,7 @@ import {
 import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
+import { getVisibleUnreadCount } from '../../features/notifications/data/initialNotifications'
 import BranchSwitcher from './BranchSwitcher'
 import BusinessSwitcher from './BusinessSwitcher'
 import UserMenu from './UserMenu'
@@ -16,14 +17,18 @@ export interface DashboardHeaderProps {
 export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps) {
   const { session } = useAuth()
   const location = useLocation()
-  const { notifications } = useWorkspaceData()
-  const isSuperAdmin = session?.activeBusiness.role === 'platform_operator'
+  const { notifications = [], notificationSettings } = useWorkspaceData()
+  const role = session?.activeBusiness.role
+  const isSuperAdmin = role === 'platform_operator'
   const notificationScope = isSuperAdmin ? 'platform' : 'merchant'
   const notificationsHref = isSuperAdmin ? '/platform/notifications' : '/notifications'
   const isNotificationsActive = location.pathname.replace(/\/$/, '') === notificationsHref
-  const unreadNotificationsCount = notifications.filter(
-    (n) => n.scope === notificationScope && !n.archived && !n.read,
-  ).length
+  const unreadNotificationsCount = getVisibleUnreadCount(
+    notifications,
+    notificationScope,
+    role,
+    notificationSettings?.preferences ?? [],
+  )
   return (
     <header className="sticky top-0 z-30 flex h-14 sm:h-16 w-full items-center justify-between gap-2 border-b border-divider bg-surface px-3 sm:px-6 shadow-2xs">
       {/* Left: Mobile/Tablet Navigation Trigger & Active Store Context */}

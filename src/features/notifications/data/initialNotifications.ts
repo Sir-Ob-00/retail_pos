@@ -1,3 +1,6 @@
+import { canVisit } from '../../auth/lib/permissions'
+import type { UserRole } from '../../auth/types'
+
 export type NotificationScope = 'platform' | 'merchant'
 
 export type NotificationCategory =
@@ -298,10 +301,10 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     scope: 'merchant',
     title: 'Low Stock Alert at Osu Flagship Store',
     message:
-      'Key accessories and monitors have fallen below their reorder threshold at Osu Flagship Store. Review balances to schedule replenishment.',
+      'Fast-moving products have fallen below their reorder threshold at Osu Flagship Store. Review stock counts to schedule replenishment.',
     category: 'Inventory',
     priority: 'High',
-    source: 'Stock Balances',
+    source: 'Stock Counts',
     entityRef: 'br_osu_01',
     actionLabel: 'Check Stock',
     actionPath: '/inventory',
@@ -309,7 +312,7 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
     read: false,
     archived: false,
     meta: [
-      { label: 'Branch', value: 'Osu Flagship Store' },
+      { label: 'Shop', value: 'Osu Flagship Store' },
       { label: 'Trigger', value: 'Below reorder point' },
       { label: 'Recommended', value: 'Receive supplier delivery' },
     ],
@@ -474,8 +477,8 @@ export const INITIAL_NOTIFICATION_SETTINGS: NotificationSettings = {
     {
       category: 'Operations',
       scope: 'merchant',
-      label: 'Tills & Offline Sync',
-      description: 'Offline till warnings, queued receipts, and sync conflicts.',
+      label: 'Shifts & Sync',
+      description: 'Open shift reminders, queued offline receipts, and sync issues.',
       inApp: true,
       email: true,
       sms: true,
@@ -517,4 +520,51 @@ export const INITIAL_NOTIFICATION_SETTINGS: NotificationSettings = {
       sms: false,
     },
   ],
+}
+
+export function canRoleAccessNotification(
+  item: AppNotification,
+  role: UserRole | undefined,
+): boolean {
+  if (!role) return false
+  if (item.scope === 'platform' && role !== 'platform_operator') return false
+  if (item.actionPath && !canVisit(role, item.actionPath)) return false
+  return true
+}
+
+export function isInAppCategoryEnabled(
+  scope: NotificationScope,
+  category: NotificationCategory,
+  preferences: NotificationPreference[] = [],
+): boolean {
+  const pref = preferences.find((p) => p.scope === scope && p.category === category)
+  return pref ? pref.inApp : true
+}
+
+export function getVisibleUnreadCount(
+  notifications: AppNotification[],
+  scope: NotificationScope,
+  role: UserRole | undefined,
+  preferences: NotificationPreference[] = [],
+): number {
+  return notifications.filter(
+    (n) =>
+      n.scope === scope &&
+      !n.archived &&
+      !n.read &&
+      canRoleAccessNotification(n, role) &&
+      isInAppCategoryEnabled(scope, n.category, preferences),
+  ).length
+}
+
+export function categoryIconStyle(priority: NotificationPriority) {
+  if (priority === 'Critical') return 'bg-rose-50 text-rose-700 border-rose-200/80'
+  if (priority === 'High') return 'bg-amber-50 text-amber-800 border-amber-200/80'
+  return 'bg-app text-ink-muted border-divider'
+}
+
+export function priorityPill(priority: NotificationPriority) {
+  if (priority === 'Critical') return 'bg-rose-50 text-rose-800 border border-rose-200/80'
+  if (priority === 'High') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
+  return 'bg-slate-100 text-slate-700 border border-slate-200'
 }

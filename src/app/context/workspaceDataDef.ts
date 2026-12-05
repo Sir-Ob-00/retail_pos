@@ -667,10 +667,12 @@ export interface WorkspaceDataContextValue {
   notifications: AppNotification[]
   notificationSettings: NotificationSettings
   markNotificationRead: (id: string, read?: boolean) => void
-  markAllNotificationsRead: (scope: NotificationScope) => void
+  markAllNotificationsRead: (scope: NotificationScope, ids?: string[]) => void
   toggleNotificationArchive: (id: string) => void
+  archiveReadNotifications: (scope: NotificationScope, ids?: string[]) => number
   toggleNotificationPin: (id: string) => void
-  clearArchivedNotifications: (scope: NotificationScope) => void
+  deleteNotification: (id: string) => void
+  clearArchivedNotifications: (scope: NotificationScope, ids?: string[]) => void
   updateNotificationPreference: (
     scope: NotificationScope,
     category: NotificationCategory,
@@ -680,6 +682,7 @@ export interface WorkspaceDataContextValue {
   updateNotificationSettings: (
     patch: Partial<Pick<NotificationSettings, 'digestFrequency' | 'quietHoursEnabled' | 'quietHoursRange'>>,
   ) => void
+  resetNotificationPreferences: (scope: NotificationScope) => void
 
   // Demo Persistence
   resetDemoData: () => void
