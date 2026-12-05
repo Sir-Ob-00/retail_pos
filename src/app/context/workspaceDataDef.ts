@@ -506,6 +506,7 @@ export interface WorkspaceDataContextValue {
   globalPosConfig: GlobalPosConfig
   supportSessions: SupportAccessSession[]
   flagPlatformTransaction: (txId: string, flag: boolean, reason?: string) => void
+  settlePlatformTransaction: (txId: string) => void
   togglePlatformUserStatus: (userId: string) => void
   addPlatformAdmin: (input: {
     name: string
@@ -586,6 +587,7 @@ export interface WorkspaceDataContextValue {
   }) => PlatformInvoice
   markPlatformInvoicePaid: (invoiceId: string) => void
   voidPlatformInvoice: (invoiceId: string, reason: string) => void
+  sendInvoiceReminder: (invoiceId: string) => void
   extendPlatformTrial: (businessId: string, days: number, reason: string) => void
   updateSubscriptionPlanConfig: (
     planId: SubscriptionPlanId,

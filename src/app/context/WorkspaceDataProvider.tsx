@@ -2633,6 +2633,19 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const sendInvoiceReminder = (invoiceId: string) => {
+    const target = ws.platformInvoices.find((inv) => inv.id === invoiceId)
+    if (!target) return
+    const biz = ws.platformBusinesses.find((b) => b.id === target.businessId)
+    logAudit({
+      category: 'Platform',
+      action: 'Payment Reminder Sent',
+      summary: `Sent payment reminder for ${target.id} (${target.currency} ${target.amount.toFixed(2)}) to ${biz?.ownerEmail || target.businessName}`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
   const extendPlatformTrial = (businessId: string, days: number, reason: string) => {
     const target = ws.platformBusinesses.find((b) => b.id === businessId)
     if (!target) return
@@ -2734,6 +2747,26 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       branchName: 'Platform Console',
       entityRef: target.reference,
       details: reason,
+    })
+  }
+
+  const settlePlatformTransaction: WorkspaceDataContextValue['settlePlatformTransaction'] = (
+    txId,
+  ) => {
+    const target = ws.platformTransactions.find((t) => t.id === txId)
+    if (!target || target.settlementStatus === 'Settled') return
+    setWs((prev) => ({
+      ...prev,
+      platformTransactions: prev.platformTransactions.map((t) =>
+        t.id === txId ? { ...t, settlementStatus: 'Settled' } : t,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Transaction Settled',
+      summary: `Reconciled settlement for ${target.reference} (${target.currency} ${target.amount.toFixed(2)} · ${target.businessName})`,
+      branchName: 'Platform Console',
+      entityRef: target.reference,
     })
   }
 
@@ -3259,6 +3292,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         globalPosConfig: ws.globalPosConfig,
         supportSessions: ws.supportSessions,
         flagPlatformTransaction,
+        settlePlatformTransaction,
         togglePlatformUserStatus,
         addPlatformAdmin,
         updatePlatformAdmin,
@@ -3284,6 +3318,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         issuePlatformInvoice,
         markPlatformInvoicePaid,
         voidPlatformInvoice,
+        sendInvoiceReminder,
         extendPlatformTrial,
         updateSubscriptionPlanConfig,
         updatePlatformSettings,

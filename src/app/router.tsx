@@ -45,7 +45,6 @@ import PlatformAnnouncementsPage from '../features/platform/pages/PlatformAnnoun
 import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
 import PlatformCompaniesPage from '../features/platform/pages/PlatformCompaniesPage'
 import PlatformConsolePage from '../features/platform/pages/PlatformConsolePage'
-import PlatformGatewaysPage from '../features/platform/pages/PlatformGatewaysPage'
 import PlatformIntegrationsPage from '../features/platform/pages/PlatformIntegrationsPage'
 import PlatformPlansPage from '../features/platform/pages/PlatformPlansPage'
 import PlatformReportsPage from '../features/platform/pages/PlatformReportsPage'
@@ -453,14 +452,6 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <PlatformTransactionsPage />
-              </DashboardLayout>
-            }
-          />
-          <Route
-            path="/platform/gateways"
-            element={
-              <DashboardLayout>
-                <PlatformGatewaysPage />
               </DashboardLayout>
             }
           />

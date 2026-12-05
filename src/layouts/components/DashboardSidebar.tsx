@@ -131,11 +131,6 @@ export function DashboardSidebar({
                 icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
               },
               {
-                name: 'Payment Gateways',
-                href: '/platform/gateways',
-                icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,
-              },
-              {
                 name: 'Subscriptions & Billing',
                 href: '/platform/subscriptions',
                 icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,

@@ -249,8 +249,8 @@ export function PlatformReportsPage() {
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
               Payment Methods
             </h2>
-            <Link to="/platform/gateways" className="text-xs font-semibold text-primary hover:underline">
-              Gateways &rarr;
+            <Link to="/platform/transactions" className="text-xs font-semibold text-primary hover:underline">
+              Transactions &rarr;
             </Link>
           </div>
           <div className="h-56 w-full min-w-0">

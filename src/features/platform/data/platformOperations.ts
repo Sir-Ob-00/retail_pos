@@ -59,7 +59,7 @@ export const PLATFORM_ADMIN_ROLE_META: Record<
   },
   'Billing Staff': {
     summary: 'Manages SaaS subscriptions, manual invoices, payment settlements, and promo coupons.',
-    permissions: ['Issue & mark invoices paid', 'Manage plans & pricing', 'Create & toggle coupons', 'View payment gateways & reports'],
+    permissions: ['Issue & mark invoices paid', 'Manage plans & pricing', 'Create & toggle coupons', 'View transactions & reports'],
   },
   'Support Staff': {
     summary: 'Assists merchants via timed support access, terminal diagnostics, and status monitoring.',
