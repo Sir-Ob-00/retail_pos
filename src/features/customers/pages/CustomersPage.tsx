@@ -4,10 +4,41 @@ import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
-import { DownloadIcon, PlusIcon, SearchIcon } from '../../../shared/ui/icons'
+import {
+  DownloadIcon,
+  EyeIcon,
+  PlusIcon,
+  SearchIcon,
+  ShoppingCartIcon,
+  XIcon,
+} from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
 import { useSales } from '../../sales/context/useSales'
 import { formatMoney } from '../../sales/data/mockSales'
+
+type CustomerTypeFilter = 'all' | 'business' | 'individual'
+type BuyerActivityFilter = 'all' | 'active' | 'inactive'
+type CustomerSortBy = 'spend' | 'orders' | 'name' | 'newest'
+
+function PencilSvg({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.75}
+      stroke="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"
+      />
+    </svg>
+  )
+}
 
 export function CustomersPage() {
   const location = useLocation()
@@ -17,17 +48,25 @@ export function CustomersPage() {
   const { customers } = useWorkspaceData()
   const { sales } = useSales()
   const currency = session?.activeBusiness.currency || 'GHS'
+  const canExport = can(session?.activeBusiness.role, 'export')
 
+  const [typeFilter, setTypeFilter] = useState<CustomerTypeFilter>('all')
+  const [activityFilter, setActivityFilter] = useState<BuyerActivityFilter>('all')
+  const [sortBy, setSortBy] = useState<CustomerSortBy>('spend')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
-  const [feedback, setFeedback] = useState<string | null>(navNotice)
+  const [feedback, setFeedback] = useState<{
+    variant: 'success' | 'danger'
+    message: string
+  } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
-  // Enrich each customer with live sales count & spend
+  // Enrich each customer with currency-scoped live sales count & spend
   const enriched = useMemo(() => {
+    const currencySales = sales.filter((s) => (s.currency || 'GHS') === currency)
     return customers.map((customer) => {
       const cleanPhone = customer.phone?.replace(/\s+/g, '')
-      const matchingSales = sales.filter((s) => {
+      const matchingSales = currencySales.filter((s) => {
         if (s.customerName && s.customerName.toLowerCase() === customer.name.toLowerCase()) {
           return true
         }
@@ -43,34 +82,80 @@ export function CustomersPage() {
       const lastSale = matchingSales[0]
       return {
         ...customer,
+        isBusiness: Boolean(customer.company?.trim()),
         orderCount: matchingSales.length,
         totalSpent,
         lastPurchase: lastSale ? `${lastSale.dateLabel}, ${lastSale.time}` : '—',
       }
     })
-  }, [customers, sales])
+  }, [customers, sales, currency])
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    if (!q) return enriched
-    return enriched.filter((c) =>
-      [c.name, c.phone || '', c.email || '', c.company || ''].join(' ').toLowerCase().includes(q),
-    )
-  }, [enriched, searchQuery])
+    const matches = enriched.filter((c) => {
+      if (typeFilter === 'business' && !c.isBusiness) return false
+      if (typeFilter === 'individual' && c.isBusiness) return false
+      if (activityFilter === 'active' && c.orderCount === 0) return false
+      if (activityFilter === 'inactive' && c.orderCount > 0) return false
+      if (!q) return true
+      return [c.name, c.phone || '', c.email || '', c.company || '']
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    })
+
+    return [...matches].sort((a, b) => {
+      if (sortBy === 'spend') return b.totalSpent - a.totalSpent || b.orderCount - a.orderCount
+      if (sortBy === 'orders') return b.orderCount - a.orderCount || b.totalSpent - a.totalSpent
+      if (sortBy === 'name') return a.name.localeCompare(b.name)
+      return b.createdAt.localeCompare(a.createdAt)
+    })
+  }, [enriched, typeFilter, activityFilter, sortBy, searchQuery])
+
+  const hasFilters =
+    typeFilter !== 'all' ||
+    activityFilter !== 'all' ||
+    sortBy !== 'spend' ||
+    searchQuery.trim() !== ''
+
+  const resetFilters = () => {
+    setTypeFilter('all')
+    setActivityFilter('all')
+    setSortBy('spend')
+    setSearchQuery('')
+    setCurrentPage(1)
+  }
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   const totalSpend = enriched.reduce((sum, c) => sum + c.totalSpent, 0)
-  const businessCount = enriched.filter((c) => Boolean(c.company)).length
+  const businessCount = enriched.filter((c) => c.isBusiness).length
   const activeBuyers = enriched.filter((c) => c.orderCount > 0).length
 
   const handleExportCsv = () => {
+    if (!canExport) {
+      setFeedback({
+        variant: 'danger',
+        message: 'Customer directory exports require a manager or owner role.',
+      })
+      return
+    }
     downloadCsvFile(`customers_${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Name', 'Company', 'Phone', 'Email', 'Orders', `Total Spent (${currency})`, 'Last Purchase'],
+      [
+        'Name',
+        'Type',
+        'Company',
+        'Phone',
+        'Email',
+        'Orders',
+        `Total Spent (${currency})`,
+        'Last Purchase',
+      ],
       ...filtered.map((c) => [
         c.name,
+        c.isBusiness ? 'Business' : 'Individual',
         c.company || '',
         c.phone || '',
         c.email || '',
@@ -79,26 +164,37 @@ export function CustomersPage() {
         c.lastPurchase,
       ]),
     ])
-    setFeedback(`Exported ${filtered.length} customer records to CSV.`)
+    setFeedback({
+      variant: 'success',
+      message: `Exported ${filtered.length} customer record${filtered.length === 1 ? '' : 's'} to CSV.`,
+    })
   }
 
   return (
     <div className="space-y-5 pb-10">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-          Customers
-        </h1>
+        <div>
+          <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
+            Customers
+          </h1>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Track buyer profiles, repeat spend, and start pre-filled sales from your directory
+          </p>
+        </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink hover:bg-app transition cursor-pointer"
-          >
-            <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
-            <span>Export CSV</span>
-          </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {canExport && (
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink hover:bg-app disabled:opacity-45 transition cursor-pointer whitespace-nowrap"
+            >
+              <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <Link
             to="/customers/new"
             className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-3.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition whitespace-nowrap"
@@ -110,51 +206,131 @@ export function CustomersPage() {
       </div>
 
       {feedback && (
-        <Alert variant="success" onDismiss={() => setFeedback(null)} className="text-sm">
-          {feedback}
+        <Alert variant={feedback.variant} onDismiss={() => setFeedback(null)} className="text-sm">
+          {feedback.message}
         </Alert>
       )}
 
-      {/* 4 Clean KPI Cards */}
+      {/* 4 Uniform White Clickable KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Total Customers</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
             {customers.length}
           </p>
           <p className="mt-1 text-xs text-ink-muted">Saved directory profiles</p>
-        </div>
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setTypeFilter((cur) => (cur === 'business' ? 'all' : 'business'))
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Business Clients</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
             {businessCount}
           </p>
           <p className="mt-1 text-xs text-ink-muted">Corporate &amp; institutional</p>
-        </div>
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSortBy('spend')
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Tracked Spend</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-primary tabular-nums truncate">
             {currency} {formatMoney(totalSpend)}
           </p>
           <p className="mt-1 text-xs text-ink-muted">Linked POS receipts</p>
-        </div>
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActivityFilter((cur) => (cur === 'active' ? 'all' : 'active'))
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Active Buyers</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
             {activeBuyers}
           </p>
-          <p className="mt-1 text-xs text-emerald-800/80">With completed orders</p>
-        </div>
+          <p className="mt-1 text-xs text-ink-muted">With completed orders</p>
+        </button>
       </div>
 
       {/* Customers Directory Table */}
       <section className="rounded-xl border border-divider bg-surface overflow-hidden">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between border-b border-divider px-4 py-3">
-          <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-            Customer Directory ({filtered.length})
-          </h2>
+        {/* Filters + Search Toolbar */}
+        <div className="px-4 py-3.5 border-b border-divider flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter customers by type"
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value as CustomerTypeFilter)
+                setCurrentPage(1)
+              }}
+              className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
+            >
+              <option value="all">All Types</option>
+              <option value="business">Business</option>
+              <option value="individual">Individual</option>
+            </select>
 
-          <div className="relative w-full sm:w-64">
+            <select
+              aria-label="Filter customers by activity"
+              value={activityFilter}
+              onChange={(e) => {
+                setActivityFilter(e.target.value as BuyerActivityFilter)
+                setCurrentPage(1)
+              }}
+              className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
+            >
+              <option value="all">All Activity</option>
+              <option value="active">Active Buyers</option>
+              <option value="inactive">No Orders Yet</option>
+            </select>
+
+            <select
+              aria-label="Sort customers"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as CustomerSortBy)
+                setCurrentPage(1)
+              }}
+              className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
+            >
+              <option value="spend">Sort: Highest Spend</option>
+              <option value="orders">Sort: Most Orders</option>
+              <option value="name">Sort: Name A–Z</option>
+              <option value="newest">Sort: Newest</option>
+            </select>
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="h-8.5 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-selected/40 transition cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="relative w-full xl:w-64">
             <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
             <input
               type="text"
@@ -164,26 +340,137 @@ export function CustomersPage() {
                 setSearchQuery(e.target.value)
                 setCurrentPage(1)
               }}
-              className="h-9 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-3 text-xs sm:text-sm text-ink placeholder:text-xs focus:border-primary focus:outline-none"
+              className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-8 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('')
+                  setCurrentPage(1)
+                }}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <XIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Cards */}
+        <div className="divide-y divide-divider/60 md:hidden">
           {paginated.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              No customers match your search.
-            </p>
+            <div className="px-4 py-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-ink">No customers match your filters</p>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-primary hover:bg-app cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
           ) : (
-            <table className="w-full min-w-[680px] text-left text-xs sm:text-sm">
+            paginated.map((c) => (
+              <div key={c.id} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Link
+                        to={`/customers/${c.id}`}
+                        className="font-semibold text-ink text-sm hover:text-primary hover:underline truncate"
+                      >
+                        {c.name}
+                      </Link>
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          c.isBusiness
+                            ? 'bg-selected/60 text-primary border border-primary/20'
+                            : 'bg-app text-ink-muted border border-divider'
+                        }`}
+                      >
+                        {c.isBusiness ? 'Business' : 'Individual'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-ink-muted truncate mt-0.5">
+                      {c.company || c.phone || c.email || '—'}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 tabular-nums">
+                    <div className="font-bold text-ink text-sm">
+                      {currency} {formatMoney(c.totalSpent)}
+                    </div>
+                    <div className="text-[11px] text-ink-muted">
+                      {c.orderCount} {c.orderCount === 1 ? 'order' : 'orders'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-ink-muted truncate">
+                    Last: {c.lastPurchase}
+                  </span>
+                  <div className="inline-flex items-center gap-1">
+                    <Link
+                      to={`/customers/${c.id}`}
+                      title={`View ${c.name}`}
+                      aria-label={`View ${c.name}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary"
+                    >
+                      <EyeIcon className="h-4 w-4" />
+                    </Link>
+                    <Link
+                      to={`/customers/${c.id}/edit`}
+                      title={`Edit ${c.name}`}
+                      aria-label={`Edit ${c.name}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary"
+                    >
+                      <PencilSvg className="h-4 w-4" />
+                    </Link>
+                    <Link
+                      to={`/pos?customer=${encodeURIComponent(c.id)}`}
+                      title={`Start POS sale for ${c.name}`}
+                      aria-label={`New sale for ${c.name}`}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary"
+                    >
+                      <ShoppingCartIcon className="h-4 w-4" />
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          {paginated.length === 0 ? (
+            <div className="px-4 py-10 text-center space-y-2">
+              <p className="text-sm font-semibold text-ink">No customers match your filters</p>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-primary hover:bg-app cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <table className="w-full min-w-[720px] text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   <th className="px-4 py-2.5">Customer</th>
+                  <th className="px-3 py-2.5">Type</th>
                   <th className="px-3 py-2.5">Contact</th>
                   <th className="px-3 py-2.5 text-center">Orders</th>
                   <th className="px-3 py-2.5 text-right">Total Spent</th>
                   <th className="px-3 py-2.5">Last Purchase</th>
-                  <th className="px-4 py-2.5 text-right">Action</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
@@ -197,6 +484,17 @@ export function CustomersPage() {
                         {c.name}
                       </Link>
                       {c.company && <div className="text-xs text-ink-muted">{c.company}</div>}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          c.isBusiness
+                            ? 'bg-selected/60 text-primary border border-primary/20'
+                            : 'bg-app text-ink-muted border border-divider'
+                        }`}
+                      >
+                        {c.isBusiness ? 'Business' : 'Individual'}
+                      </span>
                     </td>
                     <td className="px-3 py-3">
                       <div className="text-ink tabular-nums">{c.phone || '—'}</div>
@@ -212,18 +510,30 @@ export function CustomersPage() {
                       {c.lastPurchase}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
                         <Link
                           to={`/customers/${c.id}`}
-                          className="inline-flex h-8 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-primary hover:bg-selected/50 transition"
+                          title={`View profile for ${c.name}`}
+                          aria-label={`View ${c.name}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition"
                         >
-                          View
+                          <EyeIcon className="h-4 w-4" />
                         </Link>
                         <Link
                           to={`/customers/${c.id}/edit`}
-                          className="inline-flex h-8 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
+                          title={`Edit ${c.name}`}
+                          aria-label={`Edit ${c.name}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition"
                         >
-                          Edit
+                          <PencilSvg className="h-4 w-4" />
+                        </Link>
+                        <Link
+                          to={`/pos?customer=${encodeURIComponent(c.id)}`}
+                          title={`Start POS sale for ${c.name}`}
+                          aria-label={`New sale for ${c.name}`}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition"
+                        >
+                          <ShoppingCartIcon className="h-4 w-4" />
                         </Link>
                       </div>
                     </td>

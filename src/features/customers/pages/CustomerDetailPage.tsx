@@ -12,6 +12,7 @@ import {
   PrinterIcon,
   SearchIcon,
   ShoppingCartIcon,
+  XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
@@ -35,6 +36,7 @@ export function CustomerDetailPage() {
 
   const currency = session?.activeBusiness.currency || 'GHS'
   const canRefund = can(session?.activeBusiness.role, 'refund')
+  const canExport = can(session?.activeBusiness.role, 'export')
   const customer = customers.find((c) => c.id === id)
 
   const [purchaseTab, setPurchaseTab] = useState<PurchaseTab>('all')
@@ -52,6 +54,7 @@ export function CustomerDetailPage() {
     if (!customer) return []
     const cleanPhone = customer.phone?.replace(/\s+/g, '')
     return sales.filter((s) => {
+      if ((s.currency || 'GHS') !== currency) return false
       if (s.customerName && s.customerName.toLowerCase() === customer.name.toLowerCase()) {
         return true
       }
@@ -60,7 +63,7 @@ export function CustomerDetailPage() {
       }
       return false
     })
-  }, [customer, sales])
+  }, [customer, sales, currency])
 
   // Aggregated products bought by this customer (useful for warranty & B2B repeat orders)
   const purchasedProducts = useMemo(() => {
@@ -263,21 +266,26 @@ export function CustomerDetailPage() {
             </h1>
             <p className="text-xs text-ink-muted truncate">
               {customer.company ? `${customer.company} · ` : ''}
-              Customer since {new Date(customer.createdAt).toLocaleDateString()}
+              Customer since{' '}
+              {Number.isNaN(Date.parse(customer.createdAt))
+                ? customer.createdAt
+                : new Date(customer.createdAt).toLocaleDateString()}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={customerSales.length === 0}
-            onClick={handleExportPurchases}
-            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app disabled:opacity-45 transition cursor-pointer"
-          >
-            <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
-            <span>Export CSV</span>
-          </button>
+          {canExport && (
+            <button
+              type="button"
+              disabled={customerSales.length === 0}
+              onClick={handleExportPurchases}
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app disabled:opacity-45 transition cursor-pointer"
+            >
+              <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Export CSV</span>
+            </button>
+          )}
           <Link
             to={`/customers/${customer.id}/edit`}
             className="inline-flex items-center h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
@@ -285,7 +293,7 @@ export function CustomerDetailPage() {
             Edit Profile
           </Link>
           <Link
-            to="/pos"
+            to={`/pos?customer=${encodeURIComponent(customer.id)}`}
             className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
           >
             <ShoppingCartIcon className="h-3.5 w-3.5" />
@@ -300,9 +308,9 @@ export function CustomerDetailPage() {
         </Alert>
       )}
 
-      {/* 4 Executive KPI Cards */}
+      {/* 4 Uniform White Executive KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5 min-w-0">
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <p className="text-sm sm:text-base font-bold text-black">Total Spent</p>
           <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-primary tabular-nums truncate">
             {currency} {formatMoney(totalSpent)}
@@ -406,7 +414,13 @@ export function CustomerDetailPage() {
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-app overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-primary"
+                          className={`h-full rounded-full ${
+                            t.method === 'Card'
+                              ? 'bg-emerald-600'
+                              : t.method === 'Mobile Money'
+                                ? 'bg-sky-600'
+                                : 'bg-primary'
+                          }`}
                           style={{ width: `${Math.min(100, t.pct)}%` }}
                         />
                       </div>
@@ -521,8 +535,21 @@ export function CustomerDetailPage() {
                 setSearchQuery(e.target.value)
                 setCurrentPage(1)
               }}
-              className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-3 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+              className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-8 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('')
+                  setCurrentPage(1)
+                }}
+                aria-label="Clear search"
+                className="absolute right-2 top-[calc(50%-4px)] -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <XIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -533,7 +560,7 @@ export function CustomerDetailPage() {
                 No purchases match this filter for {customer.name}.
               </p>
               <Link
-                to="/pos"
+                to={`/pos?customer=${encodeURIComponent(customer.id)}`}
                 className="inline-flex items-center gap-1.5 h-8.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary"
               >
                 Create a Sale at POS

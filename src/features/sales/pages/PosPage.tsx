@@ -1,6 +1,6 @@
 import { completeSaleWithReceipt } from '../lib/completeSale'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { STAFF_AVATARS } from '../../../shared/lib/productImages'
 import { Alert } from '../../../shared/ui/Alert'
@@ -153,9 +153,14 @@ export function PosPage() {
 
 function PosWorkspace() {
   const { session, user } = useAuth()
+  const [searchParams] = useSearchParams()
   const { settings } = useSettings()
   const { products, addSale, reprintSale, activeShift } = useSales()
   const { subscription, isCheckoutBlocked, customers, upsertCustomerFromSale } = useWorkspaceData()
+  const prefillCustomerId = searchParams.get('customer')
+  const prefillCustomer = prefillCustomerId
+    ? customers.find((c) => c.id === prefillCustomerId)
+    : undefined
   const [checkoutError, setCheckoutError] = useState('')
 
   const activeBusiness = session?.activeBusiness
@@ -193,9 +198,9 @@ function PosWorkspace() {
   const [showVoidApproval, setShowVoidApproval] = useState(false)
   const [tender, setTender] = useState<PaymentTender>('Cash')
   const [tenderedInput, setTenderedInput] = useState('')
-  const [customerName, setCustomerName] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('')
-  const [showCustomerFields, setShowCustomerFields] = useState(false)
+  const [customerName, setCustomerName] = useState(() => prefillCustomer?.name || '')
+  const [customerPhone, setCustomerPhone] = useState(() => prefillCustomer?.phone || '')
+  const [showCustomerFields, setShowCustomerFields] = useState(() => Boolean(prefillCustomer))
   const [showSaleApprovalAlert, setShowSaleApprovalAlert] = useState(false)
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false)
   const [showSyncControls, setShowSyncControls] = useState(false)
