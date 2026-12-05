@@ -1432,6 +1432,37 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     return nextStatus
   }
 
+  const deleteProduct: WorkspaceDataContextValue['deleteProduct'] = (id) => {
+    const existing = demoState.products.find((p) => p.id === id)
+    if (!existing) throw new Error('Product not found.')
+    demoMutate((current, acting) => {
+      requireCapability(acting.role, 'catalogue.write')
+      const nextBaskets = Object.fromEntries(
+        Object.entries(current.baskets).map(([key, basket]) => [
+          key,
+          { ...basket, items: basket.items.filter((item) => item.product.id !== id) },
+        ]),
+      )
+      return {
+        ...current,
+        products: current.products.filter((p) => p.id !== id),
+        balances: current.balances.filter((b) => b.productId !== id),
+        baskets: nextBaskets,
+        tills: current.tills.map((t) => ({
+          ...t,
+          catalogue: t.catalogue.filter((p) => p.id !== id),
+        })),
+      }
+    })
+    logAudit({
+      category: 'Catalogue',
+      action: 'Product Deleted',
+      summary: `Deleted product "${existing.name}" (${existing.sku}) from catalogue`,
+      branchName: 'All Branches',
+      entityRef: existing.sku || id,
+    })
+  }
+
   const importProductsBatch: WorkspaceDataContextValue['importProductsBatch'] = (items, mode = 'create') => {
     const created: CatalogueItem[] = []
     const sessionBranches = session?.activeBusiness.branches ?? []
@@ -3432,6 +3463,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         addProduct,
         updateProduct,
         toggleProductStatus,
+        deleteProduct,
         importSampleCsv,
         importProductsBatch,
         balances,

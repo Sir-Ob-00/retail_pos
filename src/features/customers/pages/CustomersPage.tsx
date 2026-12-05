@@ -418,7 +418,7 @@ export function CustomersPage() {
                       to={`/customers/${c.id}`}
                       title={`View ${c.name}`}
                       aria-label={`View ${c.name}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
                     >
                       <EyeIcon className="h-4 w-4" />
                     </Link>
@@ -426,7 +426,7 @@ export function CustomersPage() {
                       to={`/customers/${c.id}/edit`}
                       title={`Edit ${c.name}`}
                       aria-label={`Edit ${c.name}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200/80 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 transition"
                     >
                       <PencilSvg className="h-4 w-4" />
                     </Link>
@@ -434,7 +434,7 @@ export function CustomersPage() {
                       to={`/pos?customer=${encodeURIComponent(c.id)}`}
                       title={`Start POS sale for ${c.name}`}
                       aria-label={`New sale for ${c.name}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 transition"
                     >
                       <ShoppingCartIcon className="h-4 w-4" />
                     </Link>
@@ -515,7 +515,7 @@ export function CustomersPage() {
                           to={`/customers/${c.id}`}
                           title={`View profile for ${c.name}`}
                           aria-label={`View ${c.name}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
                         >
                           <EyeIcon className="h-4 w-4" />
                         </Link>
@@ -523,7 +523,7 @@ export function CustomersPage() {
                           to={`/customers/${c.id}/edit`}
                           title={`Edit ${c.name}`}
                           aria-label={`Edit ${c.name}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200/80 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 transition"
                         >
                           <PencilSvg className="h-4 w-4" />
                         </Link>
@@ -531,7 +531,7 @@ export function CustomersPage() {
                           to={`/pos?customer=${encodeURIComponent(c.id)}`}
                           title={`Start POS sale for ${c.name}`}
                           aria-label={`New sale for ${c.name}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 transition"
                         >
                           <ShoppingCartIcon className="h-4 w-4" />
                         </Link>

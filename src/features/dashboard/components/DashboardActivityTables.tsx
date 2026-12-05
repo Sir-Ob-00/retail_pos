@@ -343,7 +343,7 @@ export function DashboardActivityTables({
                           to={`/inventory/receive?item=${item.id}`}
                           title={`Restock ${item.productName}`}
                           aria-label={`Restock ${item.productName}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary hover:bg-app transition"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 transition"
                         >
                           <PlusIcon className="h-4 w-4" />
                         </Link>
@@ -533,7 +533,7 @@ export function DashboardActivityTables({
                           to={`/customers/${c.id}`}
                           title={`View ${c.name}`}
                           aria-label={`View profile for ${c.name}`}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-primary hover:bg-app transition"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
                         >
                           <EyeIcon className="h-4 w-4" />
                         </Link>

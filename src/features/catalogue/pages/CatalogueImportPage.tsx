@@ -129,7 +129,7 @@ export function CatalogueImportPage() {
   }
 
   return (
-    <div className="space-y-4 pb-8 max-w-4xl">
+    <div className="space-y-5 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
@@ -271,9 +271,9 @@ export function CatalogueImportPage() {
                     <tr key={row.rowNumber} className={ok ? 'bg-surface' : 'bg-rose-50/45'}>
                       <td className="py-2.5 px-4 font-mono text-xs text-ink-muted">#{row.rowNumber}</td>
                       <td className="py-2.5 px-3">
-                        <div className="font-semibold text-ink">{row.name || 'â€”'}</div>
+                        <div className="font-semibold text-ink">{row.name || '—'}</div>
                         <div className="font-mono text-[11px] text-ink-muted">
-                          {row.sku || 'â€”'} Â· {row.barcode}
+                          {row.sku || '—'} · {row.barcode}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-xs text-ink">{row.category} / {row.unit}</td>
@@ -290,7 +290,7 @@ export function CatalogueImportPage() {
                         ) : (
                           <div className="space-y-0.5 text-[11px] font-medium text-rose-700">
                             {row.errors.map((err) => (
-                              <div key={err}>â€¢ {err}</div>
+                              <div key={err}>• {err}</div>
                             ))}
                           </div>
                         )}

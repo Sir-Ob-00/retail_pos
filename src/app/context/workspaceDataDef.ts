@@ -398,6 +398,7 @@ export interface WorkspaceDataContextValue {
   addProduct: (input: Omit<CatalogueItem, 'id' | 'status'>) => CatalogueItem
   updateProduct: (id: string, input: Partial<CatalogueItem>) => void
   toggleProductStatus: (id: string) => 'Active' | 'Retired'
+  deleteProduct: (id: string) => void
   importSampleCsv: () => void
   importProductsBatch: (items: Omit<CatalogueItem, 'id' | 'status'>[], mode?: 'create' | 'update') => CatalogueItem[]
 

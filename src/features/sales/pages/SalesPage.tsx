@@ -922,7 +922,7 @@ function SalesWorkspace() {
                           <button
                             type="button"
                             onClick={() => handleOpenSale(sale, 'details')}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition cursor-pointer"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition cursor-pointer"
                             title="View details"
                             aria-label={`Inspect ${sale.id}`}
                           >
@@ -932,7 +932,7 @@ function SalesWorkspace() {
                           <button
                             type="button"
                             onClick={() => handleReprint(sale)}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition cursor-pointer"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-violet-200/80 bg-violet-50 text-violet-700 hover:bg-violet-100 hover:border-violet-300 transition cursor-pointer"
                             title="Print receipt"
                             aria-label={`Reprint ${sale.id}`}
                           >
@@ -943,8 +943,8 @@ function SalesWorkspace() {
                             <button
                               type="button"
                               onClick={() => handleApproveReview(sale)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-orange-200 bg-orange-50 text-orange-800 hover:bg-orange-100 transition cursor-pointer"
-                              title="Review flagged offline sale"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-200/80 bg-amber-50 text-amber-800 hover:bg-amber-100 hover:border-amber-300 transition cursor-pointer"
+                              title="Verify & confirm sale"
                               aria-label={`Review ${sale.id}`}
                             >
                               <AlertTriangleIcon className="h-4 w-4" />
@@ -955,7 +955,7 @@ function SalesWorkspace() {
                             <button
                               type="button"
                               onClick={() => setRefundTargetId(sale.id)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-rose-300 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200/80 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition cursor-pointer"
                               title={
                                 canRequestRefund && !canRefund
                                   ? 'Request refund approval'

@@ -61,8 +61,34 @@ function ProductFormWorkspace() {
   const [image, setImage] = useState<string>(existing?.image || '/images/products/generic-product.svg')
   const [error, setError] = useState<string | null>(null)
 
+  if (id && !existing) {
+    return (
+      <div className="space-y-4 pb-10">
+        <Alert variant="warning">Product not found.</Alert>
+        <Link
+          to="/catalogue"
+          className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition"
+        >
+          <ArrowLeftIcon className="h-4 w-4" />
+          <span>Back to Catalogue</span>
+        </Link>
+      </div>
+    )
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    const trimmedSku = sku.trim().toUpperCase()
+    const duplicateSku = trimmedSku
+      ? catalogue.find(
+          (i) => i.sku.trim().toUpperCase() === trimmedSku && i.id !== existing?.id,
+        )
+      : undefined
+    if (duplicateSku) {
+      setError(`SKU ${trimmedSku} is already assigned to ${duplicateSku.name}.`)
+      return
+    }
+
     const trimmedBarcode = barcode.trim()
     const duplicate = catalogue.find(
       (i) => i.barcode === trimmedBarcode && i.id !== existing?.id,
@@ -312,22 +338,36 @@ function ProductFormWorkspace() {
         </div>
 
         {/* Live Card Preview */}
-        <div className="lg:col-span-4 rounded-xl border border-primary/20 bg-surface p-5 shadow-2xs space-y-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-primary">POS Preview</div>
+        <div className="lg:col-span-4 lg:sticky top-4 rounded-xl border border-divider bg-surface p-5 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+              POS Card Preview
+            </span>
+            <span className="rounded-full bg-app border border-divider px-2 py-0.5 text-[10px] font-semibold text-ink-muted">
+              {category || 'Category'} / {unit || 'Each'}
+            </span>
+          </div>
           <div className="overflow-hidden rounded-xl border border-divider bg-surface">
             <div className="relative h-44 w-full bg-app">
               <img src={image} alt={name || 'Product'} className="h-full w-full object-cover" />
-              <span className="absolute bottom-2.5 left-2.5 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-bold text-white">
-                {stock || 0} left
+              <span
+                className={`absolute bottom-2.5 left-2.5 rounded-md px-2 py-0.5 text-[11px] font-bold text-white ${
+                  trackStock ? 'bg-black/65' : 'bg-sky-700/90'
+                }`}
+              >
+                {trackStock ? `${stock || 0} left` : 'Service'}
               </span>
             </div>
             <div className="p-3.5 space-y-1">
-              <div className="text-xs text-ink-muted">{category}</div>
+              <div className="font-mono text-[11px] text-ink-muted truncate">
+                {sku.trim().toUpperCase() || 'SKU-PREVIEW'}
+              </div>
               <div className="font-semibold text-ink text-sm truncate">
                 {name.trim() || 'Untitled Product'}
               </div>
               <div className="font-heading text-lg font-extrabold text-primary tabular-nums">
                 {currency} {formatMoney(Number.parseFloat(price) || 0)}
+                {unit && unit !== 'Each' ? ` / ${unit}` : ''}
               </div>
             </div>
           </div>

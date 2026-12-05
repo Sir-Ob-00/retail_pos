@@ -657,7 +657,7 @@ export function CustomerDetailPage() {
                           }}
                           title="Inspect receipt"
                           aria-label={`Inspect ${sale.id}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition cursor-pointer"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition cursor-pointer"
                         >
                           <EyeIcon className="h-4 w-4" />
                         </button>
@@ -666,7 +666,7 @@ export function CustomerDetailPage() {
                           onClick={() => handlePrintReceipt(sale)}
                           title="Print receipt"
                           aria-label={`Print ${sale.id}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-primary/40 hover:text-primary transition cursor-pointer"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-violet-200/80 bg-violet-50 text-violet-700 hover:bg-violet-100 hover:border-violet-300 transition cursor-pointer"
                         >
                           <PrinterIcon className="h-4 w-4" />
                         </button>
