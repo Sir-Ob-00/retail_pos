@@ -116,42 +116,38 @@ export function PlatformTransactionsPage() {
 
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Gross Sales Volume</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Total Sales</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
             GHS {formatMoney(totalVolume)}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {filtered.length} matching transactions
+            {filtered.length} transactions
           </p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
           <p className="text-sm font-bold text-black">Success Rate</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums">
             {successRate}%
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {completedCount} completed checkouts
+            {completedCount} completed
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Refunds &amp; Failures</p>
+          <p className="text-sm font-bold text-black">Total Refunds</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {failedOrRefunded.length}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            GHS {formatMoney(failedOrRefunded.reduce((s, t) => s + t.amount, 0))} impacted
+            GHS {formatMoney(failedOrRefunded.reduce((s, t) => s + t.amount, 0))} total
           </p>
         </div>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 ${
-            flaggedCount > 0 ? 'border-amber-200/80 bg-amber-50/35' : 'border-divider bg-surface'
-          }`}
-        >
-          <p className="text-sm font-bold text-black">Flagged for Review</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Flagged</p>
           <p
             className={`mt-2 font-heading text-xl font-extrabold tabular-nums ${
               flaggedCount > 0 ? 'text-amber-800' : 'text-ink'

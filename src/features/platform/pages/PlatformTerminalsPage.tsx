@@ -100,45 +100,39 @@ export function PlatformTerminalsPage() {
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Registered Terminals</p>
+          <p className="text-sm font-bold text-black">Total Terminals</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {platformTerminals.length}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            Across {platformBusinesses.reduce((s, b) => s + b.activeShops, 0)} active branches
+            Across {platformBusinesses.reduce((s, b) => s + b.activeShops, 0)} branches
           </p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Online Now</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Online</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums">
             {onlineCount}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Live heartbeat verified</p>
+          <p className="mt-1 text-xs text-ink-muted">Connected now</p>
         </div>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 ${
-            offlineCount > 0 || totalQueued > 0
-              ? 'border-amber-200/80 bg-amber-50/35'
-              : 'border-divider bg-surface'
-          }`}
-        >
-          <p className="text-sm font-bold text-black">Offline / Queued</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Offline</p>
           <p
             className={`mt-2 font-heading text-xl font-extrabold tabular-nums ${
               offlineCount > 0 ? 'text-amber-800' : 'text-ink'
             }`}
           >
-            {offlineCount} tills
+            {offlineCount}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {totalQueued} pending offline tx
+            {totalQueued} queued sales
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Revoked Devices</p>
+          <p className="text-sm font-bold text-black">Revoked</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {revokedCount}
           </p>

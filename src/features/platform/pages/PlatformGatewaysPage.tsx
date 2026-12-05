@@ -34,31 +34,31 @@ export function PlatformGatewaysPage() {
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Active Rails</p>
+          <p className="text-sm font-bold text-black">Gateways</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {activeCount} / {paymentGateways.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Enabled across merchants</p>
-        </div>
-
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">30-Day Processed</p>
-          <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
-            GHS {formatMoney(totalMonthlyVolume)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">Across all POS payment channels</p>
-        </div>
-
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Avg Success Rate</p>
-          <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums">
-            {avgSuccessRate}%
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">Gateway authorization health</p>
+          <p className="mt-1 text-xs text-ink-muted">Enabled now</p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Webhook Delivery</p>
+          <p className="text-sm font-bold text-black">Total Volume</p>
+          <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
+            GHS {formatMoney(totalMonthlyVolume)}
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">Last 30 days</p>
+        </div>
+
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Success Rate</p>
+          <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums">
+            {avgSuccessRate}%
+          </p>
+          <p className="mt-1 text-xs text-ink-muted">Average rate</p>
+        </div>
+
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Webhooks</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700">
             Healthy
           </p>

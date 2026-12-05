@@ -208,7 +208,7 @@ export function PlatformBusinessDetailPage() {
 
       {/* Quota Utilization & Health Overview */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-primary/25 bg-selected/25 p-4">
+        <div className="rounded-xl border border-divider bg-surface p-4">
           <p className="text-sm font-bold text-black">Monthly Recurring</p>
           <p className="font-heading text-xl font-extrabold text-primary tabular-nums mt-1.5">
             {biz.currency} {formatMoney(biz.mrr)}

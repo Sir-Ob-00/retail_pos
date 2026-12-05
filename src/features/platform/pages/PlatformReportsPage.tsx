@@ -176,39 +176,39 @@ export function PlatformReportsPage() {
 
       {/* 4 BI KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Platform GMV</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Total Sales</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
             GHS {formatMoney(scaledGmv)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Gross POS sales processed</p>
+          <p className="mt-1 text-xs text-ink-muted">All POS sales</p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">SaaS Revenue</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Total Revenue</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums truncate">
             GHS {formatMoney(collectedBilling)}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            MRR GHS {formatMoney(totalMrr)}
+            Monthly GHS {formatMoney(totalMrr)}
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Avg Revenue / Company</p>
+          <p className="text-sm font-bold text-black">Average Revenue</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             GHS {formatMoney(arpu)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">ARPU across {activeCompanies} active</p>
+          <p className="mt-1 text-xs text-ink-muted">Per active company</p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Refund &amp; Fail Rate</p>
+          <p className="text-sm font-bold text-black">Failed Sales</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {issueRate}%
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {refundAndFailCount} of {platformTransactions.length} sampled tx
+            {refundAndFailCount} refunds or failed
           </p>
         </div>
       </div>
@@ -218,9 +218,9 @@ export function PlatformReportsPage() {
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Platform GMV Trajectory
+              Total Sales
             </h2>
-            <span className="text-xs text-ink-muted">GHS sales volume</span>
+            <span className="text-xs text-ink-muted">GHS</span>
           </div>
           <div className="h-56 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
@@ -247,7 +247,7 @@ export function PlatformReportsPage() {
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Volume by Payment Method
+              Payment Methods
             </h2>
             <Link to="/platform/gateways" className="text-xs font-semibold text-primary hover:underline">
               Gateways &rarr;
@@ -278,7 +278,7 @@ export function PlatformReportsPage() {
       <section className="rounded-xl border border-divider bg-surface overflow-hidden">
         <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
           <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-            Top-Performing Companies
+            Top Companies
           </h2>
           <Link to="/platform/companies" className="text-xs font-semibold text-primary hover:underline">
             All companies &rarr;

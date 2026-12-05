@@ -40,15 +40,15 @@ export function PlatformConsolePage() {
   const [notice, setNotice] = useState<string | null>(null)
 
   const totalMrr = platformBusinesses.reduce((sum, b) => sum + b.mrr, 0)
-  const totalArr = totalMrr * 12
+  const monthlyRevenueReceived = platformBusinesses
+    .filter((b) => b.status === 'Active')
+    .reduce((sum, b) => sum + b.mrr, 0)
+  const annualRunRate = monthlyRevenueReceived * 12
   const activeCount = platformBusinesses.filter((b) => b.status === 'Active').length
   const trialCount = platformBusinesses.filter((b) => b.status === 'Trial').length
   const atRiskAccounts = platformBusinesses.filter(
     (b) => b.status === 'Past Due' || b.status === 'Grace Period' || b.status === 'Suspended',
   )
-  const totalShops = platformBusinesses.reduce((sum, b) => sum + b.activeShops, 0)
-  const totalTills = platformBusinesses.reduce((sum, b) => sum + b.activeTills, 0)
-  const onlineTills = platformBusinesses.reduce((sum, b) => sum + b.onlineTills, 0)
   const activeSupportSessions = supportSessions.filter((s) => s.status === 'Active')
 
   const paidInvoices = platformInvoices.filter((i) => i.status === 'Paid')
@@ -194,9 +194,12 @@ export function PlatformConsolePage() {
         </Alert>
       )}
 
-      {/* 6 Executive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+      {/* 4 Executive KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Link
+          to="/platform/companies"
+          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Total Companies</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
             {platformBusinesses.length}
@@ -204,36 +207,39 @@ export function PlatformConsolePage() {
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
             {activeCount} active · {trialCount} trial · {atRiskAccounts.length} at risk
           </p>
-        </div>
+        </Link>
 
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Monthly Recurring</p>
+        <Link
+          to="/platform/subscriptions"
+          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
+        >
+          <p className="text-sm sm:text-base font-bold text-black">Monthly Revenue</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-primary tabular-nums truncate">
-            GHS {formatMoney(totalMrr)}
+            GHS {formatMoney(monthlyRevenueReceived)}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums truncate">
-            ARR GHS {formatMoney(totalArr)}
+            Yearly GHS {formatMoney(annualRunRate)} · {activeCount} active
           </p>
-        </div>
+        </Link>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Collected Revenue</p>
+        <Link
+          to="/platform/subscriptions"
+          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
+        >
+          <p className="text-sm sm:text-base font-bold text-black">Total Revenue</p>
           <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums truncate">
             GHS {formatMoney(collectedTotal)}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {paidInvoices.length} paid invoices · {collectionRate}% collected
+            {paidInvoices.length} paid · {collectionRate}% paid
           </p>
-        </div>
+        </Link>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 min-w-0 ${
-            overdueTotal > 0
-              ? 'border-amber-200/80 bg-amber-50/35'
-              : 'border-divider bg-surface'
-          }`}
+        <Link
+          to="/platform/subscriptions"
+          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Past Due Balance</p>
+          <p className="text-sm sm:text-base font-bold text-black">Unpaid Balance</p>
           <p
             className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums truncate ${
               overdueTotal > 0 ? 'text-amber-800' : 'text-ink'
@@ -242,40 +248,20 @@ export function PlatformConsolePage() {
             GHS {formatMoney(overdueTotal)}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {pastDueInvoices.length} overdue invoice{pastDueInvoices.length === 1 ? '' : 's'}
+            {pastDueInvoices.length} unpaid invoice{pastDueInvoices.length === 1 ? '' : 's'}
           </p>
-        </div>
-
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Fleet Online</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
-            {onlineTills} / {totalTills}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            Tills online across {totalShops} shops
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Support Sessions</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
-            {activeSupportSessions.length}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">
-            {activeSupportSessions.length > 0 ? 'Timed access currently active' : 'No active escalations'}
-          </p>
-        </div>
+        </Link>
       </div>
 
       {/* 4 Live SaaS Analytics Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* 1. MRR Trend */}
+        {/* 1. Revenue Trend */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Platform MRR Growth
+              Monthly Revenue
             </h2>
-            <span className="text-xs text-ink-muted">Last 6 months (GHS)</span>
+            <span className="text-xs text-ink-muted">Last 6 months</span>
           </div>
           <div className="h-52 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
@@ -290,7 +276,7 @@ export function PlatformConsolePage() {
                 <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'MRR']}
+                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Revenue']}
                   contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
                 />
                 <Area
@@ -305,14 +291,14 @@ export function PlatformConsolePage() {
           </div>
         </div>
 
-        {/* 2. Plan Distribution */}
+        {/* 2. Plans */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              MRR by Subscription Tier
+              Plan Revenue
             </h2>
             <Link to="/platform/plans" className="text-xs font-semibold text-primary hover:underline">
-              Manage plans &rarr;
+              Manage &rarr;
             </Link>
           </div>
           <div className="h-52 w-full min-w-0">
@@ -322,7 +308,7 @@ export function PlatformConsolePage() {
                 <XAxis dataKey="plan" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
                 <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'MRR']}
+                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Revenue']}
                   contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
                 />
                 <Bar dataKey="mrr" fill="#0f766e" radius={[6, 6, 0, 0]} maxBarSize={46} />
@@ -331,14 +317,14 @@ export function PlatformConsolePage() {
           </div>
         </div>
 
-        {/* 3. Invoice Collection Status */}
+        {/* 3. Invoices */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Billing &amp; Invoice Status
+              Invoice Status
             </h2>
             <Link to="/platform/subscriptions" className="text-xs font-semibold text-primary hover:underline">
-              Billing ledger &rarr;
+              View all &rarr;
             </Link>
           </div>
           <div className="h-52 w-full min-w-0">
@@ -361,14 +347,14 @@ export function PlatformConsolePage() {
           </div>
         </div>
 
-        {/* 4. Company Lifecycle Breakdown */}
+        {/* 4. Accounts */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 flex flex-col justify-between">
           <div className="flex items-baseline justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Subscription Lifecycle Split
+              Company Status
             </h2>
             <span className="text-xs text-ink-muted tabular-nums">
-              {platformBusinesses.length} total tenants
+              {platformBusinesses.length} companies
             </span>
           </div>
           <div className="space-y-3.5 my-auto">
@@ -397,7 +383,7 @@ export function PlatformConsolePage() {
         <div className="lg:col-span-7 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Attention Required
+              Alerts
             </h2>
             <Link to="/platform/support" className="text-xs font-semibold text-primary hover:underline">
               Support &amp; fleet &rarr;
@@ -466,7 +452,7 @@ export function PlatformConsolePage() {
         <div className="lg:col-span-5 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Platform Services Health
+              Services
             </h2>
             <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
               All Operational
@@ -496,7 +482,7 @@ export function PlatformConsolePage() {
         <section className="rounded-xl border border-divider bg-surface overflow-hidden">
           <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Recent Companies
+              Companies
             </h2>
             <Link to="/platform/companies" className="text-xs font-semibold text-primary hover:underline">
               View all ({platformBusinesses.length}) &rarr;
@@ -509,7 +495,7 @@ export function PlatformConsolePage() {
                   <th className="py-2.5 px-4">Company</th>
                   <th className="py-2.5 px-3">Plan</th>
                   <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-4 text-right">MRR</th>
+                  <th className="py-2.5 px-4 text-right">Monthly</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
@@ -543,7 +529,7 @@ export function PlatformConsolePage() {
         <section className="rounded-xl border border-divider bg-surface overflow-hidden">
           <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Recent SaaS Invoices
+              Invoices
             </h2>
             <Link to="/platform/subscriptions" className="text-xs font-semibold text-primary hover:underline">
               View all ({platformInvoices.length}) &rarr;

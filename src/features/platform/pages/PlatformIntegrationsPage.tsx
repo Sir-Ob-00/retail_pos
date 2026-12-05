@@ -50,27 +50,23 @@ export function PlatformIntegrationsPage() {
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Active API Keys</p>
+          <p className="text-sm font-bold text-black">API Keys</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {activeKeys.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Across connected merchants</p>
+          <p className="mt-1 text-xs text-ink-muted">Active keys</p>
         </div>
 
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">API Calls Today</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">API Calls</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums">
             {totalRequestsToday.toLocaleString()}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Within rate limits</p>
+          <p className="mt-1 text-xs text-ink-muted">Today</p>
         </div>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 ${
-            failedWebhooks > 0 ? 'border-amber-200/80 bg-amber-50/35' : 'border-emerald-200/80 bg-emerald-50/35'
-          }`}
-        >
-          <p className="text-sm font-bold text-black">Failed Webhooks</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Failed</p>
           <p
             className={`mt-2 font-heading text-xl font-extrabold tabular-nums ${
               failedWebhooks > 0 ? 'text-amber-800' : 'text-emerald-700'
@@ -79,12 +75,12 @@ export function PlatformIntegrationsPage() {
             {failedWebhooks}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            {failedWebhooks > 0 ? 'Ready for manual retry' : 'All callbacks delivered'}
+            {failedWebhooks > 0 ? 'Webhooks to retry' : 'All delivered'}
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Active Connectors</p>
+          <p className="text-sm font-bold text-black">Apps</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {enabledIntegrations} / {integrations.length}
           </p>

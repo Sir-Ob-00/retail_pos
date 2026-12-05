@@ -109,16 +109,16 @@ export function PlatformUsersPage() {
           <p className="mt-1 text-xs text-ink-muted">Across {platformBusinesses.length} companies</p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
           <p className="text-sm font-bold text-black">Active Users</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums">
             {activeCount}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Authorized to sign in</p>
+          <p className="mt-1 text-xs text-ink-muted">Signed in recently</p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">MFA Adoption</p>
+          <p className="text-sm font-bold text-black">MFA</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {mfaRate}%
           </p>
@@ -127,11 +127,7 @@ export function PlatformUsersPage() {
           </p>
         </div>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 ${
-            suspendedCount > 0 ? 'border-rose-200/80 bg-rose-50/35' : 'border-divider bg-surface'
-          }`}
-        >
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
           <p className="text-sm font-bold text-black">Suspended</p>
           <p
             className={`mt-2 font-heading text-xl font-extrabold tabular-nums ${

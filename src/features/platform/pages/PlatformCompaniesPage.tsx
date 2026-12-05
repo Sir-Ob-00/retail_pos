@@ -123,21 +123,21 @@ export function PlatformCompaniesPage() {
       {/* Summary Strip */}
       <div className="grid grid-cols-3 gap-3">
         <div className="rounded-xl border border-divider bg-surface p-4">
-          <p className="text-sm font-bold text-black">Matching Companies</p>
+          <p className="text-sm font-bold text-black">Total Companies</p>
           <p className="mt-1.5 font-heading text-xl font-extrabold text-ink tabular-nums">
             {filtered.length}
           </p>
           <p className="text-xs text-ink-muted">{activeCount} active · {trialCount} trial</p>
         </div>
-        <div className="rounded-xl border border-primary/25 bg-selected/25 p-4">
-          <p className="text-sm font-bold text-black">Filtered MRR</p>
+        <div className="rounded-xl border border-divider bg-surface p-4">
+          <p className="text-sm font-bold text-black">Monthly Revenue</p>
           <p className="mt-1.5 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
             GHS {formatMoney(totalMrr)}
           </p>
-          <p className="text-xs text-ink-muted">Recurring monthly value</p>
+          <p className="text-xs text-ink-muted">Recurring total</p>
         </div>
         <div className="rounded-xl border border-divider bg-surface p-4">
-          <p className="text-sm font-bold text-black">Total Active Shops</p>
+          <p className="text-sm font-bold text-black">Total Shops</p>
           <p className="mt-1.5 font-heading text-xl font-extrabold text-ink tabular-nums">
             {filtered.reduce((s, b) => s + b.activeShops, 0)}
           </p>

@@ -54,7 +54,6 @@ export function DashboardSidebar({
     planMaxShops,
     exceptions,
     securityAlerts,
-    resetDemoData,
   } = useWorkspaceData()
 
   const currentRole = session?.activeBusiness.role
@@ -78,14 +77,6 @@ export function DashboardSidebar({
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [isMobileOpen, onCloseMobile])
-
-  const displayName = session?.user.fullName || 'Retail Staff'
-  const userInitials = displayName
-    .split(' ')
-    .map((n) => n[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
 
   const handleLogout = () => {
     logout()
@@ -481,34 +472,8 @@ export function DashboardSidebar({
         })}
       </nav>
 
-      {/* Bottom Footer Section: User Profile & Direct Logout Action */}
-      <div className="shrink-0 pt-3 border-t border-white/10 space-y-2">
-        {!isCollapsed && (
-          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-white/5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary font-heading text-sm font-bold text-white shadow-xs">
-              {userInitials}
-            </div>
-            <div className="flex flex-col min-w-0 flex-1">
-              <span className="text-sm font-bold text-white truncate">
-                {displayName}
-              </span>
-              <span className="text-xs text-divider/75 truncate">
-                {currentRole ? ROLE_LABELS[currentRole] : 'Staff'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={resetDemoData}
-          title="Reset all demo data to initial state"
-          className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-amber-200/90 hover:bg-amber-500/15 hover:text-amber-100 transition cursor-pointer"
-        >
-          <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />
-          {!isCollapsed && <span>Reset Demo Data</span>}
-        </button>
-
+      {/* Bottom Footer Section: Direct Logout Action */}
+      <div className="shrink-0 pt-2.5 border-t border-white/10">
         <button
           type="button"
           onClick={handleLogout}

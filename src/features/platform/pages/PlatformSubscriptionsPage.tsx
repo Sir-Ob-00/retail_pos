@@ -124,8 +124,8 @@ export function PlatformSubscriptionsPage() {
 
       {/* 4 Billing KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Collected Revenue</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Total Revenue</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums truncate">
             GHS {formatMoney(collected)}
           </p>
@@ -134,12 +134,8 @@ export function PlatformSubscriptionsPage() {
           </p>
         </div>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 ${
-            pastDue > 0 ? 'border-amber-200/80 bg-amber-50/35' : 'border-divider bg-surface'
-          }`}
-        >
-          <p className="text-sm font-bold text-black">Past Due Balance</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Unpaid Balance</p>
           <p
             className={`mt-2 font-heading text-xl font-extrabold tabular-nums truncate ${
               pastDue > 0 ? 'text-amber-800' : 'text-ink'
@@ -148,26 +144,26 @@ export function PlatformSubscriptionsPage() {
             GHS {formatMoney(pastDue)}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            {platformInvoices.filter((i) => i.status === 'Past Due').length} overdue invoices
+            {platformInvoices.filter((i) => i.status === 'Past Due').length} unpaid invoices
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Pending Invoices</p>
+          <p className="text-sm font-bold text-black">Pending</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums truncate">
             GHS {formatMoney(pending)}
           </p>
           <p className="mt-1 text-xs text-ink-muted">
-            {activePaidCompanies.length} active paid subscriptions
+            {activePaidCompanies.length} active plans
           </p>
         </div>
 
-        <div className="rounded-xl border border-sky-200/80 bg-sky-50/35 p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Active Trials</p>
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+          <p className="text-sm font-bold text-black">Free Trials</p>
           <p className="mt-2 font-heading text-xl font-extrabold text-sky-800 tabular-nums">
             {trialCompanies.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Conversion pipeline</p>
+          <p className="mt-1 text-xs text-ink-muted">Active free trials</p>
         </div>
       </div>
 

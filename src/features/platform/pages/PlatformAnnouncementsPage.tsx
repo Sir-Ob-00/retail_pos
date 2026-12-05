@@ -60,22 +60,22 @@ export function PlatformAnnouncementsPage() {
 
       {/* 3 Summary Cards */}
       <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-4">
-          <p className="text-sm font-bold text-black">Active Broadcasts</p>
+        <div className="rounded-xl border border-divider bg-surface p-4">
+          <p className="text-sm font-bold text-black">Active</p>
           <p className="mt-1.5 font-heading text-xl font-extrabold text-emerald-700 tabular-nums">
             {activeCount}
           </p>
-          <p className="text-xs text-ink-muted">Live in merchant workspaces</p>
+          <p className="text-xs text-ink-muted">Live notices</p>
         </div>
         <div className="rounded-xl border border-divider bg-surface p-4">
           <p className="text-sm font-bold text-black">Scheduled</p>
           <p className="mt-1.5 font-heading text-xl font-extrabold text-ink tabular-nums">
             {scheduledCount}
           </p>
-          <p className="text-xs text-ink-muted">Queued for delivery</p>
+          <p className="text-xs text-ink-muted">Upcoming</p>
         </div>
         <div className="rounded-xl border border-divider bg-surface p-4">
-          <p className="text-sm font-bold text-black">Avg Read Rate</p>
+          <p className="text-sm font-bold text-black">Read Rate</p>
           <p className="mt-1.5 font-heading text-xl font-extrabold text-ink tabular-nums">
             {avgReadRate}%
           </p>
