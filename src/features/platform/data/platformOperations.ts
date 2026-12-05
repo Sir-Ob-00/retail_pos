@@ -22,6 +22,119 @@ export interface PlatformTransaction {
 export type PlatformUserRole = 'Business Owner' | 'Sales Person' | 'Cashier'
 export type PlatformUserStatus = 'Active' | 'Suspended' | 'Invited'
 
+export type PlatformAdminRole =
+  | 'Super Admin'
+  | 'Operations Staff'
+  | 'Billing Staff'
+  | 'Support Staff'
+  | 'Auditor'
+
+export type PlatformAdminStatus = 'Active' | 'Invited' | 'Suspended'
+
+export interface PlatformAdminMember {
+  id: string
+  name: string
+  email: string
+  phone?: string
+  role: PlatformAdminRole
+  department: string
+  mfaEnabled: boolean
+  status: PlatformAdminStatus
+  lastLoginAt: string
+  createdAt: string
+  isRoot?: boolean
+}
+
+export const PLATFORM_ADMIN_ROLE_META: Record<
+  PlatformAdminRole,
+  { summary: string; permissions: string[] }
+> = {
+  'Super Admin': {
+    summary: 'Full unrestricted control over all companies, billing, staff, security, and system settings.',
+    permissions: ['All companies & onboarding', 'Plans, invoices & coupons', 'Manage Super Admins & staff', 'Security, API & backups'],
+  },
+  'Operations Staff': {
+    summary: 'Onboards new companies, manages trials, and oversees platform health and announcements.',
+    permissions: ['Onboard & edit companies', 'Extend trials & feature toggles', 'Publish announcements', 'View reports & audit logs'],
+  },
+  'Billing Staff': {
+    summary: 'Manages SaaS subscriptions, manual invoices, payment settlements, and promo coupons.',
+    permissions: ['Issue & mark invoices paid', 'Manage plans & pricing', 'Create & toggle coupons', 'View payment gateways & reports'],
+  },
+  'Support Staff': {
+    summary: 'Assists merchants via timed support access, terminal diagnostics, and status monitoring.',
+    permissions: ['Grant timed support access', 'Force-sync offline terminals', 'View company details', 'Send merchant notices'],
+  },
+  Auditor: {
+    summary: 'Read-only oversight of audit trails, fraud alerts, and platform financial reports.',
+    permissions: ['Read-only audit logs', 'Review fraud & security alerts', 'Export compliance CSVs', 'No write or delete access'],
+  },
+}
+
+export const INITIAL_PLATFORM_ADMINS: PlatformAdminMember[] = [
+  {
+    id: 'adm_01',
+    name: 'Nii Armah',
+    email: 'superadmin@retailpos.gh',
+    phone: '+233 24 800 1001',
+    role: 'Super Admin',
+    department: 'Executive Platform',
+    mfaEnabled: true,
+    status: 'Active',
+    lastLoginAt: 'Online now',
+    createdAt: '2025-08-01',
+    isRoot: true,
+  },
+  {
+    id: 'adm_02',
+    name: 'Esi Mensah',
+    email: 'esi.mensah@retailpos.gh',
+    phone: '+233 20 712 4402',
+    role: 'Operations Staff',
+    department: 'Merchant Onboarding',
+    mfaEnabled: true,
+    status: 'Active',
+    lastLoginAt: '14 mins ago',
+    createdAt: '2025-10-12',
+  },
+  {
+    id: 'adm_03',
+    name: 'Kwabena Boateng',
+    email: 'kwabena.b@retailpos.gh',
+    phone: '+233 55 330 8910',
+    role: 'Billing Staff',
+    department: 'Revenue & Subscriptions',
+    mfaEnabled: true,
+    status: 'Active',
+    lastLoginAt: '1 hour ago',
+    createdAt: '2026-01-19',
+  },
+  {
+    id: 'adm_04',
+    name: 'Adwoa Owusu',
+    email: 'adwoa.o@retailpos.gh',
+    phone: '+233 27 409 1122',
+    role: 'Support Staff',
+    department: 'Merchant Support',
+    mfaEnabled: true,
+    status: 'Active',
+    lastLoginAt: '28 mins ago',
+    createdAt: '2026-03-04',
+  },
+  {
+    id: 'adm_05',
+    name: 'Yaw Asare',
+    email: 'yaw.asare@retailpos.gh',
+    phone: '+233 50 912 6601',
+    role: 'Auditor',
+    department: 'Risk & Compliance',
+    mfaEnabled: false,
+    status: 'Invited',
+    lastLoginAt: 'Pending invite',
+    createdAt: '2026-12-02',
+  },
+]
+
 export interface PlatformUserAccount {
   id: string
   name: string

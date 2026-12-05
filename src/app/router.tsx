@@ -40,6 +40,7 @@ import NewAnnouncementPage from '../features/platform/pages/NewAnnouncementPage'
 import NewApiKeyPage from '../features/platform/pages/NewApiKeyPage'
 import NewCouponPage from '../features/platform/pages/NewCouponPage'
 import OnboardBusinessPage from '../features/platform/pages/OnboardBusinessPage'
+import PlatformAdminFormPage from '../features/platform/pages/PlatformAdminFormPage'
 import PlatformAnnouncementsPage from '../features/platform/pages/PlatformAnnouncementsPage'
 import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
 import PlatformCompaniesPage from '../features/platform/pages/PlatformCompaniesPage'
@@ -428,6 +429,22 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <PlatformUsersPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/users/new"
+            element={
+              <DashboardLayout>
+                <PlatformAdminFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/platform/users/:id/edit"
+            element={
+              <DashboardLayout>
+                <PlatformAdminFormPage />
               </DashboardLayout>
             }
           />

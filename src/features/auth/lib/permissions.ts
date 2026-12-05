@@ -55,6 +55,7 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/platform/reports': 'business.admin',
   '/platform/terminals': 'business.admin',
   '/platform/users': 'business.admin',
+  '/platform/users/new': 'business.admin',
   '/platform/transactions': 'business.admin',
   '/platform/gateways': 'business.admin',
   '/platform/subscriptions': 'business.admin',
@@ -82,6 +83,7 @@ function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 's
   if (/^\/subscriptions\/upgrade\/[^/]+$/.test(normalizedPath)) return 'business.admin'
   if (/^\/platform\/businesses\/[^/]+$/.test(normalizedPath)) return 'business.admin'
   if (/^\/platform\/plans\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
+  if (/^\/platform\/users\/[^/]+\/edit$/.test(normalizedPath)) return 'business.admin'
   return undefined
 }
 

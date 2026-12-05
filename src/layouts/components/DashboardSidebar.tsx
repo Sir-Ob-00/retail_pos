@@ -116,12 +116,7 @@ export function DashboardSidebar({
                 icon: <StoreIcon className="h-4.5 w-4.5 shrink-0" />,
               },
               {
-                name: 'Branches & Terminals',
-                href: '/platform/terminals',
-                icon: <ShoppingCartIcon className="h-4.5 w-4.5 shrink-0" />,
-              },
-              {
-                name: 'Users & Staff',
+                name: 'Admin & Staff',
                 href: '/platform/users',
                 icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
               },

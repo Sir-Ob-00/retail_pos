@@ -2,6 +2,8 @@ import { createContext } from 'react'
 import type {
   MerchantFeatureFlags,
   PaymentGatewayConfig,
+  PlatformAdminMember,
+  PlatformAdminRole,
   PlatformTerminalRecord,
   PlatformTransaction,
   PlatformUserAccount,
@@ -490,6 +492,7 @@ export interface WorkspaceDataContextValue {
   platformSettings: PlatformSettings
   platformTransactions: PlatformTransaction[]
   platformUsers: PlatformUserAccount[]
+  platformAdmins: PlatformAdminMember[]
   platformTerminals: PlatformTerminalRecord[]
   paymentGateways: PaymentGatewayConfig[]
   merchantFeatureFlags: Record<string, MerchantFeatureFlags>
@@ -504,6 +507,21 @@ export interface WorkspaceDataContextValue {
   supportSessions: SupportAccessSession[]
   flagPlatformTransaction: (txId: string, flag: boolean, reason?: string) => void
   togglePlatformUserStatus: (userId: string) => void
+  addPlatformAdmin: (input: {
+    name: string
+    email: string
+    phone?: string
+    role: PlatformAdminRole
+    department: string
+    mfaEnabled: boolean
+    status?: 'Active' | 'Invited'
+  }) => PlatformAdminMember
+  updatePlatformAdmin: (
+    id: string,
+    patch: Partial<Pick<PlatformAdminMember, 'name' | 'email' | 'phone' | 'role' | 'department' | 'mfaEnabled'>>,
+  ) => void
+  togglePlatformAdminStatus: (id: string) => void
+  resendPlatformAdminInvite: (id: string) => void
   syncPlatformTerminal: (terminalId: string) => void
   togglePlatformTerminalRevoke: (terminalId: string) => void
   togglePaymentGateway: (gatewayId: string) => void

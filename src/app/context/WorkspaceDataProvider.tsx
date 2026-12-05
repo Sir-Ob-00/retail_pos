@@ -5,11 +5,13 @@ import { expireSupportSessions } from '../../features/platform/lib/supportAccess
 import {
   DEFAULT_MERCHANT_FLAGS,
   INITIAL_PAYMENT_GATEWAYS,
+  INITIAL_PLATFORM_ADMINS,
   INITIAL_PLATFORM_TERMINALS,
   INITIAL_PLATFORM_TRANSACTIONS,
   INITIAL_PLATFORM_USERS,
   type MerchantFeatureFlags,
   type PaymentGatewayConfig,
+  type PlatformAdminMember,
   type PlatformTerminalRecord,
   type PlatformTransaction,
   type PlatformUserAccount,
@@ -935,6 +937,7 @@ interface PersistedWorkspace {
   platformSettings: PlatformSettings
   platformTransactions: PlatformTransaction[]
   platformUsers: PlatformUserAccount[]
+  platformAdmins: PlatformAdminMember[]
   platformTerminals: PlatformTerminalRecord[]
   paymentGateways: PaymentGatewayConfig[]
   merchantFeatureFlags: Record<string, MerchantFeatureFlags>
@@ -968,6 +971,7 @@ function defaultWorkspace(): PersistedWorkspace {
     platformSettings: INITIAL_PLATFORM_SETTINGS,
     platformTransactions: INITIAL_PLATFORM_TRANSACTIONS,
     platformUsers: INITIAL_PLATFORM_USERS,
+    platformAdmins: INITIAL_PLATFORM_ADMINS,
     platformTerminals: INITIAL_PLATFORM_TERMINALS,
     paymentGateways: INITIAL_PAYMENT_GATEWAYS,
     merchantFeatureFlags: DEFAULT_MERCHANT_FLAGS,
@@ -1009,6 +1013,7 @@ function loadWorkspace(): PersistedWorkspace {
       platformSettings: { ...base.platformSettings, ...(parsed.platformSettings ?? {}) },
       platformTransactions: parsed.platformTransactions ?? base.platformTransactions,
       platformUsers: parsed.platformUsers ?? base.platformUsers,
+      platformAdmins: parsed.platformAdmins ?? base.platformAdmins,
       platformTerminals: parsed.platformTerminals ?? base.platformTerminals,
       paymentGateways: parsed.paymentGateways ?? base.paymentGateways,
       merchantFeatureFlags: { ...base.merchantFeatureFlags, ...(parsed.merchantFeatureFlags ?? {}) },
@@ -2751,6 +2756,89 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const addPlatformAdmin: WorkspaceDataContextValue['addPlatformAdmin'] = (input) => {
+    const created: PlatformAdminMember = {
+      id: `adm_${Date.now()}`,
+      name: input.name.trim(),
+      email: input.email.trim().toLowerCase(),
+      phone: input.phone?.trim() || undefined,
+      role: input.role,
+      department: input.department.trim() || 'Platform Operations',
+      mfaEnabled: input.mfaEnabled,
+      status: input.status || 'Invited',
+      lastLoginAt: input.status === 'Active' ? 'Just now' : 'Pending invite',
+      createdAt: new Date().toISOString().slice(0, 10),
+    }
+    setWs((prev) => ({ ...prev, platformAdmins: [created, ...prev.platformAdmins] }))
+    logAudit({
+      category: 'Platform',
+      action: 'Platform Staff Added',
+      summary: `Added ${created.name} (${created.role} · ${created.email}) to Super Admin team`,
+      branchName: 'Platform Console',
+      entityRef: created.id,
+      details: `Department: ${created.department} · Status: ${created.status}`,
+    })
+    return created
+  }
+
+  const updatePlatformAdmin: WorkspaceDataContextValue['updatePlatformAdmin'] = (id, patch) => {
+    const target = ws.platformAdmins.find((a) => a.id === id)
+    if (!target) return
+    setWs((prev) => ({
+      ...prev,
+      platformAdmins: prev.platformAdmins.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              ...patch,
+              name: patch.name !== undefined ? patch.name.trim() : a.name,
+              email: patch.email !== undefined ? patch.email.trim().toLowerCase() : a.email,
+              phone: patch.phone !== undefined ? patch.phone.trim() || undefined : a.phone,
+              department: patch.department !== undefined ? patch.department.trim() : a.department,
+            }
+          : a,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: 'Platform Staff Updated',
+      summary: `Updated ${patch.name || target.name} (${patch.role || target.role})`,
+      branchName: 'Platform Console',
+      entityRef: id,
+    })
+  }
+
+  const togglePlatformAdminStatus: WorkspaceDataContextValue['togglePlatformAdminStatus'] = (id) => {
+    const target = ws.platformAdmins.find((a) => a.id === id)
+    if (!target || target.isRoot) return
+    const nextStatus = target.status === 'Suspended' ? 'Active' : 'Suspended'
+    setWs((prev) => ({
+      ...prev,
+      platformAdmins: prev.platformAdmins.map((a) =>
+        a.id === id ? { ...a, status: nextStatus } : a,
+      ),
+    }))
+    logAudit({
+      category: 'Platform',
+      action: nextStatus === 'Suspended' ? 'Platform Staff Suspended' : 'Platform Staff Activated',
+      summary: `${nextStatus === 'Suspended' ? 'Suspended' : 'Activated'} ${target.name} (${target.role})`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
+  const resendPlatformAdminInvite: WorkspaceDataContextValue['resendPlatformAdminInvite'] = (id) => {
+    const target = ws.platformAdmins.find((a) => a.id === id)
+    if (!target) return
+    logAudit({
+      category: 'Platform',
+      action: 'Platform Invite Resent',
+      summary: `Resent platform staff invite to ${target.email} (${target.role})`,
+      branchName: 'Platform Console',
+      entityRef: target.id,
+    })
+  }
+
   const syncPlatformTerminal: WorkspaceDataContextValue['syncPlatformTerminal'] = (terminalId) => {
     const target = ws.platformTerminals.find((t) => t.id === terminalId)
     if (!target || target.status === 'Revoked') return
@@ -3157,6 +3245,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         platformSettings: ws.platformSettings,
         platformTransactions: ws.platformTransactions,
         platformUsers: ws.platformUsers,
+        platformAdmins: ws.platformAdmins,
         platformTerminals: ws.platformTerminals,
         paymentGateways: ws.paymentGateways,
         merchantFeatureFlags: ws.merchantFeatureFlags,
@@ -3171,6 +3260,10 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         supportSessions: ws.supportSessions,
         flagPlatformTransaction,
         togglePlatformUserStatus,
+        addPlatformAdmin,
+        updatePlatformAdmin,
+        togglePlatformAdminStatus,
+        resendPlatformAdminInvite,
         syncPlatformTerminal,
         togglePlatformTerminalRevoke,
         togglePaymentGateway,
