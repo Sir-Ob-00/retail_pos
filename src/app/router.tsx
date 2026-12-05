@@ -280,7 +280,6 @@ export default function AppRouter() {
               </DashboardLayout>
             }
           />
-          <Route path="/inventory/opening-stock" element={<DashboardLayout><StockDocumentsPage kind="opening" /></DashboardLayout>} />
           <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
           <Route path="/approvals" element={<DashboardLayout><ApprovalsPage /></DashboardLayout>} />
           <Route path="/notifications" element={<DashboardLayout><NotificationsPage /></DashboardLayout>} />

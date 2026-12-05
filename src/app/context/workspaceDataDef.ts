@@ -222,6 +222,17 @@ export interface ExpenseRecord {
   createdBy: string
 }
 
+export type SupplierPaymentMethod = 'Bank Transfer' | 'Mobile Money' | 'Cash' | 'Cheque'
+
+export interface SupplierPaymentRecord {
+  id: string
+  amount: number
+  method: SupplierPaymentMethod
+  reference?: string
+  recordedBy: string
+  recordedAt: string
+}
+
 export interface SupplierRecord {
   id: string
   name: string
@@ -232,6 +243,7 @@ export interface SupplierRecord {
   outstandingBalance: number
   notes?: string
   createdAt: string
+  payments?: SupplierPaymentRecord[]
 }
 
 export type SubscriptionPlanId = 'starter' | 'growth' | 'enterprise' | (string & {})
@@ -494,9 +506,15 @@ export interface WorkspaceDataContextValue {
 
   // Suppliers
   suppliers: SupplierRecord[]
-  addSupplier: (input: Omit<SupplierRecord, 'id' | 'createdAt'>) => SupplierRecord
-  updateSupplier: (id: string, input: Partial<Omit<SupplierRecord, 'id' | 'createdAt'>>) => void
-  recordSupplierPayment: (id: string, amount: number, reference?: string) => void
+  addSupplier: (input: Omit<SupplierRecord, 'id' | 'createdAt' | 'payments'>) => SupplierRecord
+  updateSupplier: (id: string, input: Partial<Omit<SupplierRecord, 'id' | 'createdAt' | 'payments'>>) => void
+  deleteSupplier: (id: string) => { ok: boolean; message: string }
+  recordSupplierPayment: (
+    id: string,
+    amount: number,
+    reference?: string,
+    method?: SupplierPaymentMethod,
+  ) => { ok: boolean; message: string; payment?: SupplierPaymentRecord }
 
   // Subscription Lifecycle
   plans: SubscriptionPlan[]

@@ -8,8 +8,21 @@ export function InventoryProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth()
   const { state, mutate } = useDemo()
   const role = session?.activeBusiness.role
+  const productMap = new Map(state.products.map((p) => [p.id, p]))
+  const activeTrackedBalances = state.balances
+    .filter((balance) => {
+      if (!balance.productId) return true
+      const prod = productMap.get(balance.productId)
+      if (!prod) return true
+      return prod.trackStock && prod.status === 'Active'
+    })
+    .map((balance) => ({
+      ...balance,
+      unit: (balance.productId ? productMap.get(balance.productId)?.unit : undefined) || 'Each',
+    }))
+
   const value: InventoryContextValue = {
-    balances: state.balances.map((balance) => ({ ...balance, unit: state.products.find((p) => p.id === balance.productId)?.unit || 'Each' })), movements: state.movements, documents: state.documents,
+    balances: activeTrackedBalances, movements: state.movements, documents: state.documents,
     canEdit: Boolean(role && canEditStock(role)),
     canApprove: Boolean(role && canApproveStock(role)),
     createDocument: (kind, branchId, reference, balanceIds) => {

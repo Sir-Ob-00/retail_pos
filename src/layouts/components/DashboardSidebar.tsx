@@ -262,12 +262,6 @@ export function DashboardSidebar({
                 roles: ['business_owner', 'sales_person', 'branch_manager', 'stockkeeper'],
               },
               {
-                name: 'Opening Stock',
-                href: '/inventory/opening-stock',
-                icon: <BoxesIcon className="h-4.5 w-4.5 shrink-0" />,
-                roles: ['business_owner', 'branch_manager', 'stockkeeper'],
-              },
-              {
                 name: 'Count Sheets',
                 href: '/inventory/counts',
                 icon: <PackageIcon className="h-4.5 w-4.5 shrink-0" />,

@@ -75,6 +75,8 @@ import {
   type SubscriptionPlan,
   type SubscriptionState,
   type SubscriptionStatus,
+  type SupplierPaymentMethod,
+  type SupplierPaymentRecord,
   type SupplierRecord,
   type SupportAccessSession,
   type TillDevice,
@@ -900,6 +902,16 @@ const INITIAL_SUPPLIERS: SupplierRecord[] = [
     outstandingBalance: 44000,
     notes: 'Primary Apple MacBook, Dell UltraSharp & OptiPlex distributor.',
     createdAt: '2026-01-18T09:00:00Z',
+    payments: [
+      {
+        id: 'SPAY-1042',
+        amount: 25000,
+        method: 'Bank Transfer',
+        reference: 'FT-2026-88412',
+        recordedBy: 'Ama Mensah',
+        recordedAt: '2026-05-04T14:20:00Z',
+      },
+    ],
   },
   {
     id: 'sup_02',
@@ -911,6 +923,16 @@ const INITIAL_SUPPLIERS: SupplierRecord[] = [
     outstandingBalance: 12400,
     notes: 'Logitech, Samsung NVMe SSDs, networking routers & accessories.',
     createdAt: '2026-02-11T11:30:00Z',
+    payments: [
+      {
+        id: 'SPAY-1039',
+        amount: 10000,
+        method: 'Mobile Money',
+        reference: 'MOMO-442910',
+        recordedBy: 'Ama Mensah',
+        recordedAt: '2026-05-02T10:15:00Z',
+      },
+    ],
   },
   {
     id: 'sup_03',
@@ -922,6 +944,7 @@ const INITIAL_SUPPLIERS: SupplierRecord[] = [
     outstandingBalance: 0,
     notes: 'Gaming monitors, mechanical keyboards, and UPS power backups.',
     createdAt: '2026-04-05T15:00:00Z',
+    payments: [],
   },
 ]
 
@@ -2491,9 +2514,10 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       phone: input.phone?.trim() || undefined,
       email: input.email?.trim() || undefined,
       paymentTerms: input.paymentTerms.trim() || 'Net 30',
-      outstandingBalance: Math.max(0, input.outstandingBalance || 0),
+      outstandingBalance: Number(Math.max(0, input.outstandingBalance || 0).toFixed(2)),
       notes: input.notes?.trim() || undefined,
       createdAt: new Date().toISOString(),
+      payments: [],
     }
     setWs((prev) => ({ ...prev, suppliers: [created, ...prev.suppliers] }))
     logAudit({
@@ -2507,35 +2531,141 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const updateSupplier: WorkspaceDataContextValue['updateSupplier'] = (id, input) => {
+    const existing = ws.suppliers.find((s) => s.id === id)
+    if (!existing) return
+
+    const nextName = input.name !== undefined ? input.name.trim() || existing.name : existing.name
+    const nextPatch: Partial<SupplierRecord> = {
+      ...(input.name !== undefined ? { name: nextName } : {}),
+      ...(input.contactName !== undefined ? { contactName: input.contactName.trim() || undefined } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone.trim() || undefined } : {}),
+      ...(input.email !== undefined ? { email: input.email.trim() || undefined } : {}),
+      ...(input.paymentTerms !== undefined
+        ? { paymentTerms: input.paymentTerms.trim() || 'Net 30' }
+        : {}),
+      ...(input.outstandingBalance !== undefined
+        ? { outstandingBalance: Number(Math.max(0, input.outstandingBalance || 0).toFixed(2)) }
+        : {}),
+      ...(input.notes !== undefined ? { notes: input.notes.trim() || undefined } : {}),
+    }
+
+    const oldNameKey = existing.name.toLowerCase()
+    const renamed = nextName !== existing.name
+
     setWs((prev) => ({
       ...prev,
-      suppliers: prev.suppliers.map((s) => (s.id === id ? { ...s, ...input } : s)),
+      suppliers: prev.suppliers.map((s) => (s.id === id ? { ...s, ...nextPatch } : s)),
+      deliveries: renamed
+        ? prev.deliveries.map((d) =>
+            d.supplier.toLowerCase() === oldNameKey ? { ...d, supplier: nextName } : d,
+          )
+        : prev.deliveries,
     }))
     logAudit({
       category: 'Stock',
       action: 'Supplier Updated',
-      summary: `Updated supplier ${input.name || id}`,
+      summary: `Updated supplier "${nextName}"`,
       branchName: 'All Branches',
       entityRef: id,
     })
   }
 
-  const recordSupplierPayment = (id: string, amount: number, reference?: string) => {
+  const deleteSupplier: WorkspaceDataContextValue['deleteSupplier'] = (id) => {
     const target = ws.suppliers.find((s) => s.id === id)
-    if (!target || amount <= 0) return
+    if (!target) return { ok: false, message: 'Supplier not found.' }
+
+    const linkedDeliveries = ws.deliveries.filter(
+      (d) => d.supplier.toLowerCase() === target.name.toLowerCase(),
+    ).length
+    if (linkedDeliveries > 0) {
+      return {
+        ok: false,
+        message: `Cannot delete "${target.name}" because ${linkedDeliveries} posted deliver${
+          linkedDeliveries === 1 ? 'y is' : 'ies are'
+        } linked to it.`,
+      }
+    }
+
+    if (target.outstandingBalance > 0) {
+      return {
+        ok: false,
+        message: `Cannot delete "${target.name}" while an unpaid balance remains. Settle the balance first.`,
+      }
+    }
+
+    setWs((prev) => ({
+      ...prev,
+      suppliers: prev.suppliers.filter((s) => s.id !== id),
+    }))
+    logAudit({
+      category: 'Stock',
+      action: 'Supplier Deleted',
+      summary: `Deleted supplier "${target.name}"`,
+      branchName: 'All Branches',
+      entityRef: target.id,
+    })
+    return { ok: true, message: `Deleted supplier "${target.name}".` }
+  }
+
+  const recordSupplierPayment: WorkspaceDataContextValue['recordSupplierPayment'] = (
+    id,
+    amount,
+    reference,
+    method: SupplierPaymentMethod = 'Bank Transfer',
+  ) => {
+    const target = ws.suppliers.find((s) => s.id === id)
+    if (!target) return { ok: false, message: 'Supplier not found.' }
+
+    const currency = session?.activeBusiness.currency || 'GHS'
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { ok: false, message: 'Enter a payment amount greater than zero.' }
+    }
+
+    const roundedAmount = Number(amount.toFixed(2))
+    const currentBalance = Number(target.outstandingBalance.toFixed(2))
+    if (roundedAmount > currentBalance) {
+      return {
+        ok: false,
+        message: `Payment cannot exceed the outstanding balance (${currency} ${currentBalance.toFixed(2)}).`,
+      }
+    }
+
+    const cleanRef = reference?.trim() || undefined
+    const payment: SupplierPaymentRecord = {
+      id: `SPAY-${Date.now().toString().slice(-6)}`,
+      amount: roundedAmount,
+      method,
+      reference: cleanRef,
+      recordedBy: user?.fullName || 'Owner',
+      recordedAt: new Date().toISOString(),
+    }
+
     setWs((prev) => ({
       ...prev,
       suppliers: prev.suppliers.map((s) =>
-        s.id === id ? { ...s, outstandingBalance: Math.max(0, s.outstandingBalance - amount) } : s,
+        s.id === id
+          ? {
+              ...s,
+              outstandingBalance: Number(Math.max(0, s.outstandingBalance - roundedAmount).toFixed(2)),
+              payments: [payment, ...(s.payments || [])],
+            }
+          : s,
       ),
     }))
     logAudit({
       category: 'Stock',
       action: 'Supplier Payment Recorded',
-      summary: `Paid ${session?.activeBusiness.currency || 'GHS'} ${amount.toFixed(2)} to ${target.name}${reference ? ` (Ref: ${reference})` : ''}`,
+      summary: `Paid ${currency} ${roundedAmount.toFixed(2)} via ${method} to ${target.name}${
+        cleanRef ? ` (Ref: ${cleanRef})` : ''
+      }`,
       branchName: 'All Branches',
       entityRef: target.id,
     })
+    return {
+      ok: true,
+      message: `Recorded ${method} payment of ${currency} ${roundedAmount.toFixed(2)} to ${target.name}.`,
+      payment,
+    }
   }
 
   // --- Plan Upgrade Checkout & Auto-Invoicing ---
@@ -3652,6 +3782,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         suppliers: ws.suppliers,
         addSupplier,
         updateSupplier,
+        deleteSupplier,
         recordSupplierPayment,
         plans: ws.plans,
         subscription: ws.subscription,

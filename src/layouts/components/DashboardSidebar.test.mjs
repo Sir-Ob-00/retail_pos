@@ -19,7 +19,7 @@ test('sidebar highlights only the most specific visible navigation link', async 
     for (const mobile of [false, true]) {
       for (const [path, expected] of [
         ['/inventory', '/inventory'], ['/inventory/transfers', '/inventory/transfers'],
-        ['/inventory/transfers/new', '/inventory/transfers'], ['/inventory/opening-stock', '/inventory/opening-stock'],
+        ['/inventory/transfers/new', '/inventory/transfers'],
         ['/inventory/counts?entry=COUNT-1', '/inventory/counts'], ['/inventory/counts/', '/inventory/counts'],
         ['/inventory/receive', '/inventory'], ['/inventory/deliveries/GRN-1', '/inventory'],
         ['/catalogue/new', '/catalogue'],

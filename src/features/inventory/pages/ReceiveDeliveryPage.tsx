@@ -36,10 +36,15 @@ export function ReceiveDeliveryPage() {
     ? balances.find((b) => b.id === preselectedBalanceId)
     : undefined
 
+  const preselectedSupplierParam = searchParams.get('supplier')?.trim() || ''
+  const preselectedSupplierName = preselectedSupplierParam
+    ? suppliers.find((s) => s.id === preselectedSupplierParam)?.name || preselectedSupplierParam
+    : ''
+
   const [branchId, setBranchId] = useState(
     preselectedBalance?.branchId || session?.activeBranch?.id || branches[0]?.id || '',
   )
-  const [supplier, setSupplier] = useState('')
+  const [supplier, setSupplier] = useState(preselectedSupplierName)
   const [deliveryReference, setDeliveryReference] = useState('')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<LineDraft[]>(() => {
