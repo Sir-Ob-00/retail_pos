@@ -2667,6 +2667,40 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  const createSubscriptionPlan: WorkspaceDataContextValue['createSubscriptionPlan'] = (
+    input,
+    reason,
+  ) => {
+    const baseSlug =
+      input.name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || `plan-${Date.now().toString().slice(-4)}`
+    const uniqueId = ws.plans.some((p) => p.id === baseSlug)
+      ? `${baseSlug}-${Date.now().toString().slice(-3)}`
+      : baseSlug
+    const created: SubscriptionPlan = {
+      id: uniqueId,
+      name: input.name.trim(),
+      monthlyPrice: Math.max(0, input.monthlyPrice),
+      maxShops: Math.max(1, input.maxShops),
+      maxTills: Math.max(1, input.maxTills),
+      maxStaff: Math.max(1, input.maxStaff),
+      features: input.features.length > 0 ? input.features : ['Offline POS & sync'],
+    }
+    setWs((prev) => ({ ...prev, plans: [...prev.plans, created] }))
+    logAudit({
+      category: 'Platform',
+      action: 'Plan Created',
+      summary: `Created new plan "${created.name}" (GHS ${created.monthlyPrice}/mo · ${created.maxShops} shops)`,
+      branchName: 'Platform Console',
+      entityRef: created.id,
+      details: reason,
+    })
+    return created
+  }
+
   const updateSubscriptionPlanConfig: WorkspaceDataContextValue['updateSubscriptionPlanConfig'] = (
     planId,
     patch,
@@ -3320,6 +3354,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         voidPlatformInvoice,
         sendInvoiceReminder,
         extendPlatformTrial,
+        createSubscriptionPlan,
         updateSubscriptionPlanConfig,
         updatePlatformSettings,
         startSupportAccess,

@@ -60,6 +60,7 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/platform/subscriptions': 'business.admin',
   '/platform/invoices/new': 'business.admin',
   '/platform/plans': 'business.admin',
+  '/platform/plans/new': 'business.admin',
   '/platform/announcements': 'business.admin',
   '/platform/announcements/new': 'business.admin',
   '/platform/support': 'business.admin',

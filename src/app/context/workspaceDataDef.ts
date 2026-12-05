@@ -221,7 +221,7 @@ export interface SupplierRecord {
   createdAt: string
 }
 
-export type SubscriptionPlanId = 'starter' | 'growth' | 'enterprise'
+export type SubscriptionPlanId = 'starter' | 'growth' | 'enterprise' | (string & {})
 export type SubscriptionStatus =
   | 'Trial'
   | 'Active'
@@ -589,6 +589,17 @@ export interface WorkspaceDataContextValue {
   voidPlatformInvoice: (invoiceId: string, reason: string) => void
   sendInvoiceReminder: (invoiceId: string) => void
   extendPlatformTrial: (businessId: string, days: number, reason: string) => void
+  createSubscriptionPlan: (
+    input: {
+      name: string
+      monthlyPrice: number
+      maxShops: number
+      maxTills: number
+      maxStaff: number
+      features: string[]
+    },
+    reason: string,
+  ) => SubscriptionPlan
   updateSubscriptionPlanConfig: (
     planId: SubscriptionPlanId,
     patch: Partial<Omit<SubscriptionPlan, 'id'>>,

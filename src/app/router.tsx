@@ -480,6 +480,14 @@ export default function AppRouter() {
             }
           />
           <Route
+            path="/platform/plans/new"
+            element={
+              <DashboardLayout>
+                <EditPlatformPlanPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/platform/plans/:id/edit"
             element={
               <DashboardLayout>
