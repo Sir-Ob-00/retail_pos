@@ -241,7 +241,7 @@ export function DashboardActivityTables({
                     <tr key={s.id} className="hover:bg-app/40 transition-colors">
                       <td className="px-4 sm:px-5 py-2.5">
                         <Link
-                          to="/sales"
+                          to={`/sales?receipt=${encodeURIComponent(s.id)}`}
                           className="font-mono text-xs font-semibold text-ink hover:text-primary hover:underline"
                         >
                           {s.id}

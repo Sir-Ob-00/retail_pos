@@ -5,6 +5,8 @@ import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
+  AlertTriangleIcon,
+  ArrowRightLeftIcon,
   CalendarIcon,
   DownloadIcon,
   EyeIcon,
@@ -12,9 +14,11 @@ import {
   PrinterIcon,
   SearchIcon,
   StoreIcon,
+  XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
+import { canonicalBranchId } from '../../branches/lib/archive'
 import { useDemo } from '../../demo/context/useDemo'
 import { requestApproval } from '../../demo/lib/approvals'
 import { dateRange, inRange, saleDate } from '../../demo/lib/reporting'
@@ -27,6 +31,7 @@ import { printSaleReceipt } from '../lib/printReceipt'
 import type { PaymentTender, SaleRecord, SalesDateFilter } from '../types'
 
 type StatusFilterTab = 'all' | 'confirmed' | 'refunded' | 'exceptions'
+type SalesSortBy = 'newest' | 'highest' | 'lowest' | 'refunded'
 
 export function SalesPage() {
   const { session } = useAuth()
@@ -35,11 +40,12 @@ export function SalesPage() {
 
 function SalesWorkspace() {
   const { settings } = useSettings()
-  const [params] = useSearchParams()
+  const [params, setSearchParams] = useSearchParams()
   const { addException } = useWorkspaceData()
   const { session, user } = useAuth()
   const activeBusiness = session?.activeBusiness
   const branches = activeBusiness?.branches || []
+  const timezone = activeBusiness?.timezone || 'Africa/Accra'
   const [currencySelection, setCurrencySelection] = useState('')
   const currency = currencySelection || activeBusiness?.currency || 'GHS'
   const currentRole = activeBusiness?.role || 'business_owner'
@@ -52,21 +58,35 @@ function SalesWorkspace() {
   const { sales, reprintSale, refundSale } = useSales()
 
   const availableCurrencies = useMemo(
-    () => [...new Set([activeBusiness?.currency || 'GHS', ...sales.map((s) => s.currency || 'GHS')])],
+    () => [
+      ...new Set([activeBusiness?.currency || 'GHS', ...sales.map((s) => s.currency || 'GHS')]),
+    ],
     [activeBusiness?.currency, sales],
   )
 
-  // Filters
+  const availableCashiers = useMemo(
+    () => [...new Set(sales.map((s) => s.cashierName).filter(Boolean))].sort(),
+    [sales],
+  )
+
+  // Filters & sorting
   const [selectedBranchId, setSelectedBranchId] = useState<string>('all')
   const [dateFilter, setDateFilter] = useState<SalesDateFilter>('all')
+  const defaultCustom = useMemo(() => dateRange('7days', timezone), [timezone])
+  const [customStart, setCustomStart] = useState(defaultCustom.start)
+  const [customEnd, setCustomEnd] = useState(defaultCustom.end)
   const [tenderFilter, setTenderFilter] = useState<'all' | PaymentTender>('all')
+  const [cashierFilter, setCashierFilter] = useState<string>('all')
+  const [sortBy, setSortBy] = useState<SalesSortBy>('newest')
   const [statusTab, setStatusTab] = useState<StatusFilterTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
 
-  // Active drawer / modal states
-  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(params.get('receipt'))
+  // Active drawer / modal states (synced with ?receipt= URL param)
+  const urlReceiptId = params.get('receipt')
+  const [manualSelectedSaleId, setManualSelectedSaleId] = useState<string | null>(null)
+  const selectedSaleId = manualSelectedSaleId ?? urlReceiptId
   const [drawerInitialTab, setDrawerInitialTab] = useState<'details' | 'receipt'>('details')
   const [refundTargetId, setRefundTargetId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{
@@ -74,20 +94,32 @@ function SalesWorkspace() {
     message: string
   } | null>(null)
 
+  const activeRange = useMemo(
+    () =>
+      dateFilter === 'custom' && customStart && customEnd && customStart <= customEnd
+        ? dateRange('custom', timezone, { start: customStart, end: customEnd })
+        : dateRange(dateFilter === 'custom' ? 'all' : dateFilter, timezone),
+    [dateFilter, customStart, customEnd, timezone],
+  )
+
   const baseFilteredSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
+    const canonicalSelected =
+      selectedBranchId === 'all' ? 'all' : canonicalBranchId(selectedBranchId)
+
     return sales.filter((sale) => {
       if ((sale.currency || 'GHS') !== currency) return false
-      if (selectedBranchId !== 'all' && sale.branchId !== selectedBranchId) return false
       if (
-        !inRange(
-          saleDate(sale, activeBusiness?.timezone || 'Africa/Accra'),
-          dateRange(dateFilter, activeBusiness?.timezone),
-        )
+        canonicalSelected !== 'all' &&
+        canonicalBranchId(sale.branchId) !== canonicalSelected
       ) {
         return false
       }
+      if (!inRange(saleDate(sale, timezone), activeRange)) {
+        return false
+      }
       if (tenderFilter !== 'all' && sale.tender !== tenderFilter) return false
+      if (cashierFilter !== 'all' && sale.cashierName !== cashierFilter) return false
       if (q) {
         const matchesMeta =
           sale.id.toLowerCase().includes(q) ||
@@ -104,7 +136,16 @@ function SalesWorkspace() {
       }
       return true
     })
-  }, [sales, selectedBranchId, dateFilter, tenderFilter, searchQuery, activeBusiness?.timezone, currency])
+  }, [
+    sales,
+    selectedBranchId,
+    activeRange,
+    tenderFilter,
+    cashierFilter,
+    searchQuery,
+    timezone,
+    currency,
+  ])
 
   const tabCounts = useMemo(() => {
     let confirmed = 0
@@ -119,17 +160,26 @@ function SalesWorkspace() {
   }, [baseFilteredSales])
 
   const visibleSales = useMemo(() => {
-    if (statusTab === 'all') return baseFilteredSales
-    if (statusTab === 'confirmed') return baseFilteredSales.filter((s) => s.status === 'Confirmed')
-    if (statusTab === 'refunded') {
-      return baseFilteredSales.filter(
-        (s) => s.status === 'Refunded' || s.status === 'Partially Refunded',
-      )
-    }
-    return baseFilteredSales.filter(
-      (s) => s.status === 'Pending Sync' || s.status === 'Review Required',
-    )
-  }, [baseFilteredSales, statusTab])
+    const tabbed =
+      statusTab === 'all'
+        ? baseFilteredSales
+        : statusTab === 'confirmed'
+          ? baseFilteredSales.filter((s) => s.status === 'Confirmed')
+          : statusTab === 'refunded'
+            ? baseFilteredSales.filter(
+                (s) => s.status === 'Refunded' || s.status === 'Partially Refunded',
+              )
+            : baseFilteredSales.filter(
+                (s) => s.status === 'Pending Sync' || s.status === 'Review Required',
+              )
+
+    if (sortBy === 'newest') return tabbed
+    return [...tabbed].sort((a, b) => {
+      if (sortBy === 'highest') return b.totalAmount - a.totalAmount
+      if (sortBy === 'lowest') return a.totalAmount - b.totalAmount
+      return b.refundedAmount - a.refundedAmount
+    })
+  }, [baseFilteredSales, statusTab, sortBy])
 
   const totalPages = Math.max(1, Math.ceil(visibleSales.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
@@ -160,12 +210,17 @@ function SalesWorkspace() {
     selectedBranchId !== 'all' ||
     dateFilter !== 'all' ||
     tenderFilter !== 'all' ||
+    cashierFilter !== 'all' ||
+    sortBy !== 'newest' ||
+    statusTab !== 'all' ||
     searchQuery.trim() !== ''
 
   const handleResetFilters = () => {
     setSelectedBranchId('all')
     setDateFilter('all')
     setTenderFilter('all')
+    setCashierFilter('all')
+    setSortBy('newest')
     setSearchQuery('')
     setStatusTab('all')
     setCurrentPage(1)
@@ -173,18 +228,41 @@ function SalesWorkspace() {
 
   const handleOpenSale = (sale: SaleRecord, tab: 'details' | 'receipt' = 'details') => {
     setDrawerInitialTab(tab)
-    setSelectedSaleId(sale.id)
+    setManualSelectedSaleId(sale.id)
+  }
+
+  const handleCloseDrawer = () => {
+    setManualSelectedSaleId(null)
+    if (params.has('receipt')) {
+      const nextParams = new URLSearchParams(params)
+      nextParams.delete('receipt')
+      setSearchParams(nextParams, { replace: true })
+    }
   }
 
   const handleReprint = (sale: SaleRecord) => {
-    const nextCount = reprintSale(sale.id)
-    printSaleReceipt({ ...sale, reprintCount: nextCount }, currency, settings)
-    setDrawerInitialTab('receipt')
-    setSelectedSaleId(sale.id)
-    setFeedback({
-      variant: 'info',
-      message: `Receipt ${sale.id} sent to print (Copy #${nextCount}).`,
-    })
+    try {
+      const nextCount = reprintSale(sale.id)
+      try {
+        printSaleReceipt({ ...sale, reprintCount: nextCount }, sale.currency || currency, settings)
+        setFeedback({
+          variant: 'info',
+          message: `Receipt ${sale.id} sent to print (Copy #${nextCount}).`,
+        })
+      } catch {
+        setFeedback({
+          variant: 'info',
+          message: `Receipt copy #${nextCount} recorded for ${sale.id}. Print dialog could not open — use Print Receipt inside the drawer to retry.`,
+        })
+      }
+      setDrawerInitialTab('receipt')
+      setManualSelectedSaleId(sale.id)
+    } catch (err) {
+      setFeedback({
+        variant: 'danger',
+        message: err instanceof Error ? err.message : 'Could not reprint this receipt.',
+      })
+    }
   }
 
   const handleConfirmRefund = (payload: RefundSubmitPayload) => {
@@ -260,7 +338,8 @@ function SalesWorkspace() {
   const statusPillClass = (status: SaleRecord['status']) => {
     if (status === 'Confirmed') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
     if (status === 'Refunded') return 'bg-rose-50 text-rose-800 border border-rose-200/80'
-    if (status === 'Partially Refunded') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
+    if (status === 'Partially Refunded')
+      return 'bg-amber-50 text-amber-900 border border-amber-200/80'
     if (status === 'Pending Sync') return 'bg-sky-50 text-sky-800 border border-sky-200/80'
     return 'bg-orange-50 text-orange-900 border border-orange-200/80'
   }
@@ -272,13 +351,24 @@ function SalesWorkspace() {
     { key: 'exceptions', label: 'Exceptions', count: tabCounts.exceptions },
   ]
 
+  const isSaleRefundEligible = (sale: SaleRecord) => {
+    if (!canRefund && !canRequestRefund) return false
+    if (sale.syncState !== 'synced') return false
+    return sale.lines.some((line) => line.quantity - line.refundedQty > 0)
+  }
+
   return (
     <div className="space-y-5 pb-10">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-          Sales &amp; Receipts
-        </h1>
+        <div>
+          <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
+            Sales &amp; Receipts
+          </h1>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Inspect receipts, reprint thermal copies, and manage refunds across your shops
+          </p>
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
@@ -316,125 +406,245 @@ function SalesWorkspace() {
         </Alert>
       )}
 
-      {/* Clean Filter Row */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex items-center flex-1 sm:flex-none sm:w-44 min-w-[140px]">
-          <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
-          <select
-            aria-label="Filter sales by branch"
-            value={selectedBranchId}
-            onChange={(e) => {
-              setSelectedBranchId(e.target.value)
-              setCurrentPage(1)
-            }}
-            className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
-          >
-            <option value="all">All Shops</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-          <svg className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
+      {/* Filter & Sort Toolbar */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex items-center flex-1 sm:flex-none sm:w-44 min-w-[140px]">
+            <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
+            <select
+              aria-label="Filter sales by branch"
+              value={selectedBranchId}
+              onChange={(e) => {
+                setSelectedBranchId(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Shops</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <svg
+              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+
+          <div className="relative flex items-center flex-1 sm:flex-none sm:w-38 min-w-[125px]">
+            <CalendarIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
+            <select
+              aria-label="Filter sales by date"
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value as SalesDateFilter)
+                setCurrentPage(1)
+              }}
+              className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="7days">Last 7 Days</option>
+              <option value="mtd">This Month</option>
+              <option value="30days">Last 30 Days</option>
+              <option value="custom">Custom Range</option>
+            </select>
+            <svg
+              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+
+          <div className="relative flex items-center flex-1 sm:flex-none sm:w-38 min-w-[125px]">
+            <select
+              aria-label="Filter sales by payment method"
+              value={tenderFilter}
+              onChange={(e) => {
+                setTenderFilter(e.target.value as 'all' | PaymentTender)
+                setCurrentPage(1)
+              }}
+              className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-3 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
+            >
+              <option value="all">All Payments</option>
+              <option value="Cash">Cash</option>
+              <option value="Mobile Money">Mobile Money</option>
+              <option value="Card">Card</option>
+            </select>
+            <svg
+              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+
+          {availableCashiers.length > 1 && (
+            <div className="relative flex items-center flex-1 sm:flex-none sm:w-40 min-w-[130px]">
+              <select
+                aria-label="Filter sales by cashier"
+                value={cashierFilter}
+                onChange={(e) => {
+                  setCashierFilter(e.target.value)
+                  setCurrentPage(1)
+                }}
+                className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-3 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
+              >
+                <option value="all">All Cashiers</option>
+                {availableCashiers.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <svg
+                className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </div>
+          )}
+
+          <div className="relative flex items-center flex-1 sm:flex-none sm:w-40 min-w-[130px]">
+            <select
+              aria-label="Sort receipts"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as SalesSortBy)
+                setCurrentPage(1)
+              }}
+              className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-3 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
+            >
+              <option value="newest">Sort: Newest</option>
+              <option value="highest">Sort: Highest Total</option>
+              <option value="lowest">Sort: Lowest Total</option>
+              <option value="refunded">Sort: Most Refunded</option>
+            </select>
+            <svg
+              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+
+          {availableCurrencies.length > 1 && (
+            <select
+              aria-label="Receipt currency"
+              value={currency}
+              onChange={(e) => {
+                setCurrencySelection(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer"
+            >
+              {availableCurrencies.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {isFiltered && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="h-9 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-selected/40 transition cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
         </div>
 
-        <div className="relative flex items-center flex-1 sm:flex-none sm:w-36 min-w-[120px]">
-          <CalendarIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
-          <select
-            aria-label="Filter sales by date"
-            value={dateFilter}
-            onChange={(e) => {
-              setDateFilter(e.target.value as SalesDateFilter)
-              setCurrentPage(1)
-            }}
-            className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
-          >
-            <option value="all">All Dates</option>
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="7days">Last 7 Days</option>
-          </select>
-          <svg className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-
-        <div className="relative flex items-center flex-1 sm:flex-none sm:w-40 min-w-[130px]">
-          <select
-            aria-label="Filter sales by payment method"
-            value={tenderFilter}
-            onChange={(e) => {
-              setTenderFilter(e.target.value as 'all' | PaymentTender)
-              setCurrentPage(1)
-            }}
-            className="h-9 w-full appearance-none rounded-lg border border-divider bg-surface pl-3 pr-7 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer truncate"
-          >
-            <option value="all">All Payments</option>
-            <option value="Cash">Cash</option>
-            <option value="Mobile Money">Mobile Money</option>
-            <option value="Card">Card</option>
-          </select>
-          <svg className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-
-        {availableCurrencies.length > 1 && (
-          <select
-            aria-label="Receipt currency"
-            value={currency}
-            onChange={(e) => {
-              setCurrencySelection(e.target.value)
-              setCurrentPage(1)
-            }}
-            className="h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink focus:border-primary focus:outline-none cursor-pointer"
-          >
-            {availableCurrencies.map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {isFiltered && (
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="px-2 py-1 text-xs font-medium text-ink-muted hover:text-ink transition cursor-pointer"
-          >
-            Reset
-          </button>
+        {dateFilter === 'custom' && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-divider bg-surface p-2.5">
+            <input
+              aria-label="Custom start date"
+              type="date"
+              value={customStart}
+              onChange={(e) => {
+                setCustomStart(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="h-8.5 rounded-md border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none"
+            />
+            <span className="text-xs text-ink-muted">to</span>
+            <input
+              aria-label="Custom end date"
+              type="date"
+              value={customEnd}
+              onChange={(e) => {
+                setCustomEnd(e.target.value)
+                setCurrentPage(1)
+              }}
+              className="h-8.5 rounded-md border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none"
+            />
+            {customStart > customEnd && (
+              <span className="text-xs font-medium text-rose-700">
+                Start date must be on or before end date.
+              </span>
+            )}
+          </div>
         )}
       </div>
 
-      {/* 4 Clean KPI Cards */}
+      {/* 4 Uniform White Clickable KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-primary/25 bg-selected/30 p-4 sm:p-5 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusTab('all')
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Net Sales</p>
           <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-primary tabular-nums truncate">
             {currency} {formatMoney(kpis.net)}
           </p>
           <p className="mt-1 text-xs text-ink-muted">After refunds</p>
-        </div>
+        </button>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusTab('all')
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Receipts</p>
           <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-ink tabular-nums">
             {kpis.count}
           </p>
           <p className="mt-1 text-xs text-ink-muted">Matched sales</p>
-        </div>
+        </button>
 
-        <div
-          className={`rounded-xl border p-4 sm:p-5 min-w-0 ${
-            kpis.refunded > 0
-              ? 'border-rose-200/80 bg-rose-50/35'
-              : 'border-divider bg-surface'
-          }`}
+        <button
+          type="button"
+          onClick={() => {
+            setStatusTab((cur) => (cur === 'refunded' ? 'all' : 'refunded'))
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
         >
           <p className="text-sm sm:text-base font-bold text-black">Refunds</p>
           <p
@@ -448,15 +658,22 @@ function SalesWorkspace() {
           <p className="mt-1 text-xs text-ink-muted">
             {tabCounts.refunded} refunded {tabCounts.refunded === 1 ? 'sale' : 'sales'}
           </p>
-        </div>
+        </button>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusTab('all')
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+        >
           <p className="text-sm sm:text-base font-bold text-black">Avg. Basket</p>
           <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-ink tabular-nums truncate">
             {currency} {formatMoney(kpis.avgBasket)}
           </p>
           <p className="mt-1 text-xs text-ink-muted">Per transaction</p>
-        </div>
+        </button>
       </div>
 
       {/* Main Sales & Receipts Table */}
@@ -506,8 +723,21 @@ function SalesWorkspace() {
                 setSearchQuery(e.target.value)
                 setCurrentPage(1)
               }}
-              className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-3 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+              className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-8 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('')
+                  setCurrentPage(1)
+                }}
+                aria-label="Clear search"
+                className="absolute right-2 top-[calc(50%-4px)] -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+              >
+                <XIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -582,7 +812,7 @@ function SalesWorkspace() {
 
         {/* Desktop Table */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
+          <table className="w-full min-w-[780px] text-left text-sm">
             <thead>
               <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 <th className="py-2.5 px-4">Receipt / Product</th>
@@ -604,6 +834,7 @@ function SalesWorkspace() {
               ) : (
                 paginatedSales.map((sale) => {
                   const primaryLine = sale.lines[0]
+                  const refundEligible = isSaleRefundEligible(sale)
                   return (
                     <tr
                       key={sale.id}
@@ -697,6 +928,34 @@ function SalesWorkspace() {
                           >
                             <PrinterIcon className="h-4 w-4" />
                           </button>
+
+                          {sale.syncState === 'review' && canRefund && (
+                            <button
+                              type="button"
+                              onClick={() => handleApproveReview(sale)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-orange-200 bg-orange-50 text-orange-800 hover:bg-orange-100 transition cursor-pointer"
+                              title="Review flagged offline sale"
+                              aria-label={`Review ${sale.id}`}
+                            >
+                              <AlertTriangleIcon className="h-4 w-4" />
+                            </button>
+                          )}
+
+                          {refundEligible && (
+                            <button
+                              type="button"
+                              onClick={() => setRefundTargetId(sale.id)}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:border-rose-300 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                              title={
+                                canRequestRefund && !canRefund
+                                  ? 'Request refund approval'
+                                  : 'Issue refund'
+                              }
+                              aria-label={`Refund ${sale.id}`}
+                            >
+                              <ArrowRightLeftIcon className="h-4 w-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -740,7 +999,7 @@ function SalesWorkspace() {
               details: reason,
               reportedBy: user?.fullName || 'Staff',
             })
-            setSelectedSaleId(null)
+            handleCloseDrawer()
             setFeedback({
               variant: 'info',
               message: 'Sale dispute recorded in Audit → Exceptions & Reviews.',
@@ -752,7 +1011,7 @@ function SalesWorkspace() {
             })
           }
         }}
-        onClose={() => setSelectedSaleId(null)}
+        onClose={handleCloseDrawer}
         onReprint={handleReprint}
         onOpenRefund={(sale) => setRefundTargetId(sale.id)}
         onApproveReview={handleApproveReview}

@@ -11,7 +11,7 @@ export type SyncState = 'synced' | 'queued' | 'review'
 
 export type StockDisposition = 'sellable' | 'damaged'
 
-export type SalesDateFilter = 'all' | 'today' | 'yesterday' | '7days'
+export type SalesDateFilter = 'all' | 'today' | 'yesterday' | '7days' | 'mtd' | '30days' | 'custom'
 
 export interface SaleLineItem {
   unit?: string
