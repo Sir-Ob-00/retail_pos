@@ -439,6 +439,16 @@ export interface WorkspaceDataContextValue {
     reason: string
     actor: string
   }) => { ref: string; productName: string; branchName: string; newBalance: number; delta: number; pendingApproval?: boolean } | null
+  reconcileStockCount: (input: {
+    entries: { balanceId: string; counted: number }[]
+    note: string
+  }) => {
+    ref: string
+    countedItems: number
+    matchedItems: number
+    adjustedItems: number
+    pendingApproval: boolean
+  }
 
   // Transfers
   transfers: StockTransfer[]

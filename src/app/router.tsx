@@ -32,6 +32,7 @@ import DeliveryDetailPage from '../features/inventory/pages/DeliveryDetailPage'
 import InventoryPage from '../features/inventory/pages/InventoryPage'
 import NewTransferPage from '../features/inventory/pages/NewTransferPage'
 import ReceiveDeliveryPage from '../features/inventory/pages/ReceiveDeliveryPage'
+import StockBalanceDetailPage from '../features/inventory/pages/StockBalanceDetailPage'
 import StockEntryPage from '../features/inventory/pages/StockEntryPage'
 import { InventoryProvider } from '../features/inventory/context/InventoryProvider'
 import { DemoProvider } from '../features/demo/context/DemoProvider'
@@ -227,6 +228,14 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <ReceiveDeliveryPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/inventory/balances/:id"
+            element={
+              <DashboardLayout>
+                <StockBalanceDetailPage />
               </DashboardLayout>
             }
           />

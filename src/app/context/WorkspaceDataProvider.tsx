@@ -44,7 +44,7 @@ import { acceptStaffInvitation, expireStaffInvites, STAFF_CHANGED } from '../../
 import { advanceSubscription, checkoutBlocked, expansionBlocked, planLimitError, requireExpansion, selectSubscriptionStatus } from '../../features/subscriptions/lib/lifecycle'
 import { canReadAudit, decideException, demoAuditEntries, liveExceptions } from '../../features/audit/lib/reviews'
 import { requestApproval } from '../../features/demo/lib/approvals'
-import { postManualStockMovement } from '../../features/inventory/context/stockLedger'
+import { canApproveStock, canEditStock, postManualStockMovement, validStockQuantity } from '../../features/inventory/context/stockLedger'
 import { requireCapability } from '../../features/auth/lib/permissions'
 import { branchArchiveBlockers, canonicalBranchId } from '../../features/branches/lib/archive'
 import { advanceTransfer, createTransfer as createLiveTransfer, saveProduct } from '../../features/demo/lib/operations'
@@ -1717,6 +1717,125 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       : { ...current, ...postManualStockMovement(current, { id: ref, balanceId, delta: qty, type: 'Received', reason }, acting, at) })
     if (mode === 'receive') logAudit({ category: 'Stock', action: 'Stock Received', summary: `${qty} ? ${target.productName}`, actor, branchId: target.branchId, branchName: target.branchName, entityRef: ref, details: reason })
     return { ref, productName: target.productName, branchName: target.branchName, newBalance: mode === 'adjust' ? target.onHand : target.onHand + qty, delta: qty, pendingApproval: mode === 'adjust' }
+  }
+
+  const reconcileStockCount: WorkspaceDataContextValue['reconcileStockCount'] = ({
+    entries,
+    note,
+  }) => {
+    if (entries.length === 0) throw new Error('Enter at least one counted quantity first.')
+    const trimmedNote = note.trim()
+    const countRef = `CNT-${Date.now().toString().slice(-6)}`
+    const at = new Date().toISOString()
+
+    let matchedItems = 0
+    let adjustedItems = 0
+    let pendingApproval = false
+
+    demoMutate((current, acting) => {
+      if (!canEditStock(acting.role)) {
+        throw new Error('Your current role cannot submit stock counts.')
+      }
+
+      const validated = entries.map((entry) => {
+        if (!validStockQuantity(entry.counted)) {
+          throw new Error('Enter whole non-negative counted quantities (0 or higher).')
+        }
+        const target = current.balances.find((b) => b.id === entry.balanceId)
+        if (!target) throw new Error('One of the counted items is no longer available.')
+        if (!acting.branchIds.includes(target.branchId)) {
+          throw new Error(`You do not have stock access for ${target.branchName}.`)
+        }
+        return { target, counted: entry.counted, delta: entry.counted - target.onHand }
+      })
+
+      const changes = validated.filter((v) => v.delta !== 0)
+      matchedItems = validated.length - changes.length
+      adjustedItems = changes.length
+
+      if (changes.length > 0 && !trimmedNote) {
+        throw new Error('Add a short note explaining the difference between app stock and shop count.')
+      }
+
+      if (changes.length === 0) return current
+
+      if (!canApproveStock(acting.role)) {
+        pendingApproval = true
+        let next = current
+        for (const [idx, change] of changes.entries()) {
+          const reqId = `${countRef}-${idx + 1}`
+          next = requestApproval(
+            next,
+            {
+              id: reqId,
+              branchId: change.target.branchId,
+              summary: `Stock count: ${change.target.productName} (${change.delta > 0 ? '+' : ''}${change.delta})`,
+              reason: `Stock count: ${trimmedNote}`,
+              payload: {
+                kind: 'stock_adjustment',
+                balanceId: change.target.id,
+                delta: change.delta,
+                revision: change.target.revision,
+                movementType: trimmedNote.toLowerCase().includes('damag') ? 'Damaged' : 'Adjusted',
+              },
+            },
+            acting,
+            at,
+          )
+        }
+        return next
+      }
+
+      const byId = new Map(changes.map((c) => [c.target.id, c]))
+      const nextBalances = current.balances.map((b) => {
+        const change = byId.get(b.id)
+        if (!change) return b
+        return {
+          ...b,
+          onHand: change.counted,
+          revision: b.revision + 1,
+          initialized: true,
+        }
+      })
+      const newMovements = changes.map((c, idx) => ({
+        ref: `${countRef}-${idx + 1}`,
+        productName: c.target.productName,
+        sku: c.target.sku,
+        image: c.target.image,
+        branchId: c.target.branchId,
+        branchName: c.target.branchName,
+        type: 'Count Adjustment' as const,
+        qtyChange: c.delta,
+        balanceAfter: c.counted,
+        actor: acting.name,
+        time: at,
+        sourceRef: countRef,
+        reason: trimmedNote,
+      }))
+
+      return {
+        ...current,
+        balances: nextBalances,
+        movements: [...newMovements, ...current.movements],
+      }
+    })
+
+    logAudit({
+      category: 'Stock',
+      action: pendingApproval ? 'Stock Count Submitted for Approval' : 'Stock Count Posted',
+      summary: `${countRef}: Counted ${entries.length} item${entries.length === 1 ? '' : 's'} (${matchedItems} matched, ${adjustedItems} adjusted)`,
+      branchName: session?.activeBranch?.name || 'All Branches',
+      entityRef: countRef,
+      details: trimmedNote || undefined,
+    })
+
+    return {
+      ref: countRef,
+      countedItems: entries.length,
+      matchedItems,
+      adjustedItems,
+      pendingApproval,
+    }
   }
 
   // --- Transfers ---
@@ -3502,6 +3621,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         deliveries: ws.deliveries.map((d) => ({ ...d, currency: d.currency || session?.user?.memberships?.find((m) => m.businessId === session.activeBusiness.businessId)?.currency || 'GHS' })),
         receiveDelivery,
         postStockMovement,
+        reconcileStockCount,
         transfers: [...new Map([...ws.transfers, ...demoState.transfers].map((t) => [t.id, t])).values()],
         createTransfer,
         dispatchTransfer,
