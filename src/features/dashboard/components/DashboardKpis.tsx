@@ -213,13 +213,13 @@ export function DashboardKpis({
         <Link
           key={metric.label}
           to={metric.href}
-          className="group rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition-colors"
+          className="group rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0 hover:border-primary/40 transition-colors"
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-sm sm:text-base font-bold text-black truncate">{metric.label}</p>
+            <p className="text-xs sm:text-sm font-bold text-black truncate">{metric.label}</p>
             {metric.delta && (
               <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                   metric.delta.positive
                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
                     : 'bg-rose-50 text-rose-800 border border-rose-200/80'
@@ -230,11 +230,11 @@ export function DashboardKpis({
             )}
           </div>
           <p
-            className={`mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold tracking-tight tabular-nums truncate ${metric.valueClass}`}
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold tracking-tight leading-tight tabular-nums truncate ${metric.valueClass}`}
           >
             {metric.value}
           </p>
-          <p className="mt-1.5 text-xs text-ink-muted tabular-nums truncate">{metric.sub}</p>
+          <p className="mt-1 text-[11px] text-ink-muted tabular-nums truncate">{metric.sub}</p>
         </Link>
       ))}
     </section>

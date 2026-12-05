@@ -18,7 +18,6 @@ import {
 import { useAuth } from '../../auth/context/useAuth'
 import { useSettings } from '../../settings'
 import { ThermalReceiptView } from '../components/ThermalReceiptView'
-import { SyncScenarioPanel } from '../../demo/sync/SyncScenarioPanel'
 import { useSyncDemo } from '../../demo/sync/useSyncDemo'
 import { CashierShiftPanel } from '../components/CashierShiftPanel'
 import { roundCash } from '../context/shiftLedger'
@@ -203,7 +202,6 @@ function PosWorkspace() {
   const [showCustomerFields, setShowCustomerFields] = useState(() => Boolean(prefillCustomer))
   const [showSaleApprovalAlert, setShowSaleApprovalAlert] = useState(false)
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false)
-  const [showSyncControls, setShowSyncControls] = useState(false)
 
   // Held / Parked Sales
   const [heldSales, setHeldSales] = useState<HeldSale[]>(() => loadHeldSales(heldStorageKey))
@@ -1154,19 +1152,13 @@ function PosWorkspace() {
 
       {!sync.canCheckout && (
         <Alert variant="danger" className="mb-3 text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>
-              <strong>New checkout is blocked:</strong> Offline till permit expired or device was
-              revoked. Reconnect to sync before continuing.
-            </span>
-            <Link to="/sync" className="font-bold underline shrink-0">
-              Open Sync &rarr;
-            </Link>
-          </div>
+          <span>
+            <strong>New checkout is blocked:</strong> Offline till permit expired or device was
+            revoked. Reconnect before continuing.
+          </span>
         </Alert>
       )}
 
-      {showSyncControls && <SyncScenarioPanel />}
       {currencyChanged && (
         <Alert variant="warning" className="mb-3 text-sm">
           Currency changed to {activeBusiness?.currency}. Close the current {activeShift?.currency}{' '}
@@ -1262,19 +1254,6 @@ function PosWorkspace() {
                   <span>Held ({heldSales.length})</span>
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={() => setShowSyncControls((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 h-9.5 rounded-lg border px-3 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-                  sync.offline
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-divider bg-surface text-ink-muted hover:text-ink'
-                }`}
-              >
-                <span>{sync.offline ? 'Offline' : 'Till Online'}</span>
-                <span className="text-[10px] opacity-70">{showSyncControls ? '▲' : '▼'}</span>
-              </button>
 
               <Link
                 to="/sales"

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
@@ -28,11 +28,10 @@ type PurchaseTab = 'all' | 'confirmed' | 'refunded'
 
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const { session, user } = useAuth()
   const { settings } = useSettings()
   const { customers, addException } = useWorkspaceData()
-  const { sales, reprintSale, refundSale } = useSales()
+  const { sales, reprintSale, refundSale, approveReview } = useSales()
 
   const currency = session?.activeBusiness.currency || 'GHS'
   const canRefund = can(session?.activeBusiness.role, 'refund')
@@ -310,46 +309,46 @@ export function CustomerDetailPage() {
 
       {/* 4 Uniform White Executive KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Total Spent</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-primary tabular-nums truncate">
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Total Spent</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
             {currency} {formatMoney(totalSpent)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums truncate">
+          <p className="mt-1 text-[11px] text-ink-muted tabular-nums truncate">
             Avg {currency} {formatMoney(avgOrder)} / order
           </p>
         </div>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Orders</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-ink tabular-nums">
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Orders</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
             {customerSales.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
+          <p className="mt-1 text-[11px] text-ink-muted tabular-nums">
             {totalRefunded > 0
               ? `Refunded ${currency} ${formatMoney(totalRefunded)}`
               : `${confirmedCount} confirmed`}
           </p>
         </div>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Items Purchased</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-ink tabular-nums">
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Items Purchased</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
             {totalItems}
           </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums truncate">
+          <p className="mt-1 text-[11px] text-ink-muted tabular-nums truncate">
             {totalDiscounts > 0
               ? `Saved ${currency} ${formatMoney(totalDiscounts)} in discounts`
               : `${purchasedProducts.length} distinct products`}
           </p>
         </div>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <p className="text-sm sm:text-base font-bold text-black">Last Purchase</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl font-extrabold text-ink truncate">
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Last Purchase</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink truncate">
             {lastSale ? lastSale.dateLabel : '—'}
           </p>
-          <p className="mt-1 text-xs text-ink-muted truncate">
+          <p className="mt-1 text-[11px] text-ink-muted truncate">
             {lastSale
               ? `${preferredTender?.amount ? `Prefers ${preferredTender.method}` : lastSale.branchName}`
               : 'No purchases yet'}
@@ -726,7 +725,17 @@ export function CustomerDetailPage() {
         onClose={() => setSelectedSaleId(null)}
         onReprint={handlePrintReceipt}
         onOpenRefund={(sale) => setRefundTargetId(sale.id)}
-        onApproveReview={(sale) => navigate('/sync?review=' + encodeURIComponent(sale.id))}
+        onApproveReview={(sale) => {
+          try {
+            approveReview(sale.id, 'Verified and confirmed by manager.')
+            setNotice({ variant: 'success', text: `Receipt ${sale.id} verified and confirmed.` })
+          } catch (err) {
+            setNotice({
+              variant: 'danger',
+              text: err instanceof Error ? err.message : 'Could not verify this receipt.',
+            })
+          }
+        }}
       />
 
       {/* Refund Modal */}

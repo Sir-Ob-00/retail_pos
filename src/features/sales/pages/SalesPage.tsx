@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
@@ -54,8 +54,7 @@ function SalesWorkspace() {
   const canExport = can(currentRole, 'export')
   const { mutate } = useDemo()
 
-  const navigate = useNavigate()
-  const { sales, reprintSale, refundSale } = useSales()
+  const { sales, reprintSale, refundSale, approveReview } = useSales()
 
   const availableCurrencies = useMemo(
     () => [
@@ -319,7 +318,18 @@ function SalesWorkspace() {
   }
 
   const handleApproveReview = (sale: SaleRecord) => {
-    navigate('/sync?review=' + encodeURIComponent(sale.id))
+    try {
+      approveReview(sale.id, 'Verified and confirmed by manager.')
+      setFeedback({
+        variant: 'success',
+        message: `Receipt ${sale.id} verified and marked confirmed.`,
+      })
+    } catch (err) {
+      setFeedback({
+        variant: 'danger',
+        message: err instanceof Error ? err.message : 'Could not confirm this sale.',
+      })
+    }
   }
 
   const handleExport = () => {
@@ -614,13 +624,13 @@ function SalesWorkspace() {
             setStatusTab('all')
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Net Sales</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-primary tabular-nums truncate">
+          <p className="text-xs sm:text-sm font-bold text-black">Net Sales</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
             {currency} {formatMoney(kpis.net)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">After refunds</p>
+          <p className="mt-1 text-[11px] text-ink-muted">After refunds</p>
         </button>
 
         <button
@@ -629,13 +639,13 @@ function SalesWorkspace() {
             setStatusTab('all')
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Receipts</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-ink tabular-nums">
+          <p className="text-xs sm:text-sm font-bold text-black">Receipts</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
             {kpis.count}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Matched sales</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Matched sales</p>
         </button>
 
         <button
@@ -644,18 +654,18 @@ function SalesWorkspace() {
             setStatusTab((cur) => (cur === 'refunded' ? 'all' : 'refunded'))
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Refunds</p>
+          <p className="text-xs sm:text-sm font-bold text-black">Refunds</p>
           <p
-            className={`mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold tabular-nums truncate ${
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight tabular-nums truncate ${
               kpis.refunded > 0 ? 'text-rose-700' : 'text-ink'
             }`}
           >
             {kpis.refunded > 0 ? `-${currency} ` : `${currency} `}
             {formatMoney(kpis.refunded)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">
+          <p className="mt-1 text-[11px] text-ink-muted">
             {tabCounts.refunded} refunded {tabCounts.refunded === 1 ? 'sale' : 'sales'}
           </p>
         </button>
@@ -666,13 +676,13 @@ function SalesWorkspace() {
             setStatusTab('all')
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Avg. Basket</p>
-          <p className="mt-2 font-heading text-lg sm:text-xl xl:text-2xl font-extrabold text-ink tabular-nums truncate">
+          <p className="text-xs sm:text-sm font-bold text-black">Avg. Basket</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums truncate">
             {currency} {formatMoney(kpis.avgBasket)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Per transaction</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Per transaction</p>
         </button>
       </div>
 

@@ -25,7 +25,7 @@ export function liveExceptions(state: DemoState): ExceptionItem[] {
   for (const event of state.outbox) {
     if (!['review', 'retry'].includes(event.status) && event.attempts < 2 && !state.syncReviews.some((r) => r.eventId === event.id)) continue
     const till = state.tills.find((t) => t.code === event.tillCode)
-    cases.push({ id: `SYNC-${event.id}`, type: 'Sync Failure', severity: 'High', status: 'Open', branchId: event.branchId, branchName: till?.branchName || event.branchId, referenceId: event.payload.sale?.id || event.id, relatedId: event.id, summary: `Sync investigation: ${event.payload.sale?.id || event.tillCode}`, details: event.reviewNote || till?.lastError || 'Review the upload result and retry or accept the recorded transaction.', createdAt: event.createdAt, reportedBy: 'Sync monitor', actionPath: `/sync?till=${encodeURIComponent(event.tillCode)}&review=${encodeURIComponent(event.payload.sale?.id || '')}` })
+    cases.push({ id: `SYNC-${event.id}`, type: 'Sync Failure', severity: 'High', status: 'Open', branchId: event.branchId, branchName: till?.branchName || event.branchId, referenceId: event.payload.sale?.id || event.id, relatedId: event.id, summary: `Sync investigation: ${event.payload.sale?.id || event.tillCode}`, details: event.reviewNote || till?.lastError || 'Review the upload result and retry or accept the recorded transaction.', createdAt: event.createdAt, reportedBy: 'Sync monitor', actionPath: event.payload.sale?.id ? `/sales?receipt=${encodeURIComponent(event.payload.sale.id)}` : '/sales' })
   }
   for (const request of state.approvals) {
     if (request.payload.kind !== 'stock_adjustment') continue

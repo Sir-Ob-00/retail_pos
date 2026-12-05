@@ -280,7 +280,7 @@ export function NotificationsPage() {
           <p className="text-xs text-ink-muted mt-0.5">
             {isSuperAdmin
               ? 'Monitor security incidents, overdue invoices, webhook failures, and platform activity'
-              : 'Track offline tills, low stock alerts, approval requests, and platform notices'}
+              : 'Track cash shifts, low stock alerts, approval requests, and platform notices'}
           </p>
         </div>
 
@@ -322,17 +322,17 @@ export function NotificationsPage() {
             setInboxFilter('unread')
             setPriorityFilter('All')
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Unread</p>
+          <p className="text-xs sm:text-sm font-bold text-black">Unread</p>
           <p
-            className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums ${
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight tabular-nums ${
               unreadCount > 0 ? 'text-primary' : 'text-emerald-700'
             }`}
           >
             {unreadCount}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">
+          <p className="mt-1 text-[11px] text-ink-muted">
             {unreadCount > 0 ? 'Waiting for review' : 'All caught up'}
           </p>
         </button>
@@ -344,17 +344,17 @@ export function NotificationsPage() {
             setInboxFilter('all')
             setPriorityFilter('Critical')
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Critical</p>
+          <p className="text-xs sm:text-sm font-bold text-black">Critical</p>
           <p
-            className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums ${
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight tabular-nums ${
               criticalCount > 0 ? 'text-rose-700' : 'text-emerald-700'
             }`}
           >
             {criticalCount}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Urgent action needed</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Urgent action needed</p>
         </button>
 
         <button
@@ -364,13 +364,13 @@ export function NotificationsPage() {
             setInboxFilter('pinned')
             setPriorityFilter('All')
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Pinned</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-amber-800 tabular-nums">
+          <p className="text-xs sm:text-sm font-bold text-black">Pinned</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-amber-800 tabular-nums">
             {pinnedCount}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Saved for follow-up</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Saved for follow-up</p>
         </button>
 
         <button
@@ -379,13 +379,13 @@ export function NotificationsPage() {
             setActiveTab('archived')
             setPriorityFilter('All')
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Archived</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
+          <p className="text-xs sm:text-sm font-bold text-black">Archived</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
             {archivedItems.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Resolved &amp; dismissed</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Resolved &amp; dismissed</p>
         </button>
       </div>
 

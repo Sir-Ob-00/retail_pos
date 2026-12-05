@@ -3,7 +3,6 @@ import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
 import { RoleDemosPage } from '../features/demo/pages/RoleDemosPage'
-import { SyncPage } from '../features/demo/pages/SyncPage'
 import { ApprovalsPage } from '../features/demo/pages/ApprovalsPage'
 import AcceptInvitePage from '../features/auth/pages/AcceptInvitePage'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
@@ -67,8 +66,6 @@ import UpgradePlanPage from '../features/subscriptions/pages/UpgradePlanPage'
 import SupplierDetailPage from '../features/suppliers/pages/SupplierDetailPage'
 import SupplierFormPage from '../features/suppliers/pages/SupplierFormPage'
 import SuppliersPage from '../features/suppliers/pages/SuppliersPage'
-import EnrolTillPage from '../features/tills/pages/EnrolTillPage'
-import TillsPage from '../features/tills/pages/TillsPage'
 import AuthLayout from '../layouts/AuthLayout'
 import DashboardLayout from '../layouts/DashboardLayout'
 import { WorkspaceDataProvider } from './context/WorkspaceDataProvider'
@@ -166,22 +163,6 @@ export default function AppRouter() {
               </DashboardLayout>
             }
           />
-          <Route
-            path="/tills"
-            element={
-              <DashboardLayout>
-                <TillsPage />
-              </DashboardLayout>
-            }
-          />
-          <Route
-            path="/tills/new"
-            element={
-              <DashboardLayout>
-                <EnrolTillPage />
-              </DashboardLayout>
-            }
-          />
 
           {/* Catalogue & Stock Modules */}
           <Route path="/catalogue/options" element={<DashboardLayout><CatalogueOptionsPage /></DashboardLayout>} />
@@ -267,7 +248,6 @@ export default function AppRouter() {
           />
           <Route path="/inventory/opening-stock" element={<DashboardLayout><StockDocumentsPage kind="opening" /></DashboardLayout>} />
           <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
-          <Route path="/sync" element={<DashboardLayout><SyncPage /></DashboardLayout>} />
           <Route path="/approvals" element={<DashboardLayout><ApprovalsPage /></DashboardLayout>} />
           <Route path="/notifications" element={<DashboardLayout><NotificationsPage /></DashboardLayout>} />
           <Route path="/demo/roles" element={<DashboardLayout><RoleDemosPage /></DashboardLayout>} />

@@ -216,13 +216,13 @@ export function CustomersPage() {
         <button
           type="button"
           onClick={resetFilters}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Total Customers</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
+          <p className="text-xs sm:text-sm font-bold text-black">Total Customers</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
             {customers.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Saved directory profiles</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Saved directory profiles</p>
         </button>
 
         <button
@@ -231,13 +231,13 @@ export function CustomersPage() {
             setTypeFilter((cur) => (cur === 'business' ? 'all' : 'business'))
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Business Clients</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
+          <p className="text-xs sm:text-sm font-bold text-black">Business Clients</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
             {businessCount}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Corporate &amp; institutional</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Corporate &amp; institutional</p>
         </button>
 
         <button
@@ -246,13 +246,13 @@ export function CustomersPage() {
             setSortBy('spend')
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Tracked Spend</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-primary tabular-nums truncate">
+          <p className="text-xs sm:text-sm font-bold text-black">Tracked Spend</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
             {currency} {formatMoney(totalSpend)}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">Linked POS receipts</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Linked POS receipts</p>
         </button>
 
         <button
@@ -261,13 +261,13 @@ export function CustomersPage() {
             setActivityFilter((cur) => (cur === 'active' ? 'all' : 'active'))
             setCurrentPage(1)
           }}
-          className="text-left rounded-xl border border-divider bg-surface p-4 sm:p-5 hover:border-primary/40 transition cursor-pointer"
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-sm sm:text-base font-bold text-black">Active Buyers</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
+          <p className="text-xs sm:text-sm font-bold text-black">Active Buyers</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-emerald-700 tabular-nums">
             {activeBuyers}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">With completed orders</p>
+          <p className="mt-1 text-[11px] text-ink-muted">With completed orders</p>
         </button>
       </div>
 

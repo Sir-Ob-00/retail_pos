@@ -231,17 +231,6 @@ export function DashboardSidebar({
                 icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
                 roles: ['business_owner', 'sales_person', 'branch_manager'],
               },
-              {
-                name: 'Offline & Sync',
-                href: '/sync',
-                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
-              },
-              {
-                name: 'Till Devices',
-                href: '/tills',
-                icon: <RefreshCwIcon className="h-4.5 w-4.5 shrink-0" />,
-                roles: ['business_owner', 'branch_manager'],
-              },
             ],
           },
           {

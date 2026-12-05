@@ -36,6 +36,6 @@ export function branchArchiveBlockers(branch: BranchRow, state: DemoState, trans
   // does not erase previously recorded transactions that still need syncing.
   const legacyQueued = tills.filter((t) => matches(t.branchId) && t.queuedEvents > 0 && !liveCodes.has(tillKey(t.branchId, t.code)))
   const queued = pending.length + legacyQueued.reduce((sum, t) => sum + t.queuedEvents, 0)
-  if (queued) blockers.push({ kind: 'pending_till_sync', label: `${queued} pending till transaction${queued === 1 ? '' : 's'}`, detail: `Sync or review ${[...new Set([...pending.map((e) => e.tillCode), ...legacyQueued.map((t) => t.code)])].join(', ')} before archiving.`, resolveHref: pending.length ? `/sync?till=${encodeURIComponent(pending[0].tillCode)}` : '/tills' })
+  if (queued) blockers.push({ kind: 'pending_till_sync', label: `${queued} pending till transaction${queued === 1 ? '' : 's'}`, detail: `Sync or review ${[...new Set([...pending.map((e) => e.tillCode), ...legacyQueued.map((t) => t.code)])].join(', ')} before archiving.`, resolveHref: '/sales' })
   return blockers
 }

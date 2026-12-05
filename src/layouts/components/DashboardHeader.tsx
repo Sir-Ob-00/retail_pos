@@ -5,8 +5,6 @@ import {
 import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
-import { useSyncDemo } from '../../features/demo/sync/useSyncDemo'
-import { pendingEvent } from '../../features/demo/sync/engine'
 import BranchSwitcher from './BranchSwitcher'
 import BusinessSwitcher from './BusinessSwitcher'
 import UserMenu from './UserMenu'
@@ -26,10 +24,6 @@ export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps)
   const unreadNotificationsCount = notifications.filter(
     (n) => n.scope === notificationScope && !n.archived && !n.read,
   ).length
-  const { till, state, persistenceError } = useSyncDemo()
-  const pending = state.outbox.filter((e) => e.tillCode === till?.code && pendingEvent(e)).length
-  const review = state.outbox.filter((e) => e.tillCode === till?.code && e.status === 'review').length
-  const status = persistenceError ? 'Storage blocked' : till?.revoked ? 'Till revoked' : till?.connection === 'error' ? 'Server unavailable' : till?.connection !== 'online' ? till?.connection : pending ? `${pending} queued` : review ? `${review} to review` : 'Till synced'
   return (
     <header className="sticky top-0 z-30 flex h-14 sm:h-16 w-full items-center justify-between gap-2 border-b border-divider bg-surface px-3 sm:px-6 shadow-2xs">
       {/* Left: Mobile/Tablet Navigation Trigger & Active Store Context */}
@@ -63,11 +57,8 @@ export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps)
         )}
       </div>
 
-      {/* Right: Sync Status, Notifications & User Menu */}
+      {/* Right: Notifications & User Menu */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-        {/* Till Sync Health Indicator (company roles only) */}
-        {!isSuperAdmin && till && <Link to="/sync" title="View saved queue and sync status" className="rounded-xl border border-divider bg-app px-2 py-1.5 text-xs font-semibold capitalize">{status}</Link>}
-
         {/* Notifications Bell */}
         <Link
           to={notificationsHref}
