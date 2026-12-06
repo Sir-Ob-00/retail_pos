@@ -27,6 +27,10 @@ export interface User {
   email: string
   fullName: string
   phone?: string
+  jobTitle?: string
+  bio?: string
+  avatarUrl?: string
+  passwordUpdatedAt?: string
   memberships: BusinessMembership[]
   mfaEnabled?: boolean
 }

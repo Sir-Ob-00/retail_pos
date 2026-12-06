@@ -54,8 +54,16 @@ export function UserMenu() {
         className="flex items-center gap-2.5 rounded-full p-1 transition hover:bg-selected/30 focus:outline-none focus:ring-2 focus:ring-primary/20"
         aria-expanded={isOpen}
       >
-        <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-primary font-heading text-xs font-bold text-white shadow-xs">
-          {initials}
+        <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-primary font-heading text-xs font-bold text-on-primary shadow-xs">
+          {user?.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={displayName}
+              className="h-9 w-9 rounded-full object-cover"
+            />
+          ) : (
+            initials
+          )}
           <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-surface bg-emerald-500" />
         </div>
 
@@ -106,7 +114,7 @@ export function UserMenu() {
             </Link>
 
             <Link
-              to="/dashboard"
+              to="/profile"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app transition font-medium"
             >

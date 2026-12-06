@@ -2,8 +2,14 @@ import type { SystemSettings } from '../../settings/types'
 import { businessSettingsKey, getInitialSystemSettings, migrateLegacySettings, SETTINGS_CHANGED } from '../../settings/context/settingsUtils'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { STAFF_CHANGED, storedStaffUser } from '../../staff/lib/staffAccess'
+import {
+  applyProfileOverride,
+  getExpectedPassword,
+  saveUserProfileOverride,
+  validatePasswordChange,
+} from '../lib/profileStorage'
 import type { AuthSession, BusinessMembership, BranchAssignment, LoginResult, User } from '../types'
-import { AuthContext } from './authContextDef'
+import { AuthContext, type PasswordChangeInput, type ProfileUpdateInput } from './authContextDef'
 import { STAFF_DEMO_USERS } from '../data/demoAccounts'
 
 const DEMO_USERS: Record<string, User> = {
@@ -90,11 +96,12 @@ function getInitialSession(): AuthSession | null {
       if (staff === null) return null
       const canonicalUser = staff || DEMO_USERS[parsed.user.email]
       if (canonicalUser) {
-        const membership = canonicalUser.memberships.find((m) => m.businessId === parsed.activeBusiness.businessId)
+        const mergedUser = applyProfileOverride(canonicalUser)
+        const membership = mergedUser.memberships.find((m) => m.businessId === parsed.activeBusiness.businessId)
         if (!membership) return null
-        return { ...parsed, user: canonicalUser, activeBusiness: membership, activeBranch: membership.branches.find((b) => b.id === parsed.activeBranch?.id) || membership.branches[0] }
+        return { ...parsed, user: mergedUser, activeBusiness: membership, activeBranch: membership.branches.find((b) => b.id === parsed.activeBranch?.id) || membership.branches[0] }
       }
-      return parsed
+      return { ...parsed, user: applyProfileOverride(parsed.user) }
     }
   } catch (e) {
     console.error('Failed to parse initial auth session:', e)
@@ -129,7 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (updated === undefined) return current
       const membership = updated?.memberships.find((m) => m.businessId === current.activeBusiness.businessId)
       if (updated && !membership) return current
-      const next = updated && membership ? { ...current, user: updated, activeBusiness: membership, activeBranch: membership.branches.find((b) => b.id === current.activeBranch?.id) || membership.branches[0] } : null
+      const next = updated && membership ? { ...current, user: applyProfileOverride(updated), activeBusiness: membership, activeBranch: membership.branches.find((b) => b.id === current.activeBranch?.id) || membership.branches[0] } : null
       if (JSON.stringify(next) === JSON.stringify(current)) return current
       const storage = localStorage.getItem(STORAGE_KEY) ? localStorage : sessionStorage
       if (next) storage.setItem(STORAGE_KEY, JSON.stringify(next))
@@ -167,7 +174,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false)
       return { success: false, error: 'Staff access is pending, expired, or revoked. Contact the business owner.' }
     }
-    const foundUser = staff || DEMO_USERS[normalizedEmail]
+    const rawFoundUser = staff || DEMO_USERS[normalizedEmail]
+    const foundUser = rawFoundUser ? applyProfileOverride(rawFoundUser) : undefined
 
     if (!foundUser) {
       if (password.length < 6) {
@@ -207,9 +215,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: true }
     }
 
-    if (password !== 'password123') {
+    const expectedPassword = getExpectedPassword(normalizedEmail)
+    if (password !== expectedPassword) {
       setIsLoading(false)
-      return { success: false, error: 'Invalid password. Try "password123" for demo.' }
+      return {
+        success: false,
+        error:
+          expectedPassword === 'password123'
+            ? 'Invalid password. Try "password123" for demo.'
+            : 'Invalid password. Enter your updated account password.',
+      }
     }
 
     if (foundUser.mfaEnabled || (foundUser.memberships.some((m) => getInitialSystemSettings(m).security.enforceMfaForManagers && ['business_owner', 'branch_manager', 'platform_operator'].includes(m.role)))) {
@@ -269,7 +284,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false)
       return { success: false, error: 'Staff access is no longer active. Contact the business owner.' }
     }
-    const verifiedUser = currentStaff || pendingMfaUser
+    const verifiedUser = applyProfileOverride(currentStaff || pendingMfaUser)
     const defaultBiz = verifiedUser.memberships[0]
     persistSession({
       user: verifiedUser,
@@ -316,7 +331,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const previewDemoAccount = (email: string) => {
     const staff = storedStaffUser(email)
     if (staff === null) throw new Error('This staff account is not active.')
-    const demoUser = staff || DEMO_USERS[email]
+    const rawDemoUser = staff || DEMO_USERS[email]
+    const demoUser = rawDemoUser ? applyProfileOverride(rawDemoUser) : undefined
     if (
       !demoUser ||
       ![
@@ -332,6 +348,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     setPendingMfaUser(null)
     persistSession({ user: demoUser, activeBusiness: demoUser.memberships[0], activeBranch: demoUser.memberships[0].branches[0], token: `jwt_mock_${Date.now()}` })
+  }
+
+  const updateProfile = (updates: ProfileUpdateInput): { ok: boolean; message: string } => {
+    if (!rawSession) {
+      return { ok: false, message: 'Sign in before updating your profile.' }
+    }
+    const cleanPatch: ProfileUpdateInput = {}
+    if (updates.fullName !== undefined) {
+      const trimmed = updates.fullName.trim()
+      if (!trimmed) return { ok: false, message: 'Full name is required.' }
+      cleanPatch.fullName = trimmed
+    }
+    if (updates.phone !== undefined) cleanPatch.phone = updates.phone.trim()
+    if (updates.jobTitle !== undefined) cleanPatch.jobTitle = updates.jobTitle.trim()
+    if (updates.bio !== undefined) cleanPatch.bio = updates.bio.trim()
+    if (updates.avatarUrl !== undefined) cleanPatch.avatarUrl = updates.avatarUrl
+    if (updates.mfaEnabled !== undefined) cleanPatch.mfaEnabled = updates.mfaEnabled
+
+    saveUserProfileOverride(rawSession.user.email, cleanPatch)
+    const updatedUser: User = { ...rawSession.user, ...cleanPatch }
+    const rememberMe = Boolean(localStorage.getItem(STORAGE_KEY) || !sessionStorage.getItem(STORAGE_KEY))
+    persistSession({ ...rawSession, user: updatedUser }, rememberMe)
+    return { ok: true, message: 'Your profile has been updated.' }
+  }
+
+  const changePassword = (input: PasswordChangeInput): { ok: boolean; message: string } => {
+    if (!rawSession) {
+      return { ok: false, message: 'Sign in before changing your password.' }
+    }
+    const error = validatePasswordChange({
+      ...input,
+      expectedPassword: getExpectedPassword(rawSession.user.email),
+    })
+    if (error) return { ok: false, message: error }
+
+    const passwordUpdatedAt = new Date().toISOString()
+    saveUserProfileOverride(rawSession.user.email, {
+      password: input.newPassword,
+      passwordUpdatedAt,
+    })
+    const updatedUser: User = { ...rawSession.user, passwordUpdatedAt }
+    const rememberMe = Boolean(localStorage.getItem(STORAGE_KEY) || !sessionStorage.getItem(STORAGE_KEY))
+    persistSession({ ...rawSession, user: updatedUser }, rememberMe)
+    return { ok: true, message: 'Password updated successfully. Use your new password on next sign-in.' }
   }
 
   const registerBusiness = async (details: {
@@ -392,10 +452,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         verifyMfa,
         setActiveTenant,
         previewDemoAccount,
+        updateProfile,
+        changePassword,
         registerBusiness,
         activateStaffSession: (staff) => {
-          const membership = staff.memberships[0]
-          persistSession({ user: staff, activeBusiness: membership, activeBranch: membership.branches[0], token: `jwt_mock_${Date.now()}` })
+          const merged = applyProfileOverride(staff)
+          const membership = merged.memberships[0]
+          persistSession({ user: merged, activeBusiness: membership, activeBranch: membership.branches[0], token: `jwt_mock_${Date.now()}` })
         },
       }}
     >

@@ -29,5 +29,23 @@ test('sidebar highlights only the most specific visible navigation link', async 
       }
       assert.ok(!render('/catalogue-extra', mobile).includes('aria-current="page"'))
     }
+
+    const ownerHtml = render('/dashboard', false)
+    for (const label of [
+      'Main',
+      'Catalogue',
+      'Inventory',
+      'Finance &amp; Insights',
+      'Workspace',
+      'Point of Sale',
+      'Stock Levels',
+      'Stock Counts',
+      'Subscription',
+    ]) {
+      assert.ok(ownerHtml.includes(label), `expected sidebar label ${label}`)
+    }
+    assert.ok(!ownerHtml.includes('/demo/roles'))
+    assert.ok(!ownerHtml.includes('/approvals'))
+    assert.ok(!ownerHtml.includes('/tills'))
   } finally { await server.close() }
 })
