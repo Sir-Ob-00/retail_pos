@@ -2,7 +2,6 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
-import { RoleDemosPage } from '../features/demo/pages/RoleDemosPage'
 import AcceptInvitePage from '../features/auth/pages/AcceptInvitePage'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
 import LoginPage from '../features/auth/pages/LoginPage'
@@ -283,7 +282,6 @@ export default function AppRouter() {
           />
           <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
           <Route path="/notifications" element={<DashboardLayout><NotificationsPage /></DashboardLayout>} />
-          <Route path="/demo/roles" element={<DashboardLayout><RoleDemosPage /></DashboardLayout>} />
 
           {/* Administration & Reports Modules */}
           <Route

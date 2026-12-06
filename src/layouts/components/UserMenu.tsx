@@ -114,7 +114,6 @@ export function UserMenu() {
               <span>Profile &amp; Account</span>
             </Link>
 
-            <Link to="/demo/roles" onClick={() => setIsOpen(false)} className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app font-medium"><UserIcon className="h-4 w-4 text-primary" />Explore Demo Roles</Link>
             {can(session?.activeBusiness.role, 'business.admin') && <Link
               to="/settings"
               onClick={() => setIsOpen(false)}

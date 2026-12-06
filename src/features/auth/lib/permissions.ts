@@ -50,7 +50,7 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/expenses': 'reports', '/expenses/new': 'reports',
   '/suppliers': 'stock.read', '/suppliers/new': 'stock.receive',
   '/subscriptions': 'business.admin', '/settings': 'business.admin',
-  '/notifications': 'all', '/audit': 'reports', '/demo/roles': 'all',
+  '/notifications': 'all', '/audit': 'reports',
   '/platform': 'business.admin',
   '/platform/companies': 'business.admin',
   '/platform/businesses/new': 'business.admin',

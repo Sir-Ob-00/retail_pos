@@ -206,11 +206,6 @@ export function DashboardSidebar({
                 href: '/platform/system',
                 icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
               },
-              {
-                name: 'Switch Role',
-                href: '/demo/roles',
-                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
-              },
             ],
           },
         ]
@@ -336,11 +331,6 @@ export function DashboardSidebar({
                 href: '/settings',
                 icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
                 roles: ['business_owner'],
-              },
-              {
-                name: 'Switch Role',
-                href: '/demo/roles',
-                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
               },
             ],
           },
