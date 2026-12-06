@@ -1,31 +1,32 @@
 # Retail POS & Inventory — Backend Endpoint Contract
 
-**Status:** proposed backend handoff, based on the current frontend demos and the product specification. **Updated:** 3 December 2026.
+**Status:** proposed backend handoff, aligned with the implemented frontend modules and product specification. **Updated:** 6 December 2026.
 
-There is no backend implementation in this repository yet. Every endpoint below is a proposed contract, not a claim that the route already exists. Implement the current-demo contracts first, then the remaining first-release workflows. Generate an OpenAPI specification from the agreed contract during backend implementation.
+There is no backend implementation in this repository yet. Every endpoint below is a proposed contract, not a claim that the route already exists. Implement the current-frontend (`Stage C`) contracts first, then the remaining first-release workflows (`Stage P`). Generate an OpenAPI specification from the agreed contract during backend implementation.
 
 ## Contents
 
 1. [Scope and conventions](#1-scope-and-conventions)
-2. [Authentication and account security](#2-authentication-and-account-security)
+2. [Authentication, user profile and account security](#2-authentication-user-profile-and-account-security)
 3. [Business context, profiles and branches](#3-business-context-profiles-and-branches)
-4. [Staff and invitations](#4-staff-and-invitations)
-5. [Catalogue, categories, images and imports](#5-catalogue-categories-images-and-imports)
-6. [Inventory, opening stock and stock counts](#6-inventory-opening-stock-and-stock-counts)
+4. [Staff and legacy invitations](#4-staff-and-legacy-invitations)
+5. [Catalogue, categories, selling units, images and imports](#5-catalogue-categories-selling-units-images-and-imports)
+6. [Inventory and stock counts](#6-inventory-and-stock-counts)
 7. [Stock transfers](#7-stock-transfers)
-8. [Checkout baskets and cashier shifts](#8-checkout-baskets-and-cashier-shifts)
-9. [Sales, receipts and refunds](#9-sales-receipts-and-refunds)
-10. [Manager approval requests](#10-manager-approval-requests)
-11. [Settings and preferences](#11-settings-and-preferences)
-12. [Dashboard, reports and exports](#12-dashboard-reports-and-exports)
-13. [Tills and device authentication](#13-tills-and-device-authentication)
-14. [Offline authorisations and synchronisation](#14-offline-authorisations-and-synchronisation)
-15. [Subscriptions, entitlements and invoices](#15-subscriptions-entitlements-and-invoices)
-16. [Audit history, exception reviews and notifications](#16-audit-history-exception-reviews-and-notifications)
-17. [Platform administration and support access](#17-platform-administration-and-support-access)
-18. [Service operations and future integrations](#18-service-operations-and-future-integrations)
-19. [Frontend mapping and implementation order](#19-frontend-mapping-and-implementation-order)
-20. [Decisions and acceptance checks](#20-decisions-and-acceptance-checks)
+8. [Customers, suppliers and operating expenses](#8-customers-suppliers-and-operating-expenses)
+9. [Checkout baskets and cash shifts](#9-checkout-baskets-and-cash-shifts)
+10. [Sales, receipts and refunds](#10-sales-receipts-and-refunds)
+11. [Manager approval requests](#11-manager-approval-requests)
+12. [Settings and preferences](#12-settings-and-preferences)
+13. [Sales dashboard, reports and exports](#13-sales-dashboard-reports-and-exports)
+14. [Device authentication and terminal protocol](#14-device-authentication-and-terminal-protocol)
+15. [Offline authorisations and synchronisation](#15-offline-authorisations-and-synchronisation)
+16. [Subscriptions, entitlements and invoices](#16-subscriptions-entitlements-and-invoices)
+17. [Audit history, exception reviews and notifications](#17-audit-history-exception-reviews-and-notifications)
+18. [Super Admin / Platform administration and support access](#18-super-admin--platform-administration-and-support-access)
+19. [Service operations and future integrations](#19-service-operations-and-future-integrations)
+20. [Frontend mapping and implementation order](#20-frontend-mapping-and-implementation-order)
+21. [Decisions and acceptance checks](#21-decisions-and-acceptance-checks)
 
 ## 1. Scope and conventions
 
@@ -51,26 +52,28 @@ Stages describe frontend/product readiness. **None of these APIs is implemented 
 | Symbol | Access |
 | --- | --- |
 | Public | Unauthenticated, with rate limiting and restricted response fields. |
-| U | Authenticated user; personal account or membership operations. |
-| O | Active business owner. |
-| M | Branch manager, limited to assigned branches. |
-| S | Stockkeeper, limited to assigned branches. |
-| C | Cashier, limited to assigned branches and own receipts, baskets and shifts. |
+| U | Authenticated user; personal account (`/me`, `/profile`) or membership operations. |
+| O | Active business owner (`business_owner`). |
+| M | Branch manager (`branch_manager`), limited to assigned branches. |
+| SP | Sales person (`sales_person`), limited to assigned branches for POS, customers, catalogue read, receiving, suppliers and transfers. |
+| S | Stockkeeper (`stockkeeper`), limited to assigned branches for catalogue read, inventory, receiving, counts, suppliers and transfers. |
+| C | Cashier (`cashier`), limited to assigned branches and own POS checkout, receipts, baskets and shifts (no `/dashboard` workspace). |
 | D | Enrolled device authenticated with a device credential; business and branch derived from that credential. |
-| P | Platform operator. Tenant data access additionally requires a valid, time-limited support grant. |
+| P | Platform operator / Super Admin (`platform_operator`). Tenant trading data access additionally requires a valid, time-limited support grant. |
 
 `M/O` means either an assigned manager or the owner. These symbols are access rules, distinct from the delivery-stage column.
 
-Use the role values already present in `src/features/auth/types.ts`: `business_owner`, `branch_manager`, `stockkeeper`, `cashier`, `platform_operator`. Return effective **capabilities** and assigned branch IDs in the session/context response. Apply the same checks to lists, aggregates, details, exports, writes and sync; hiding frontend navigation is insufficient.
+Use the role values already present in `src/features/auth/types.ts`: `platform_operator`, `business_owner`, `branch_manager`, `sales_person`, `stockkeeper`, `cashier`. Return effective **capabilities** and assigned branch IDs in the session/context response. Apply the same checks to lists, aggregates, details, exports, writes and sync; hiding frontend navigation is insufficient.
 
-Proposed backend policy follows the current role demos:
+Proposed backend policy follows the current role permissions in `src/features/auth/lib/permissions.ts`:
 
-- Owners manage business-wide products/prices/imports, staff, branches, billing, settings and till registration/revocation.
-- Managers manage assigned-shop operations, returns, count approvals and staff approval requests. Catalogue is read-only; tills allow monitoring and sync requests, not enrolment or revocation.
-- Stockkeepers receive goods, prepare opening/count documents and transfer goods. Signed adjustments need manager approval. They do not receive sales/financial report data.
-- Cashiers operate their own shifts and baskets, view/reprint their own receipts, and request approvals. They cannot obtain other cashiers' records through an ID, filter, export or aggregate.
-- Managers can export assigned-shop reports in the current demo. Owners alone can export a full business archive. This differs from the specification's general owner-only export sentence; see section 20.
-- Platform operators have global administration endpoints, but do not automatically inherit unrestricted access to every retailer's sales or stock.
+- **Super Admin (`platform_operator`)** accesses the full `/platform/*` suite (companies, onboarding, plans, invoices, coupons, transactions, gateways, platform users/admins, fleet terminals, announcements, notifications, support sessions, API keys/webhooks/integrations, security alerts, audit logs, and system/backups). Platform operators do not automatically inherit unrestricted access to retailer trading data without a valid support grant.
+- **Business Owners (`business_owner`)** manage business-wide products/categories/units/prices/imports, customers, suppliers, expenses, staff (direct Add Staff & access control), shops/branches, subscriptions/billing, reports, audit/exceptions, notifications, settings, and POS.
+- **Branch Managers (`branch_manager`)** manage assigned-shop Sales Dashboard, POS, sales/refunds, customers, expenses, suppliers, stock operations, count approvals, reports, notifications, and assigned-shop audit/exception reviews (including inline approval of pending manual adjustments). Catalogue is read-only.
+- **Sales Persons (`sales_person`)** operate POS checkout, sales/receipts, full customer management, catalogue/category viewing, stock viewing, receiving deliveries, suppliers, and transfers within assigned shops. They do not access financial reports, expenses, audit, or business admin routes.
+- **Stockkeepers (`stockkeeper`)** receive deliveries, manage suppliers, prepare count documents, and transfer goods within assigned shops. Signed adjustments require manager/owner review in Audit & Exceptions. They do not receive sales/financial report data.
+- **Cashiers (`cashier`)** land directly on `/pos` (no `/dashboard` workspace), operate their own shifts and baskets, view/reprint their own receipts, and access `/notifications` and `/profile`. They cannot obtain other cashiers' records through an ID, filter, export or aggregate.
+- Managers can export assigned-shop reports. Owners alone can export full business archives. See section 21.
 
 For cross-business IDs return `404 RESOURCE_NOT_FOUND` without revealing the other tenant. For a known in-business operation outside the caller's role or branch assignment return `403 FORBIDDEN` or `403 BRANCH_ACCESS_DENIED`. An explicit unauthorised `branchId`, `cashierId`, `tillId` or membership filter must fail, not broaden access. Omitted branch filters mean **all authorised branches**, never all businesses.
 
@@ -152,123 +155,128 @@ Common list parameters: `cursor`, `limit`, `search`, documented `sort`, `branchI
 
 Stable business codes include `PLAN_LIMIT_REACHED`, `SUBSCRIPTION_RESTRICTED`, `BRANCH_ARCHIVE_BLOCKED`, `SHIFT_ALREADY_OPEN`, `SHIFT_CLOSED`, `INSUFFICIENT_STOCK`, `STOCK_ALREADY_INITIALIZED`, `STALE_STOCK_REVISION`, `INVALID_TRANSITION`, `APPROVAL_REQUIRED`, `APPROVAL_STALE`, `APPROVAL_USED`, `SELF_APPROVAL_FORBIDDEN`, `REFUND_LIMIT_EXCEEDED`, `SALE_NOT_SYNCED`, `DUPLICATE_SKU`, `DUPLICATE_BARCODE`, `TRANSFER_OVER_RECEIPT`, `DEVICE_REVOKED`, `OFFLINE_AUTHORIZATION_EXPIRED`, `EVENT_CONFLICT`, `CURSOR_EXPIRED`. `retryable=true` is only for safe transient retries, not approval or validation failures.
 
-### 1.6 Current frontend coverage (3 December 2026)
+### 1.6 Current frontend coverage (6 December 2026)
 
-These are implemented browser demos backed by local state/storage, local files and simulated services. Stage C identifies the API integration needed for demonstrated behavior; it does not mean a backend endpoint exists.
+These are implemented frontend modules backed by local state/storage, local file exports and client-side simulation. `Stage C` identifies the backend endpoints required to replace current frontend state; it does not mean a backend route exists yet. Removed legacy UI screens (`/tills`, `/inventory/opening-stock`, `/approvals`, `/demo/roles`, and the Cashier dashboard) are excluded from active navigation; manual adjustment reviews are integrated into `/audit`.
 
-| Area / routes | Current demo behavior | Backend work still required |
+| Area / routes | Current frontend behavior | Backend work still required |
 | --- | --- | --- |
-| Platform console: `/platform`, `/platform/businesses/:id` | Operator-only routes; searchable business accounts/details; existing-plan assignment and status changes with reasons; health summaries; support-session creation, timed expiry and revocation. | Authoritative multi-tenant accounts, billing transitions, quota checks, real telemetry and approved, scoped support grants. Service health is mock data; plan authoring/versioning and owner-approved support requests remain planned. |
-| Receiving: `/inventory/receive`, `/inventory/deliveries/:id` | Multi-product delivery with required supplier, optional delivery reference, quantity/unit cost per line, posted GRN detail, print and CSV. Duplicate products retain separate costs; stock and movements update for every line. | Atomic receipt posting, stable line IDs, server monetary validation and durable source-linked movements. Draft/edit/cancel receipt APIs are proposed supporting workflows. |
-| Staff: `/staff`, `/staff/:id/edit`, `/staff/invite`, `/auth/invite?invite=...` | Role/multiple-shop editing affects demo login and active sessions; pending/expired/accepted/revoked states; timed invitation expiry, resend, selected-invitation onboarding and mobile status badges. | Durable memberships, session/capability invalidation, verified invitation delivery, one-use tokens and real MFA enrollment. Demo links use local IDs and demo credentials, not production authentication. |
-| Subscriptions: `/subscriptions` | Six selectable states; trial/grace deadlines advance on a timer and reload; expansion and checkout restrictions; connected shop/staff/till caps, restores/resends and downgrade checks. | Server-controlled deadlines, billing evidence, concurrency-safe quotas, effective authorisation cutoffs and retention policy. Demo state buttons and fresh 14-day trial / seven-day overdue windows are simulation controls. |
-| Audit / reviews: `/audit`, `/approvals`, `/sync`, sale details | Search/filter/paginate/export audit history; assigned-branch manager visibility; linked sale disputes, negative-stock incidents, adjustment requests and sync failures; reasons, outcome evidence and preserved decision history. Adjustments require a different reviewer. | Transactional audit/exception records and source checks, durable review history and server-side scope enforcement. Browser records are not a tamper-proof central audit store. |
-| Branches: `/branches`, `/branches/:id/edit` | Archive blockers use live shifts, both transfer sources and unacknowledged events; acknowledged events do not block; pending transactions survive revocation. Reactivation rechecks subscription and active-shop cap; selected plan is displayed. | One canonical branch identity and atomic archive/readiness/quota validation. Legacy demo branch/till aliases are compatibility adapters, not extra production resources. |
-| Import, export, invoices and receipts | Local CSV picker/drop, strict headers/quoting/row validation, unique generated barcodes and valid-row import; filtered dashboard CSV; downloadable HTML invoices; shared receipt preview/print branding, updated reprint counts and prepared-document printing when pop-ups are blocked. | Repeat all validation on the server; authoritative import/receipt/export data and private invoice artifacts. Physical/browser printing remains client-side; a PDF invoice service is proposed, not present in the demo. |
+| Super Admin / Platform Console: `/platform`, `/platform/companies`, `/platform/businesses/new`, `/platform/businesses/:id`, `/platform/reports`, `/platform/users`, `/platform/users/new`, `/platform/users/:id/edit`, `/platform/transactions`, `/platform/subscriptions`, `/platform/invoices/new`, `/platform/plans`, `/platform/plans/new`, `/platform/plans/:id/edit`, `/platform/coupons/new`, `/platform/announcements`, `/platform/announcements/new`, `/platform/notifications`, `/platform/support`, `/platform/terminals`, `/platform/integrations`, `/platform/integrations/keys/new`, `/platform/security`, `/platform/system` | Operator-only 15-section console: multi-tenant onboarding & company detail management, MRR/ARR & growth reports, platform admins & tenant users, transaction monitoring/flagging/settlement & gateway toggles, subscriptions/invoices/plans/coupons CRUD, broadcast announcements, platform notifications, support sessions & terminal fleet monitoring, API keys/webhooks/integrations, security alerts, and system settings/global POS config/manual backups. | Authoritative multi-tenant control plane, real billing/payment reconciliation, secrets vaulting for API keys, webhook delivery workers, verified grant-gated support sessions, real telemetry, and server-managed backups. |
+| Auth & User Profile: `/`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/mfa`, `/auth/select-tenant`, `/auth/invite`, `/profile` | Production-clean auth screens with all dummy/demo quick-fill panels removed; persisted self-serve business registration with password, 3-step OTP password recovery, 6-digit TOTP & 8-character backup-code MFA challenge, multi-tenant selector, legacy invite acceptance, and `/profile` self-service (avatar upload, name, phone, job title, bio, password change with strength meter, personal MFA toggle). | Real identity provider / password hashing, out-of-band OTP/email verification, TOTP secret enrollment, refresh-token rotation, session revocation, and private avatar storage. |
+| Sales Dashboard: `/dashboard` | Live active-shop dropdown, 7-day default range, Attention banner (low stock & open exceptions), 8 uniform KPIs (Gross/Net Sales, Net Profit, Expenses, Refunds, Transactions, Stock Value, Stock Alerts), gap-filled Sales Trend, Payment Methods, Sales by Category, Top Products (`Revenue \| Units`), Branches Performance, Expenses vs. Sales, Customer Insights (Top Customers & Registered vs. Walk-in Mix), searchable 5-tab Operations Ledger, and expense-inclusive CSV export. Role workspace for `sales_person` and `stockkeeper`; Cashiers route directly to `/pos`. | Ledger-backed dashboard aggregates, canonical branch scoping, server-calculated COGS/profit & expenses, and asynchronous scoped CSV exports. |
+| POS, Sales & Customers: `/pos`, `/sales`, `/customers`, `/customers/new`, `/customers/:id`, `/customers/:id/edit` | Online/offline POS checkout, shift float & closing summary, thermal receipt preview/print & reprint counting, refund workflow, and full customer CRUD with linked spend/order history. | Atomic checkout/shift/refund transactions, immutable line snapshots, customer de-duplication, and server-side refund eligibility checks. |
+| Catalogue & Categories: `/catalogue`, `/catalogue/new`, `/catalogue/:id`, `/catalogue/:id/edit`, `/catalogue/import`, `/catalogue/options`, `/catalogue/categories`, `/catalogue/categories/new`, `/catalogue/categories/:id`, `/catalogue/categories/:id/edit` | Product CRUD with branch price overrides & neutral image fallback, dedicated category directory/detail/form with color & description metadata, selling-unit management, and two-mode CSV import (create new / update by SKU) with strict validation. | Server SKU/barcode uniqueness, versioned branch overrides, image upload storage, and server-side CSV preview/commit jobs. |
+| Inventory, Receiving, Counts & Transfers: `/inventory`, `/inventory/receive`, `/inventory/balances/:id`, `/inventory/deliveries/:id`, `/inventory/adjust`, `/inventory/counts`, `/inventory/transfers`, `/inventory/transfers/new`, `/inventory/transfers/:id` | Stock balances/alerts/ledger with CSV export, multi-line supplier delivery receiving (`?supplier=` pre-fill) & printable GRN detail, stock counts, manual adjustment requests (reviewed in `/audit`), and full stock-linked transfers with partial/mixed shortfall resolution (additional receipt, return to source, write-off). | Double-entry atomic ledger postings, revision-checked counts/adjustments, and concurrent-safe transfer dispatch/receipt/shortfall transactions. |
+| Suppliers & Expenses: `/suppliers`, `/suppliers/new`, `/suppliers/:id`, `/suppliers/:id/edit`, `/expenses`, `/expenses/new`, `/expenses/:id`, `/expenses/:id/edit` | Full supplier CRUD, vendor payment ledger (`Bank Transfer`, `Mobile Money`, `Cash`, `Cheque`) with automatic balance deduction, delete protection, and expense/bill CRUD with `Paid`/`Unpaid`/`Recurring` status, Mark Paid, Delete, and live roll-up into Dashboard & Reports. | Atomic vendor AP ledger, expense categorization/attachments, recurring bill scheduling, and accounting-grade P&L rollups. |
+| Reports & Audit / Exceptions: `/reports`, `/audit` | Reports with Sales Summary, Branches Performance & Expenses vs. Sales charts, Payment Mix, Category Mix, Cash Shifts, Refunds, and CSV exports. Audit & Exceptions with category/branch/severity filtering, event detail drawer, linked sale disputes, negative-stock incidents, inline **Approve & Post / Reject** controls for pending `Manual Adjustment` requests, and CSV export. | Authoritative append-only audit store, transactional exception generation/decision history, and server-enforced branch/role scoping. |
+| Shops & Branches, Staff & Roles: `/branches`, `/branches/new`, `/branches/:id`, `/branches/:id/edit`, `/staff`, `/staff/new`, `/staff/:id`, `/staff/:id/edit` | Branch directory (Cards/List), dedicated `/branches/:id` detail with branch KPIs/staff/expenses, HQ promotion, staff branch rename sync, live archive-blocker checks & reactivation. Direct **Add Staff** (`/staff/new`, with `/staff/invite` alias) creating immediately `Active` staff across all 5 roles, dedicated `/staff/:id` detail view, Revoke/Restore confirmation, and seat-cap validation. | Canonical branch IDs, atomic archive/quota locking, durable staff memberships, immediate session capability invalidation, and real MFA enrollment. |
+| Subscriptions, Notifications & Settings: `/subscriptions`, `/subscriptions/upgrade/:planId`, `/notifications`, `/settings` | Unified monthly/annual (`-15%`) pricing, Shop & Staff capacity meters, invoice search/filter/preview/HTML download/print, cancel confirmation, 12-column upgrade checkout with proactive downgrade warnings & payment reference. Scoped Notifications inbox synced with header/sidebar badges, pin/archive/delete, channel preferences & quiet hours. Modular 6-tab `?tab=` Settings (live Theme color engine, Business Profile with City/Country, VAT-inclusive & exclusive Receipt preview + test print, Checkout Policies, Inventory guardrails, Security & live-theme JSON Snapshot). | Server-enforced billing deadlines & quotas, verified payment collection, PDF invoice generation, durable notification inbox/delivery, and versioned business settings. |
 
-## 2. Authentication and account security
+## 2. Authentication, user profile and account security
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
 | GET | `/auth/csrf` | Public | Bootstrap CSRF token for cookie-based auth endpoints; origin-restricted, no account data. | P |
-| POST | `/auth/register` | Public | Owner identity, email, password, business profile, first shop, currency, time zone, accepted terms version and selected published plan. Atomically create user, owner membership, business, first shop and trial/subscription; enforce initial plan cap. Return session or verification challenge plus IDs. | C |
-| POST | `/auth/login` | Public | `{email,password,rememberMe}` → session or short-lived MFA challenge. No full access token before required MFA completes. | C |
-| POST | `/auth/mfa/challenge/verify` | Public challenge | `{challengeId,method,code}`; method `totp` or `recovery_code`. Verify actual enrolled secret/one-use recovery code, then issue session. | C |
+| POST | `/auth/register` | Public | `{ownerName,email,password,businessName,firstShopName,currency,timezone,acceptedTerms}`; atomically create user, owner membership, business, first shop and initial subscription; enforce initial plan cap. Return session or verification challenge plus IDs. | C |
+| POST | `/auth/login` | Public | `{email,password,rememberMe}` → session (including `role`, `memberships`, `activeBusiness`, `activeBranch`) or short-lived MFA challenge. No full access token before required MFA completes. Return generic invalid-credentials error without hinting passwords. | C |
+| POST | `/auth/mfa/challenge/verify` | Public challenge | `{challengeId,method,code}`; `method` is `totp` (6-digit code) or `recovery_code` (8-character backup code). Verify actual enrolled secret or one-use recovery code, then issue session and route via role landing path. | C |
 | POST | `/auth/refresh` | Refresh cookie + CSRF | Rotate refresh token; return new access token, expiry and effective context. Detect replay/revocation. | P |
-| POST | `/auth/logout` | U or refresh cookie + CSRF | Revoke current session/token family and clear cookie. Preserve unsynced device records. | C |
-| POST | `/auth/password-reset/request` | Public | `{email}`; always return a generic accepted response. Send rate-limited reset challenge out of band. | C |
-| POST | `/auth/password-reset/verify` | Public challenge | `{challengeId,code}` → short-lived one-use reset token. Aligns with the demo's email → OTP → new-password flow. | C |
-| POST | `/auth/password-reset/complete` | Reset token | `{resetToken,newPassword}`; consume token, update credential and revoke applicable sessions. | C |
+| POST | `/auth/logout` | U or refresh cookie + CSRF | Revoke current session/token family and clear cookie. Preserve unsynced offline records. | C |
+| POST | `/auth/password-reset/request` | Public | `{email}`; always return a generic accepted response. Send rate-limited 6-digit reset OTP out of band. | C |
+| POST | `/auth/password-reset/verify` | Public challenge | `{challengeId,code}` → short-lived one-use reset token for the 3-step email → OTP → new-password recovery flow. | C |
+| POST | `/auth/password-reset/complete` | Reset token | `{resetToken,newPassword}`; consume token, update hashed credential, record `passwordUpdatedAt` and revoke applicable sessions. | C |
 | POST | `/auth/email-verification/request` | U | Request/resend email verification with cooldown. | P |
 | POST | `/auth/email-verification/confirm` | Verification token | `{token}`; consume token and confirm the bound address. | P |
 | GET | `/auth/sessions` | U | Current user's active sessions, device labels, timestamps and current-session flag; no tokens. | P |
 | DELETE | `/auth/sessions/{sessionId}` | U, own | Revoke one personal session. | P |
 | POST | `/auth/sessions/revoke-others` | U | Recent authentication required; revoke other sessions. | P |
-| POST | `/auth/device-staff-proof` | U with checkout capability | `{businessId,tillId}` → short-lived, one-use staff proof bound to the authenticated user, business, assigned branch and till, for device offline-authorisation exchange. | P |
+| POST | `/auth/device-staff-proof` | U with checkout capability | `{businessId,tillId}` → short-lived, one-use staff proof bound to the authenticated user, business, assigned branch and device, for offline-authorisation exchange. | P |
 
 Session payload: `user`, `memberships[]`, selected business/branch IDs, effective capabilities, assigned branches, `accessToken`, `accessTokenExpiresAt`, `mfaRequired`/challenge where applicable. Do not return password hashes, refresh secrets in ordinary web JSON, or all users' memberships.
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `/me` | U | User ID, full name, email, phone, avatar, verification and MFA status. | C |
-| PATCH | `/me` | U | Editable personal profile fields only; role/branch changes are not personal profile edits. | P |
-| POST | `/me/password/change` | U + recent authentication | `{currentPassword,newPassword}`; rotate credentials and apply session revocation policy. | P |
+| GET | `/me` | U | User ID, `fullName`, `email`, `phone`, `jobTitle`, `bio`, `avatarUrl`, `mfaEnabled`, `passwordUpdatedAt`, verification status and memberships. Powers `/profile` and header `UserMenu`. | C |
+| PATCH | `/me` | U | `{fullName?,phone?,jobTitle?,bio?,avatarUrl?,mfaEnabled?}`; editable personal profile fields only; role/branch changes are not personal profile edits. | C |
+| POST | `/me/avatar` | U | Multipart image upload (PNG/JPG/WebP up to 2 MB) → private/CDN `avatarUrl`; replaces client data-URL storage. | P |
+| DELETE | `/me/avatar` | U | Remove personal profile photo and revert to initials fallback. | P |
+| POST | `/me/password/change` | U + recent authentication | `{currentPassword,newPassword}`; validate current credential and password strength (8+ chars, letter + number, distinct from current), update credential, set `passwordUpdatedAt`, and apply session revocation policy. | C |
 | GET | `/me/mfa` | U | Enrolment status and permitted methods; never the existing secret. | P |
 | POST | `/me/mfa/setup` | U + recent authentication | Create pending TOTP enrolment; return one-time setup secret/QR data and enrolment ID. | P |
 | POST | `/me/mfa/confirm` | U | `{enrollmentId,code}`; verify enrolment, enable MFA and return recovery codes once. | P |
 | POST | `/me/mfa/disable` | U + recent authentication + MFA | Reject when applicable business/platform policy requires MFA. | P |
 | POST | `/me/mfa/recovery-codes/regenerate` | U + recent authentication + MFA | Replace recovery codes; return new codes once and invalidate old codes. | P |
 
-Demo shortcuts such as `previewDemoAccount`, accepting any six digits as MFA, automatically creating an owner during unknown-email login, and `/demo/roles` are **not production API endpoints**.
+Demo shortcuts (`previewDemoAccount`, demo OTP/MFA autofill, `/demo/roles`) have been removed from the auth UI and are **not production API endpoints**.
 
 ## 3. Business context, profiles and branches
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `/memberships` | U | Only the user's business memberships, roles, status, assigned shops and capabilities. Powers organisation selection. | C |
+| GET | `/memberships` | U | Only the user's business memberships, roles, status, assigned shops and capabilities. Powers `/auth/select-tenant`. | C |
 | GET | `/businesses` | U | Businesses accessible through active memberships; excludes unrelated retailer records. | C |
 | GET | `B/context` | Active membership | Effective role/capabilities, permitted branches, business currency/time zone, applicable settings versions and entitlement summary. Cashiers receive checkout-safe configuration, not owner-only billing/security data. | C |
 | PUT | `/me/active-context` | U | `{businessId,branchId}`; validate both assignments, persist preference and return refreshed context. Selection does not grant permission or widen token scope. | C |
 | GET | `B` | Active membership | Role-safe business identity/contact details; full administrative profile only to O. | C |
-| PATCH | `B` | O | Trading/legal names, contact/address, registration and tax identifiers. Currency/time-zone changes require explicit impact validation; never rewrite historical transactions. | C |
+| PATCH | `B` | O | Trading/legal names, contact/address, city/country, registration and tax identifiers. Currency/time-zone changes require explicit impact validation; never rewrite historical transactions. | C |
 | GET | `B/branches` | Active membership | Assigned branch list; O sees all including archived when requested. Cashier gets selection-safe fields, not operational revenue aggregates. | C |
-| POST | `B/branches` | O | `{name,code,address,city,timezone,isHeadquarters}`; entitlement lock and active-shop count check in one transaction. | C |
-| GET | `B/branches/{branchId}` | Assigned membership | Branch profile; administrative fields role-filtered. | C |
-| PATCH | `B/branches/{branchId}` | O | Editable profile/receipt-location fields and valid manager assignment. No stock or revenue writes. | C |
-| GET | `B/branches/{branchId}/archive-readiness` | O | Open shifts, unresolved transfers, pending device queues, stock reconciliation requirements and blockers. This is advisory; archive rechecks them transactionally. | C |
+| POST | `B/branches` | O | `{name,code,address,city,timezone?,manager?,isHeadquarters?}`; entitlement lock and active-shop count check in one transaction. Promoting `isHeadquarters=true` atomically demotes any previous headquarters. | C |
+| GET | `B/branches/{branchId}` | Assigned membership | Branch detail profile plus role-filtered summary metrics (sales, expenses, staff count, assigned staff) for `/branches/:id`. | C |
+| PATCH | `B/branches/{branchId}` | O | Editable profile/receipt-location fields, `isHeadquarters` promotion, and valid manager assignment. Renaming updates display metadata cleanly without breaking staff/transaction links (keyed by canonical `branchId`). No stock or revenue writes. | C |
+| GET | `B/branches/{branchId}/archive-readiness` | O | Open shifts, unresolved transfers, pending device queues, stock reconciliation requirements and blockers. Advisory; archive rechecks transactionally. | C |
 | POST | `B/branches/{branchId}/archive` | O | `{reason}`; reject unresolved blockers, preserve history and audit outcome. | C |
-| POST | `B/branches/{branchId}/reactivate` | O | `{reason}`; atomically recheck plan cap and status. | C |
+| POST | `B/branches/{branchId}/reactivate` | O | `{reason}`; atomically recheck plan cap and subscription status. | C |
 
-No hard-delete endpoint for a branch with trading history. Owner-wide access must be calculated from the membership/policy, not a caller-provided branch list. Use stable branch IDs for shifts, transfers, till queues and archive commands; do not join operational records by editable shop names. The demo maps old `br_osu_01` / `br_airport_02` records to its current branch IDs; remove that split behind the API adapter. Do not introduce parallel `/shops` and `/branches` resources.
+No hard-delete endpoint for a branch with trading history. Owner-wide access must be calculated from the membership/policy, not a caller-provided branch list. Use stable branch IDs for shifts, transfers, expenses, staff assignments and archive commands; do not join operational records by editable shop names. Do not introduce parallel `/shops` and `/branches` resources.
 
-Archive readiness returns structured blockers `{kind,referenceIds,count,detail,links}`. Check both source and destination of draft/dispatched/shortfall transfers, every open cashier shift, and device events in `queued`, `sending`, `retry` or `review`; acknowledged/accepted events are historical evidence, not blockers. Count pending events once by device/event identity, not both an outbox and its queue summary. Device revocation must not hide pending historical transactions. Recheck blockers in the archive transaction, preserve all sales/stock/audit records, and recheck effective subscription state and active-shop cap on reactivation. Return `409 BRANCH_ARCHIVE_BLOCKED` with actionable source references.
+Archive readiness returns structured blockers `{kind,referenceIds,count,detail,links}`. Check both source and destination of draft/dispatched/shortfall transfers, every open cash shift, and device events in `queued`, `sending`, `retry` or `review`; acknowledged/accepted events are historical evidence, not blockers. Count pending events once by device/event identity, not both an outbox and its queue summary. Device revocation must not hide pending historical transactions. Recheck blockers in the archive transaction, preserve all sales/stock/audit records, and recheck effective subscription state and active-shop cap on reactivation. Return `409 BRANCH_ARCHIVE_BLOCKED` with actionable source references.
 
-## 4. Staff and invitations
+## 4. Staff and legacy invitations
+
+The primary staff onboarding flow is now direct **Add Staff** (`/staff/new`, creating immediately `Active` team accounts with role and shop assignments). Legacy invitation endpoints remain supported for optional email-based onboarding (`/auth/invite`).
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `B/staff` | O | Paginated members with role, assigned branch IDs, active/invited/expired/revoked display state, acceptance timestamps and MFA status. | C |
-| GET | `B/staff/{membershipId}` | O | Membership details and allowed audit summary. Membership ID is business-specific, not a global user ID. | C |
-| PATCH | `B/staff/{membershipId}` | O | `{role,branchIds}`; validate tenant ownership, shop assignments and role rules. Invalidate affected capabilities/offline authorisations on reconnect. | C |
-| POST | `B/staff/{membershipId}/revoke` | O | `{reason}`; revoke business membership and applicable sessions/authorisations. Preserve historical sales and pending eligible sync. | C |
-| POST | `B/staff/{membershipId}/restore` | O | `{reason,role,branchIds}`; active membership/plan checks before restoring. | C |
-| GET | `B/invitations` | O | Pending, accepted, expired, cancelled invitations with masked delivery information. | C |
-| POST | `B/invitations` | O | `{fullName,email,role,branchIds}`; validate plan staff cap and role assignment; create one-use expiring invitation and send email. | C |
-| POST | `B/invitations/{invitationId}/resend` | O | Rotate expired invitation token as needed, apply cooldown and record delivery attempt. | C |
+| GET | `B/staff` | O | Paginated members with role (`business_owner`, `branch_manager`, `sales_person`, `stockkeeper`, `cashier`), assigned branch IDs, status (`active`, `revoked`, legacy `invited`/`expired`), timestamps and MFA status. Supports search, role, status, shop and MFA filters. | C |
+| POST | `B/staff` | O | `{fullName,email,role,branchIds,mfaEnabled?}` → immediately `active` staff membership. Enforce unique work email per business, subscription active/trial state, plan staff-seat cap, and valid active branch assignments (`Owner` receives all active shops). Audit `Staff Added`. | C |
+| GET | `B/staff/{membershipId}` | O | Membership detail, role capability summary, assigned shop references and MFA status for `/staff/:id`. Membership ID is business-specific, not a global user ID. | C |
+| PATCH | `B/staff/{membershipId}` | O | `{fullName?,role,branchIds,mfaEnabled?}`; validate tenant ownership, shop assignments and role rules. Invalidate affected capabilities/offline authorisations on reconnect. | C |
+| POST | `B/staff/{membershipId}/revoke` | O | `{reason}`; revoke business membership and applicable sessions/authorisations, freeing one staff seat. Protect last active owner. Preserve historical sales and pending eligible sync. | C |
+| POST | `B/staff/{membershipId}/restore` | O | `{reason,role?,branchIds?}`; atomically recheck subscription status and plan staff-seat cap before restoring. | C |
+| GET | `B/invitations` | O | Optional/legacy pending, accepted, expired, cancelled invitations with masked delivery information. | P |
+| POST | `B/invitations` | O | `{fullName,email,role,branchIds}`; optional email-invite creation reserving a seat with expiring one-use token. | P |
+| POST | `B/invitations/{invitationId}/resend` | O | Rotate expired invitation token as needed, apply cooldown and record delivery attempt. | P |
 | POST | `B/invitations/{invitationId}/cancel` | O | Cancel an unused invitation without deleting history. | P |
 | POST | `/auth/invitations/inspect` | Invitation token | `{token}` → business name, intended role/branches, masked email, expiry and acceptance state. Tokens belong in the body, not API URL logs. | C |
-| POST | `/auth/invitations/accept` | Invitation token; U if existing account | `{token,fullName,password?}`; verify bound address/account, consume token and create the intended membership atomically. Do not create a new owner business for an invited cashier. | C |
+| POST | `/auth/invitations/accept` | Invitation token; U if existing account | `{token,fullName,password}`; verify bound address/account, validate strong password (8+ chars), consume token and activate the intended membership atomically. | C |
 
-The demo persists role and multiple-branch assignment edits and refreshes matching login/active-session access. Production membership changes must refresh/revoke affected sessions and device capabilities, not merely update a staff list. Invitations expire on read/accept as well as in background jobs; reject expired, revoked/cancelled or already-consumed invitations. Resending rotates the one-use token and expiry without creating a second membership. Accepted onboarding joins the invitation's business with its assigned role/branches; it does not register a new business.
+Production membership changes must refresh/revoke affected sessions and device capabilities, not merely update a staff list. Count active staff plus any unexpired pending invitations against staff capacity. Protect the last active owner from removal/revocation/demotion. Staff endpoints can never assign `platform_operator`. A person can hold independent memberships across multiple businesses.
 
-Count active staff plus unexpired pending invitations against staff capacity. A resend of a still-pending invitation retains its reserved seat; restoring revoked staff or resending an expired invitation requires a newly available seat. Recheck expansion state/cap inside the same transaction. The demo uses a seven-day invitation window; production duration and resend cooldown are configuration.
-
-Protect the last active owner from removal/revocation/demotion. Promoting an owner requires explicit owner-authorised flow and recent authentication; staff PATCH cannot create a platform operator. A person can have independent memberships in multiple businesses. The edit-screen MFA checkbox is a demo setting, not proof of authenticator enrollment.
-
-## 5. Catalogue, categories, images and imports
+## 5. Catalogue, categories, selling units, images and imports
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `B/products` | O/M/S; C checkout-safe view | Filters: search/name/SKU/barcode, category, active/retired, branch and stock state. Return current authorised-branch stock separately from global product metadata. Cashiers get active sellable catalogue fields only. | C |
+| GET | `B/products` | O/M/SP/S; C checkout-safe view | Filters: search/name/SKU/barcode, category, active/retired, branch and stock state. Return current authorised-branch stock separately from global product metadata. Cashiers get active sellable catalogue fields only. | C |
 | POST | `B/products` | O | ProductCreate below. Create zero, uninitialized branch stock records; never silently post opening stock. | C |
-| GET | `B/products/{productId}` | O/M/S; C active checkout-safe view | Product identity, default price and applicable branch configuration. Permission checks also apply to retired products. | C |
+| GET | `B/products/{productId}` | O/M/SP/S; C active checkout-safe view | Product identity, default price, cost price and applicable branch configuration (`/catalogue/:id`). Permission checks also apply to retired products. | C |
 | PATCH | `B/products/{productId}` | O | Editable catalogue fields; validate unique SKU/barcode within business. Preserve historical line snapshots and stable product ID. No `stock` field. | C |
 | POST | `B/products/{productId}/retire` | O | `{reason}`; remove from new online baskets/change feed, retain historical identity and eligible offline sales. | C |
 | POST | `B/products/{productId}/reactivate` | O | Restore catalogue availability with uniqueness/configuration validation. | C |
 | PUT | `B/products/{productId}/branches/{branchId}` | O | `{priceOverrideMinor:null\|integer,reorderThreshold,available}`; versioned branch override. Stock count/init status is not editable here. | C |
-| GET | `B/categories` | O/M/S; C active checkout view | Categories and product counts within allowed view. | C |
-| POST | `B/categories` | O | `{name,code?}`; business-scoped uniqueness. | C |
-| PATCH | `B/categories/{categoryId}` | O | Rename/reorder category, preserving historical sale category snapshots. | C |
-| POST | `B/categories/{categoryId}/archive` | O | Hide from future classification; reject or explicitly reassign active products according to policy. | C |
+| GET | `B/categories` | O/M/SP/S; C active checkout view | Categories (`id`, `name`, `description`, `color`, `status`) and product counts within allowed view (`/catalogue/categories`). | C |
+| GET | `B/categories/{categoryId}` | O/M/SP/S | Category detail and linked products for `/catalogue/categories/:id`. | C |
+| POST | `B/categories` | O | `{name,description?,color?,code?}`; business-scoped case-insensitive uniqueness (`/catalogue/categories/new`). | C |
+| PATCH | `B/categories/{categoryId}` | O | Rename/update category description or color, preserving historical sale category snapshots (`/catalogue/categories/:id/edit`). | C |
+| POST | `B/categories/{categoryId}/archive` | O | Hide from future classification; reject while active products reference the category. | C |
 | POST | `B/categories/{categoryId}/reactivate` | O | Restore an archived category without creating a duplicate name or rewriting history. | C |
-| GET | `B/units` | O/M/S; C checkout-safe view | Business selling-unit IDs, labels and active/archived state; include applicable labels in cached product data. | C |
+| GET | `B/units` | O/M/SP/S; C checkout-safe view | Business selling-unit IDs, labels and active/archived state; include applicable labels in cached product data. | C |
 | POST | `B/units` | O | `{name}`; create a unique fixed selling-unit label, such as Each, Box, Bottle or Carton. No fractional quantity or conversion factor. | C |
 | PATCH | `B/units/{unitId}` | O | Rename the current label, retaining stable identity and historical transaction snapshots; never convert balances. | C |
 | POST | `B/units/{unitId}/archive` | O | Reject while active products reference the unit. Preserve retired products and historical labels. | C |
 | POST | `B/units/{unitId}/reactivate` | O | Restore an archived unit; enforce business-scoped name uniqueness. | C |
 | POST | `B/product-images` | O | Multipart image upload with content/size validation → image ID, thumbnail and display URLs. Images inherit business access. | P |
 | DELETE | `B/product-images/{imageId}` | O | Detach unused image asset; reject active references or use a retention-safe cleanup job. | P |
-| POST | `B/product-imports/preview` | O | Multipart CSV → import ID, schema, row-level validation, create/update/error decisions and counts. No catalogue writes yet. | C |
+| POST | `B/product-imports/preview` | O | Multipart CSV + `mode` (`create_only \| update_by_sku`) → import ID, schema, row-level validation, create/update/error decisions and counts. No catalogue writes yet. | C |
 | GET | `B/product-imports/{importId}` | O | Preview/commit job status, valid row counts, errors and expiry. | P |
 | POST | `B/product-imports/{importId}/commit` | O | `{acceptedRowIds,expectedPreviewVersion}`; revalidate uniqueness/current versions and apply an idempotent import. Return counts and row outcomes; large imports may return 202. | C |
 | GET | `B/product-imports/{importId}/errors` | O | Download row-numbered validation errors as CSV. | P |
@@ -287,7 +295,7 @@ Online POS display, sale validation and sync discrepancy checks resolve the pric
 
 Repeat every check on the server at preview and commit; a client preview is not trusted validation. The current demo creates products and rejects existing SKUs. Update-by-SKU is a proposed import mode and must be explicit (`mode:create_only|upsert`) with row outcomes and concurrency/version checks, not an implicit overwrite. The demo now uses business-managed category and selling-unit lists. The API adapter resolves their labels to stable category/unit resource IDs. The demo's `stock` column initializes local branch balances directly; production stock import must instead create a separate reviewed opening-stock document and ledger entries.
 
-## 6. Inventory, opening stock and stock counts
+## 6. Inventory and stock counts
 
 ### 6.1 Balances, ledger and goods received
 
@@ -313,7 +321,7 @@ All staff, including managers and owners, submit signed adjustments through `POS
 
 ### 6.2 Shared stock-document resource
 
-Opening stock and stock counts share one resource with **`kind=opening` or `kind=count`**. The two frontend pages filter that resource; duplicate API aliases are unnecessary.
+Stock counts (and optional opening-stock initialization records) share one resource with **`kind=count` or `kind=opening`**. The standalone `/inventory/opening-stock` UI route has been removed; `/inventory/counts` uses `kind=count`.
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
@@ -391,7 +399,40 @@ For every product line:
 - Additional receipt uses the same receipt posting logic, credits actual destination stock and reduces outstanding stock. The current UI only demonstrates the first receipt and write-off; additional receipt/return resolution is planned.
 - Lock transfer lines so concurrent receipts/resolutions cannot over-receive or over-resolve. Return source/destination balance revisions so open count documents become stale.
 
-## 8. Checkout baskets and cashier shifts
+## 8. Customers, suppliers and operating expenses
+
+### 8.1 Customers (`/customers`, `/customers/new`, `/customers/:id`, `/customers/:id/edit`)
+
+| Method | Path | Access | Request / response and behaviour | Stage |
+| --- | --- | --- | --- | --- |
+| GET | `B/customers` | O/M/SP | Paginated business customer directory with search (name, phone, email, company), customer type (`individual \| business`), aggregated net spend, order count and last purchase date. | C |
+| POST | `B/customers` | O/M/SP | `{name,phone?,email?,company?,notes?}` → customer record. Deduplicate/warn on matching phone/email within business. POS checkout may auto-upsert minimal walk-in contact records when attached to a sale. | C |
+| GET | `B/customers/{customerId}` | O/M/SP | Customer profile, lifetime net spend, order/item totals, and paginated linked sales receipts (filtered by caller branch access). | C |
+| PATCH | `B/customers/{customerId}` | O/M/SP | Update contact details, company name, or notes. Historical sale snapshots retain customer name/phone at time of sale. | C |
+
+### 8.2 Suppliers and vendor payments (`/suppliers`, `/suppliers/new`, `/suppliers/:id`, `/suppliers/:id/edit`)
+
+| Method | Path | Access | Request / response and behaviour | Stage |
+| --- | --- | --- | --- | --- |
+| GET | `B/suppliers` | O/M/SP/S | Searchable supplier directory with contact info, payment terms, outstanding balance (`outstandingBalanceMinor`), total deliveries and payment count. | C |
+| POST | `B/suppliers` | O/M/SP/S | `{name,contactName?,phone?,email?,paymentTerms,outstandingBalanceMinor?,notes?}`; enforce case-insensitive name uniqueness per business. | C |
+| GET | `B/suppliers/{supplierId}` | O/M/SP/S | Supplier profile, outstanding balance, chronological vendor payment history (`SupplierPaymentRecord[]`), and linked goods-received deliveries (`/inventory/receive?supplier=...`). | C |
+| PATCH | `B/suppliers/{supplierId}` | O/M/SP/S | Update contact info, payment terms, notes or name. Renaming keeps delivery links intact via stable `supplierId` (frontend also syncs display names). | C |
+| DELETE | `B/suppliers/{supplierId}` | O | Delete unused supplier only when `outstandingBalanceMinor === 0` and no posted deliveries exist; otherwise return `409 SUPPLIER_IN_USE`. | C |
+| POST | `B/suppliers/{supplierId}/payments` | O/M | `{amountMinor,method,reference?}` (`method`: `bank_transfer \| mobile_money \| cash \| cheque`). Validate positive amount, decrement `outstandingBalanceMinor` atomically, append payment record, and emit audit event. | C |
+
+### 8.3 Operating expenses and bills (`/expenses`, `/expenses/new`, `/expenses/:id`, `/expenses/:id/edit`)
+
+| Method | Path | Access | Request / response and behaviour | Stage |
+| --- | --- | --- | --- | --- |
+| GET | `B/expenses` | O/M assigned | Filter by branch, category (`rent`, `utilities_internet`, `staff_salaries`, `delivery_logistics`, `marketing`, `shop_maintenance`, `other`), status (`paid`, `unpaid`, `recurring`), payment method, search and date range (`dateFrom`, `dateTo`). Powers `/expenses`, Dashboard KPIs/charts, and Reports. | C |
+| POST | `B/expenses` | O/M assigned | `{title,category,branchId,vendor,amountMinor,date,paymentMethod,status,reference?,notes?}` → expense record. Validate positive amount and branch authorization. | C |
+| GET | `B/expenses/{expenseId}` | O/M assigned | Expense detail, branch attribution, status, vendor, payment reference and creator metadata for `/expenses/:id`. | C |
+| PATCH | `B/expenses/{expenseId}` | O/M assigned | Update expense details, branch, status, reference or notes; audit material amount/status edits. | C |
+| POST | `B/expenses/{expenseId}/mark-paid` | O/M assigned | Transition `unpaid` expense to `paid`, record payment timestamp/actor, and audit. | C |
+| DELETE | `B/expenses/{expenseId}` | O/M assigned | Delete/void an erroneous expense entry with audit record; recalculate dashboard/report expense rollups. | C |
+
+## 9. Checkout baskets and cash shifts
 
 ### 8.1 Baskets and quotes
 
@@ -423,7 +464,7 @@ The web basket may be server-persisted for navigation and cross-role approval jo
 
 Cash sales contribute the charged amount **after change**, not cash tendered. Card/Mobile Money amounts do not enter the cash drawer. A later refund belongs to the shift paying it, not the closed original sale shift. Keep cashier ID immutable. Never PATCH a closed shift's historical totals to hide late sync or cash variance.
 
-## 9. Sales, receipts and refunds
+## 10. Sales, receipts and refunds
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
@@ -485,7 +526,9 @@ Refund rules:
 
 Payment methods `cash`, `mobile_money` and `card` can initially record externally completed/manual tenders. Recording a non-cash tender is **not** integrated payment collection or provider confirmation. Cash-only offline support is the first-release requirement.
 
-## 10. Manager approval requests
+## 11. Manager approval requests
+
+The standalone `/approvals` page was removed from the web navigation. Pending `stock_adjustment` approval requests are reviewed inline inside **Audit & Exceptions** (`/audit`, see section 17), while POS discount/void/refund approvals remain enforced at checkout and refund endpoints.
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
@@ -508,7 +551,7 @@ States used by demos: `pending`, `approved`, `rejected`, `used`. Production also
 
 Do not expose a client-controlled `/consume` endpoint or permit PATCHing `status=used`. Bind approved grants to business, requester, shop, action and exact server-canonical target. No self-approval. Recheck membership, target freshness, expiry and unconsumed status inside the consuming transaction. A changed basket, discount, refund eligibility or stock revision requires renewed approval. Manager approval alone must not charge cash or create a refund.
 
-## 11. Settings and preferences
+## 12. Settings and preferences
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
@@ -522,29 +565,35 @@ Do not expose a client-controlled `/consume` endpoint or permit PATCHing `status
 
 Section fields map to `src/features/settings/types.ts`:
 
-- `business`: trading/legal names, tax and registration IDs, contact information, address, city/country, currency/time zone subject to history constraints. Use the same business-profile record as `PATCH B`, not a divergent duplicate.
-- `receipt`: heading/tagline/footer, tax label/configuration, tax-inclusive flag, display toggles and auto-print preference.
-- `posCheckout`: cashier discount allowance/maximum, void approval, required float, idle lock and offline retention preference. Server retention must never discard pending transactions merely because a preference expires.
-- `inventory`: low-stock default, negative-stock policy, barcode quantity behaviour, count approval policy.
-- `security`: manager MFA policy, session timeout and audit policy. Legally/operationally required audit records cannot be disabled by a UI preference.
+- `business`: trading/legal names, tax and registration IDs, contact information, street address, `city`, `country`, currency and time zone (subject to history constraints). Use the same business-profile record as `PATCH B`, not a divergent duplicate.
+- `receipt`: heading/tagline/footer, tax label/rate (`0–100%`), `taxIncludedInPrice` (supporting both VAT-inclusive and tax-exclusive calculations), `showBranchAddress`, `showCashierName`, `showBarcode`, and `autoPrintOnComplete`.
+- `posCheckout`: `allowCashierDiscounts`, `maxCashierDiscountPercent` (`1–50%`), `requireManagerVoidApproval`, `requireOpeningFloat`, and `idleLockMinutes`. Offline queue retention is enforced server/client-side without auto-purging unsynced sales.
+- `inventory`: `defaultLowStockThreshold` (`1–500`) and `barcodeAutoAddQuantity`. Double-entry ledger immutability, no-negative online checkout, and count variance review are enforced system guardrails.
+- `security`: `enforceMfaForManagers`, `enableAuditLogging`, and `sessionTimeoutMinutes`. Legally/operationally required audit records cannot be disabled by a UI preference.
 
-Store user theme separately from business policy. Tax changes create effective configuration versions and cannot rewrite posted receipt calculations. The demo's JSON "backup snapshot" of settings is not a central database backup; full business export is section 12.
+Store user theme separately from business policy (`/me/preferences` and `/settings?tab=theme`). Tax changes create effective configuration versions and cannot rewrite posted receipt calculations. The Settings JSON snapshot exports business settings merged with the active brand theme, and is distinct from a full business archive export (section 13.2).
 
-## 12. Dashboard, reports and exports
+## 13. Sales dashboard, reports and exports
 
-### 12.1 Dashboard and reporting reads
+### 13.1 Sales dashboard and reporting reads
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `B/dashboard` | M/O assigned | Overview totals, provisional flags, applied branches/dates and as-of watermark, derived from the same ledger used by sales/reports. | C |
-| GET | `B/dashboard/sales-trend` | M/O assigned | Hour/day buckets with charged sales, refunds, net sales and transaction count; include zero buckets where appropriate. | C |
-| GET | `B/dashboard/tender-summary` | M/O assigned | Cash, Mobile Money and Card gross collections, amounts and shares. Label gross collections separately from net-after-refund revenue. | C |
-| GET | `B/dashboard/activity` | M/O assigned | Recent sales, stock movements and shifts; supports type/date/search filters without returning unrelated shops. | C |
-| GET | `B/workspace` | Active staff | Role-specific landing summary: C own shift/receipts/request counts; S assigned stock tasks/counts/request counts; M/O overview links. No owner-wide finances in C/S response. | C |
-| GET | `B/reports/sales-summary` | M/O assigned | Gross sales, discounts, tax, refunds, net sales by business date/shop and totals. | C |
+| GET | `B/dashboard` | M/O assigned | Overview KPIs (Gross Sales, Net Sales, Net Profit, Operating Expenses, Refunds, Transactions, Stock Value, Stock Alerts), period-over-period deltas, attention counts (`openExceptions`, `lowStockAlerts`), applied canonical branches/dates (default 7 days) and as-of watermark. | C |
+| GET | `B/dashboard/sales-trend` | M/O assigned | Gap-filled hour (`today`/`yesterday`) or calendar-day (`7days`/`mtd`/`30days`/`custom`) buckets with net revenue and order count; returns empty array when no sales/refunds exist in range. | C |
+| GET | `B/dashboard/tender-summary` | M/O assigned | Cash, Mobile Money and Card gross collections, receipt counts and percentage shares. Label gross collections separately from net-after-refund revenue. | C |
+| GET | `B/dashboard/top-products` | M/O assigned | Query `sortBy=revenue\|units`, `limit=5`; top products by net revenue or net units sold (after refunds). | C |
+| GET | `B/dashboard/branch-performance` | M/O assigned | Per-branch Net Sales, Operating Expenses, Net Operating Result, Revenue Share (%) and Order Count powering the **Branches Performance** chart (`Sales vs Exp. \| Net Sales`). | C |
+| GET | `B/dashboard/expense-vs-sales` | M/O assigned | Chronological daily Net Sales vs Operating Expenses vs Net Result series powering the **Expenses vs. Sales** chart. | C |
+| GET | `B/dashboard/customer-insights` | M/O assigned | Top customers by net spend (`limit=5`) and **Customer Revenue Mix** (Registered Customers vs Walk-in Customers revenue, receipt count and share %). | C |
+| GET | `B/dashboard/activity` | M/O assigned | Tabbed, searchable, paginated Operations Ledger (`tab=sales\|low_stock\|movements\|shifts\|customers`, `search`, `limit`, `cursor`) scoped to canonical authorised branches. | C |
+| GET | `B/workspace` | SP/S | Role-specific workspace summary for `sales_person` (active shift + assigned shops + quick links) and `stockkeeper` (assigned shop stock alert summaries). Cashiers route directly to `/pos` and do not have a `/dashboard` workspace. | C |
+| GET | `B/reports/sales-summary` | M/O assigned | Gross sales, discounts, tax, refunds, net sales, operating expenses and net operating result by business date/shop and totals. | C |
+| GET | `B/reports/branch-performance` | M/O assigned | Branch comparison table and chart dataset (Net Sales, Expenses, Net Profit, Share %, Orders) on `/reports`. | C |
+| GET | `B/reports/expense-vs-sales` | M/O assigned | Period daily comparison of Net Sales vs Operating Expenses on `/reports`. | C |
 | GET | `B/reports/category-mix` | M/O assigned | Net units and allocated net revenue using historical category snapshots; include returns by posting date. | C |
-| GET | `B/reports/payments` | M/O assigned | Recorded tender breakdown, cash tender/change and refunds; no card secrets. | P |
-| GET | `B/reports/refunds` | M/O assigned | Refund posting dates, original receipts/lines, actor, amounts, tender/disposition and approval references. | P |
+| GET | `B/reports/payments` | M/O assigned | Recorded tender breakdown, cash tender/change and refunds; no card secrets. | C |
+| GET | `B/reports/refunds` | M/O assigned | Refund posting dates, original receipts/lines, actor, amounts, tender/disposition and approval references. | C |
 | GET | `B/reports/cash-reconciliation` | M/O assigned | Shift opening/closing counts, cash sales/refunds, expected drawer, variance, review and sync-completeness state. | C |
 | GET | `B/reports/stock-position` | M/O assigned; S operational view | Current confirmed balances, reorder/negative alerts and optional supported valuation basis. Do not apply a historical date filter to a current snapshot without saying so. | P |
 | GET | `B/reports/stock-movements` | M/O assigned; S operational view | Signed movements by date/product/shop/type, opening/closing balance and source references. | P |
@@ -559,18 +608,20 @@ Report contract:
 - Return `asOf`, `appliedScope`, `appliedFilters`, `provisional`, pending/review counts and definition/version metadata. A device queue count is the last reported count, not proof that every offline sale has reached the cloud.
 - Do not fabricate profit, cost of goods, expenses or shrinkage values from revenue multipliers. Those require actual cost/expense records and separately agreed accounting definitions.
 
-### 12.2 Download jobs
+### 13.2 Download jobs
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| POST | `B/exports` | M assigned reports; O full scope | `{type,format,filters,columns?}` → `202` export job. Types: dashboard_summary, sales, payments, refunds, shifts, stock_balances, stock_movements, category_mix, audit_events, goods_receipts, business_archive. Archive is O-only. | C |
+| POST | `B/exports` | M assigned reports; O full scope | `{type,format,filters,columns?}` → `202` export job. Types: `dashboard_summary` (includes daily `expenses` and `netOperatingResult`), `sales`, `payments`, `refunds`, `shifts`, `expenses`, `suppliers`, `customers`, `staff`, `invoices`, `stock_balances`, `stock_movements`, `category_mix`, `audit_events`, `goods_receipts`, `business_archive`. Archive, staff and invoices are O-only. | C |
 | GET | `B/exports/{exportId}` | Authorised requester; O as policy permits | Status `queued/running/completed/failed/expired`, applied filters, as-of snapshot, row counts and expiry. Recheck current authorisation. | C |
 | GET | `B/exports/{exportId}/download` | Same scoped authorisation | Stream file or issue a short-lived private download URL. Never place exports in a public asset bucket. | C |
 | DELETE | `B/exports/{exportId}` | Authorised requester; O | Cancel pending work or delete generated download artifact; not source business records. | P |
 
-The demo's dashboard/report/audit/GRN actions generate real local CSV downloads, not message-only actions. Dashboard export uses the selected authorised shops and business-date range; audit export uses the visible/search-filtered scope. On backend integration, route these through the shared export contract with identical filters, columns and applied scope to the screen. Audit exports inherit section 16 access restrictions. A small completed job may be returned immediately, but response semantics stay consistent. A full archive is a logical owner export, not a production database snapshot or restore API.
+The frontend dashboard/report/expense/staff/branch/invoice/audit/GRN actions generate local CSV/HTML downloads. Dashboard CSV export uses the selected authorised shops and business-date range and includes daily operating expenses and net operating result. On backend integration, route these through the shared export contract with identical filters, columns and applied scope to the screen. Audit exports inherit section 17 access restrictions. A small completed job may be returned immediately, but response semantics stay consistent. A full archive is a logical owner export, not a production database snapshot or restore API.
 
-## 13. Tills and device authentication
+## 14. Device authentication and terminal protocol
+
+The standalone merchant `/tills` management page was removed from the business sidebar. These endpoints remain the proposed protocol for desktop/POS terminal enrolment, device authentication, and Super Admin fleet monitoring (`/platform/terminals`).
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
@@ -591,7 +642,7 @@ The demo's dashboard/report/audit/GRN actions generate real local CSV downloads,
 
 Device authentication is separate from the cashier's identity. A registered till is not an all-powerful business API token. A receipt prefix belongs to a device installation/approved sequence; replacing a lost device must not reuse its sequence namespace. Owner-facing enrolment responses and logs must not expose device refresh secrets after initial issuance.
 
-## 14. Offline authorisations and synchronisation
+## 15. Offline authorisations and synchronisation
 
 The browser demo now implements the observable offline checkout/sync journey using a versioned localStorage snapshot and simulated transport. It does not make HTTP calls or implement the persistent Windows/SQLite till. Stage C below means a demonstrated behaviour needs a real backend contract; production-specific bootstrap, pull, heartbeat and command delivery remain P.
 
@@ -690,20 +741,20 @@ Sync rules:
 
 Do not equate HTTP 200 for a batch, a heartbeat, a queued sync request or an internet connection with confirmation that every sale is safely recorded centrally.
 
-## 15. Subscriptions, entitlements and invoices
+## 16. Subscriptions, entitlements and invoices
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `/subscription-plans` | Public safe view / U | Published plan IDs, billing cycles, currency prices, features, active-shop/till/staff caps and effective versions. Do not hardcode demo prices/limits. | C |
-| GET | `B/subscription` | O | Current plan/version, state, trial/grace/renewal dates, billing cycle and scheduled changes. Staff receive only checkout-relevant entitlement outcome through context. | C |
-| GET | `B/entitlements` | O | Effective limits, usage, active shop/device/staff counts and permitted expansion/actions. | C |
-| POST | `B/subscription/change-quote` | O | `{planId,billingCycle,effectiveAt?}` → price/limit impact, blockers and required shop archive selection. No subscription mutation. | C |
-| POST | `B/subscription/change` | O | `{quoteId,planId,billingCycle,archiveBranchIds?,effectiveAt}`; revalidate current entitlements and archive readiness transactionally; record scheduled/effective change. | C |
-| POST | `B/subscription/cancel` | O + recent authentication | `{reason,effectiveAt}`; publish retention/export rights and stop future authorisation at the effective cutoff. | P |
-| POST | `B/subscription/resume` | O | Resume a cancellable scheduled change or request valid reactivation; do not pretend an unpaid invoice was paid. | P |
-| GET | `B/invoices` | O | Invoice reference/date, plan/cycle, amount/currency, due/paid state and permitted payment records. | C |
-| GET | `B/invoices/{invoiceId}` | O | Invoice lines, totals, billing profile snapshot and payment allocation. | C |
-| GET | `B/invoices/{invoiceId}/download` | O | Private invoice artifact or short-lived URL; document supported `format=html\|pdf`. The current demo downloads HTML; server-generated PDF remains proposed. | C |
+| GET | `/subscription-plans` | Public safe view / U | Published plan IDs, billing cycles (`monthly`, `annual` at `-15%`), currency prices, clean feature bullets, active-shop/staff caps and effective versions (read from live platform plan definitions). | C |
+| GET | `B/subscription` | O | Current plan/version, state, trial/grace/next-billing dates, billing cycle and scheduled changes. Staff receive only checkout-relevant entitlement outcome through context. | C |
+| GET | `B/entitlements` | O | Effective limits, live usage (`activeShops`, `activeStaff`) and capacity percentages powering `/subscriptions` usage meters and upgrade/downgrade guards. | C |
+| POST | `B/subscription/change-quote` | O | `{planId,billingCycle,effectiveAt?}` → unified monthly equivalent (`round(monthly * 0.85)`), exact billed total (`monthlyRate * 12` for annual), annual savings, next renewal date and over-capacity blockers (`shops`, `staff`). No subscription mutation. | C |
+| POST | `B/subscription/change` | O | `{quoteId?,planId,billingCycle,paymentMethod,paymentReference?,archiveBranchIds?,effectiveAt?}`; `paymentMethod`: `mobile_money \| card \| bank_transfer`. Atomically revalidate live quotas, switch plan/cycle, recalculate `nextBillingDate`, set `status=active`, generate paid invoice, and audit. | C |
+| POST | `B/subscription/cancel` | O + confirmation | `{reason,effectiveAt?}`; confirm via modal, transition subscription to `cancelled`, block new checkout/expansion and preserve reports/invoices/exports. | C |
+| POST | `B/subscription/resume` | O | Reactivate a suspended/cancelled subscription after billing settlement or verified operator approval; do not fabricate paid invoices. | C |
+| GET | `B/invoices` | O | Searchable, status-filterable (`paid`, `past_due`, `void`) billing invoices with reference, date, plan/billing method description, status and minor-unit amount. | C |
+| GET | `B/invoices/{invoiceId}` | O | Invoice detail preview (lines, totals, billing profile snapshot, status and payment reference). | C |
+| GET | `B/invoices/{invoiceId}/download` | O | Private invoice artifact or short-lived URL (`format=html\|pdf`); HTML templates must escape business/plan strings and match status styling. | C |
 
 States: `trial`, `active`, `past_due`, `grace_period`, `suspended`, `cancelled`, with explicit effective dates and configured grace rules. The demo advances an expired trial to past due with a grace deadline and suspends past-due/grace-period accounts when that deadline expires, including after reload. Production reads and command/authorisation checks must apply effective deadlines even if a scheduler is delayed; record transitions in the authoritative audit history.
 
@@ -717,21 +768,27 @@ Do not describe cancelled demo accounts as universally read-only: the demo block
 
 Reject downgrades that exceed active shop, non-revoked till or active/reserved staff capacity. Owner and operator plan changes must use the same quota validation; reject a downgrade when required usage is unknown rather than inventing counts. Creation, reactivation, restoration, invitation acceptance/resend and effective plan changes lock/check the same quota records under concurrency. A pending invitation already reserves its seat; do not double-count it on resend/acceptance.
 
-Pilot subscription collection may be recorded by a platform operator with a payment reference. Retail sales payments and subscription payments are separate records and must not share a fake confirmation shortcut. Collection-provider integration is future scope in section 18.
+Pilot subscription collection may be recorded by a platform operator with a payment reference. Retail sales payments and subscription payments are separate records and must not share a fake confirmation shortcut. Collection-provider integration is future scope in section 19.
 
-## 16. Audit history, exception reviews and notifications
+## 17. Audit history, exception reviews and notifications
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `B/audit-events` | O; M assigned; granted support scope | Filters: actor, action, entity, branch, date and request ID. Redact credentials and sensitive payloads. | C |
-| GET | `B/audit-events/{auditEventId}` | O; M assigned; granted support scope | Immutable actor/time/action, permitted before/after metadata and source/correlation references. | C |
-| GET | `B/exceptions` | O; M assigned; granted support scope | Filter/search/paginate by type, status, severity, branch, source and dates; return actionable source links and full decision history. Scope counts and aggregates before pagination. | C |
+| GET | `B/audit-events` | O; M assigned; granted support scope | Filters: `category`, `branchId`, `actor`, `action`, `entity`, `search`, `dateFrom`, `dateTo`, `requestId`. Powers `/audit` event table and detail drawer. Redact credentials and sensitive payloads. | C |
+| GET | `B/audit-events/{auditEventId}` | O; M assigned; granted support scope | Immutable actor/role/time/action, permitted before/after metadata and source/correlation references for `AuditEventDrawer`. | C |
+| GET | `B/exceptions` | O; M assigned; granted support scope | Filter/search/paginate by `type` (`disputed_sale`, `negative_stock`, `manual_adjustment`, `sync_failure`), `status`, `severity`, `branchId`, `source` and dates; return actionable source links and full decision history. Scope counts before pagination. | C |
 | GET | `B/exceptions/{exceptionId}` | O; M assigned; granted support scope | Original incident, linked sale/balance/approval/sync event, current source state and chronological decisions. | C |
 | POST | `B/sales/{saleId}/disputes` | C own; M/O assigned | `{reason,summary?,evidenceReferences?}`; require an existing accessible sale and reject duplicate open disputes. Derive actor, branch and source IDs server-side. | C |
-| POST | `B/exceptions/{exceptionId}/decisions` | M/O assigned; granted support scope | `{decision:"under_review"\|"resolved"\|"dismissed",reason,outcome?,evidenceReferences?}`; validate transition, current source evidence and resource version; append decision and audit atomically. | C |
-| GET | `B/notifications` | Active staff, own | Own approval outcomes, stock/sync alerts and applicable subscription notices. Filter each message by current role/shop access. | P |
-| PATCH | `B/notifications/{notificationId}` | U, own notification | `{read:true}` or personal read state; cannot edit alert content or other users' inboxes. | P |
-| POST | `B/notifications/read-all` | U, own business inbox | `{throughCreatedAt}`; mark own authorised messages read. | P |
+| POST | `B/exceptions/{exceptionId}/decisions` | M/O assigned; granted support scope | `{decision:"under_review"\|"resolved"\|"dismissed",reason,outcome?,evidenceReferences?}`; validate transition, current source evidence and resource version; append decision and audit atomically. Pending `manual_adjustment` exceptions also expose inline **Approve & Post / Reject** actions via `POST B/approval-requests/{requestId}/review` (replacing the removed `/approvals` page). | C |
+| GET | `B/notifications` | Active staff, own | Role- and preference-filtered merchant inbox (`/notifications`) plus authoritative `unreadCount` synced with header bell and sidebar badge. Supports `status=all\|unread\|pinned\|archived`, `category`, `priority` and `search`. | C |
+| PATCH | `B/notifications/{notificationId}` | U, own notification | `{read?:boolean,archived?:boolean,pinned?:boolean}`; update personal inbox state without mutating alert content or other users' inboxes. | C |
+| DELETE | `B/notifications/{notificationId}` | U, own notification | Remove a personal notification item from the user's inbox. | C |
+| POST | `B/notifications/read-all` | U, own business inbox | `{ids?:string[],throughCreatedAt?}`; mark visible authorised notifications read. | C |
+| POST | `B/notifications/archive-read` | U, own business inbox | `{ids?:string[]}`; archive all currently read notifications in scope and return archived count. | C |
+| DELETE | `B/notifications/archived` | U, own business inbox | `{ids?:string[]}`; permanently clear archived notifications in scope. | C |
+| GET | `B/notification-preferences` | U, own business inbox | Per-category channel preferences (`inApp`, `email`, `sms`), `digestFrequency` (`realtime \| hourly \| daily`), `quietHoursEnabled` and `quietHoursRange`. | C |
+| PATCH | `B/notification-preferences` | U, own business inbox | Update per-category channel toggles (`inApp` drives live badge/inbox visibility) or digest/quiet-hours settings. | C |
+| POST | `B/notification-preferences/reset` | U, own business inbox | Reset personal notification channel preferences for the active scope back to defaults. | C |
 
 The demo's `/audit` supports browsable/searchable/category-filtered history and CSV, with managers restricted to assigned shops and operator events separated from retailer views. Approval requests/decisions, stock-document histories and sync accept/investigate decisions feed the same visible audit history. Record actor, role, branch, source reference, reason and time; preserve prior decisions rather than replacing the only note. Production audit events are generated transactionally by domain services; there is **no ordinary client POST/PATCH/DELETE audit-event API**. Local browser history is not an immutable central store.
 
@@ -742,50 +799,115 @@ Every decision requires a reason and permission for the source branch. Permit Op
 - **Disputed sale:** require a linked sale and explicit `refund_posted` or `no_refund` outcome (adapter maps demo hyphenated labels). A refund outcome requires an actually posted linked refund; investigation/decision itself does not issue money or change stock. No-refund decisions retain the evidence/reason.
 - **Negative stock:** retain the incident after the balance is corrected. Resolution/dismissal requires the source balance to be non-negative after an authorised receipt/count/adjustment; reviewing must not clamp or silently rewrite stock.
 - **Manual adjustment:** require its approval to be Used/posted or Rejected before closure; a legacy posted adjustment needs a matching source movement. No self-approval and no blank approval/rejection notes.
-- **Sync failure:** require source-event acknowledgement/acceptance before closure, including dismissal. Retry is not proof of server acknowledgement. Accept/investigate decisions in section 14 retain their own reason/history and never repost sale effects.
+- **Sync failure:** require source-event acknowledgement/acceptance before closure, including dismissal. Retry is not proof of server acknowledgement. Accept/investigate decisions in section 15 retain their own reason/history and never repost sale effects.
 
 Audit sensitive price, permission, stock, refund, approval, subscription and support actions automatically. Embedded document/request histories should use the same authoritative audit source. Notifications remain planned and may use polling initially; realtime transport is optional.
 
-## 17. Platform administration and support access
+## 18. Super Admin / Platform administration and support access
 
-These APIs replace the current `/platform` and `/platform/businesses/:id` frontend console data/actions. A platform operator role must not be assignable through a retailer's staff endpoint.
+These APIs power the complete 15-section Super Admin console (`/platform/*`). Only `platform_operator` accounts may call `P/*`; retailer owners do not inherit platform administration, and `platform_operator` must never be assignable via tenant staff endpoints.
+
+### 18.1 Overview, analytics, tenants and onboarding
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `P/businesses` | P | Account identity, subscription/entitlement state and operational health metadata; not a bulk dump of retailer receipts. | C |
-| GET | `P/businesses/{businessId}` | P | Account/billing/service summary and support access state. Tenant trading data requires a grant. | C |
-| POST | `P/businesses/{businessId}/suspend` | P | `{reason,effectiveAt}`; audited account restriction, preserve eligible upload/export paths. | P |
-| POST | `P/businesses/{businessId}/reactivate` | P | `{reason}`; restore eligible account status without bypassing subscription/device rules. | P |
-| GET | `P/plans` | P | Draft/published/retired plan versions and effective prices/entitlements. | C |
-| POST | `P/plans` | P | Create a draft plan/version with configurable limits and pricing. | P |
-| PATCH | `P/plans/{planId}` | P | Edit draft fields; published commercial terms require a new version/effective change. | P |
-| POST | `P/plans/{planId}/publish` | P | Publish approved plan/version; audit effective dates and availability. | P |
-| POST | `P/plans/{planId}/archive` | P | Remove from new sales while preserving existing subscriptions and invoices. | P |
-| GET | `P/subscriptions` | P | Filter accounts by plan, state, due date and grace/suspension health. | P |
-| GET | `P/businesses/{businessId}/invoices` | P | Account subscription/setup invoices and payment allocation metadata for billing operations; no retail sales data. | P |
-| POST | `P/businesses/{businessId}/invoices` | P | `{type,lines,currency,dueAt,reference,reason}`; create an audited setup/manual subscription invoice from validated billing terms, independently of retail receipts. | P |
-| POST | `P/businesses/{businessId}/subscription-transitions` | P | `{state,effectiveAt,reason}`; validated lifecycle transition with audit and authorisation cutoff effects. | C |
-| POST | `P/businesses/{businessId}/plan-changes` | P | `{planId,planVersion?,billingCycle?,effectiveAt,reason}`; assign an existing published plan after the same live usage/downgrade checks as owner changes; audit the operator reason. | C |
-| POST | `P/businesses/{businessId}/entitlement-changes` | P | `{limits,effectiveAt,reason}`; audited contracted exception/scheduled change, not direct client quota override. | P |
-| POST | `P/businesses/{businessId}/subscription-payments` | P | `{invoiceId,amountMinor,currency,receivedAt,method,externalReference}`; record/reconcile a pilot manual collection idempotently. | P |
-| GET | `P/device-health` | P | Fleet health metadata, stale devices, sync queue age and versions, with least-privilege detail. | C |
-| GET | `P/service-health` | P | Detailed service/database/job/sync health without secrets. | C |
-| GET | `P/support-sessions` | P | List permitted support-session metadata, business, reason, grant, expiry and active/expired/revoked state; do not expose tenant trading data. | C |
-| POST | `P/support-sessions/{sessionId}/revoke` | P, own/permitted session | `{reason}`; invalidate session authority immediately and audit the action. | C |
-| GET | `P/audit-events` | P | Platform operator actions, including support grant use and billing changes. | C |
+| GET | `P/dashboard` | P | Platform KPIs (active tenants, MRR/ARR, overdue/trial counts, open security alerts, terminal health, recent activity) for `/platform`. | C |
+| GET | `P/reports` | P | SaaS analytics (MRR growth, plan distribution, churn, cohort/tenant metrics, CSV export) for `/platform/reports`. | C |
+| GET | `P/businesses` | P | Searchable/filterable tenant list (plan, status, health, country, active shops/staff, MRR) for `/platform/companies`; never dumps retailer receipts. | C |
+| POST | `P/businesses` | P | `{name,slug,ownerName,ownerEmail,country,currency,planId,billingCycle?,trialDays?,status,hqBranchName,hqBranchCode,hqCity}` → onboard new tenant, HQ branch, owner account and subscription (`/platform/businesses/new`). | C |
+| GET | `P/businesses/{businessId}` | P | Tenant account, subscription/entitlements, invoices, feature flags, health summary and support-session state for `/platform/businesses/:id`. Tenant trading data requires an approved support grant. | C |
+| PATCH | `P/businesses/{businessId}` | P | `{planId?,billingCycle?,status?,healthStatus?,maxShops?,maxTills?,maxStaff?,renewalDate?,reason}`; apply audited account/entitlement updates after live quota/downgrade checks. | C |
+| POST | `P/businesses/{businessId}/extend-trial` | P | `{days,reason}`; extend active/expired trial deadline and emit platform audit event. | C |
+| POST | `P/businesses/{businessId}/suspend` | P | `{reason,effectiveAt?}`; audited account suspension, preserving eligible historical upload/export paths. | C |
+| POST | `P/businesses/{businessId}/reactivate` | P | `{reason}`; restore account status without bypassing subscription/quota rules. | C |
+| GET | `P/businesses/{businessId}/feature-flags` | P | Tenant-scoped `MerchantFeatureFlags` configuration. | C |
+| PATCH | `P/businesses/{businessId}/feature-flags` | P | Toggle per-tenant feature flags with audit trail. | C |
+
+### 18.2 Platform admins and tenant user directory
+
+| Method | Path | Access | Request / response and behaviour | Stage |
+| --- | --- | --- | --- | --- |
+| GET | `P/users` | P | Cross-tenant user directory with business membership summary, role, MFA and status filters (`/platform/users`). | C |
+| POST | `P/users/{userId}/toggle-status` | P | `{reason?}`; suspend or restore a tenant user account across platform access. | C |
+| GET | `P/admins` | P | Platform operator/admin team roster (`PlatformAdminMember[]`) with department, role, MFA and active/invited/suspended status. | C |
+| POST | `P/admins` | P | `{name,email,phone?,role,department,mfaEnabled,status?}` → create/invite internal platform admin (`/platform/users/new`). | C |
+| PATCH | `P/admins/{adminId}` | P | Update internal admin name, email, phone, role, department or MFA policy (`/platform/users/:id/edit`). | C |
+| POST | `P/admins/{adminId}/toggle-status` | P | Suspend or reactivate an internal platform admin; protect last active super admin. | C |
+| POST | `P/admins/{adminId}/resend-invite` | P | Resend pending invitation to an invited internal platform admin. | C |
+
+### 18.3 Billing, plans, invoices, transactions, gateways and coupons
+
+| Method | Path | Access | Request / response and behaviour | Stage |
+| --- | --- | --- | --- | --- |
+| GET | `P/plans` | P | All platform subscription plans (`id`, `name`, `monthlyPriceMinor`, `maxShops`, `maxTills`, `maxStaff`, `features`, lifecycle version) for `/platform/plans`. | C |
+| POST | `P/plans` | P | `{name,monthlyPriceMinor,maxShops,maxTills,maxStaff,features,reason}` → create new published/draft plan (`/platform/plans/new`). | C |
+| PATCH | `P/plans/{planId}` | P | Update plan pricing, quotas or features with audit reason (`/platform/plans/:id/edit`). | C |
+| POST | `P/plans/{planId}/publish` | P | Publish approved plan version; audit effective dates and availability. | P |
+| POST | `P/plans/{planId}/archive` | P | Remove from new signups while preserving existing subscriptions and invoices. | P |
+| GET | `P/subscriptions` | P | Cross-tenant subscriptions list filtered by plan, status, billing cycle and renewal/grace state (`/platform/subscriptions`). | C |
+| POST | `P/businesses/{businessId}/subscription-transitions` | P | `{state,effectiveAt?,reason}`; validated lifecycle transition with audit and authorisation cutoff effects. | C |
+| POST | `P/businesses/{businessId}/plan-changes` | P | `{planId,planVersion?,billingCycle?,effectiveAt?,reason}`; assign published plan after the same live usage/downgrade checks as owner changes. | C |
+| POST | `P/businesses/{businessId}/entitlement-changes` | P | `{limits,effectiveAt?,reason}`; audited contracted entitlement override. | P |
+| GET | `P/invoices` | P | Cross-tenant billing invoices (`Paid`, `Pending`, `Past Due`, `Void`) and filters. | C |
+| GET | `P/businesses/{businessId}/invoices` | P | Single tenant subscription/setup invoices and payment allocations; no retail sales data. | C |
+| POST | `P/invoices` | P | `{businessId,planId,billingCycle,amountMinor,dueAt,status,paymentMethod?,notes?}` → issue manual/setup platform invoice (`/platform/invoices/new`). | C |
+| POST | `P/invoices/{invoiceId}/mark-paid` | P | Mark pending/past-due platform invoice paid, record payment timestamp and restore billing health. | C |
+| POST | `P/invoices/{invoiceId}/void` | P | `{reason}`; void an uncollected platform invoice with audit record. | C |
+| POST | `P/invoices/{invoiceId}/remind` | P | Queue payment reminder notification/email for a pending or past-due invoice. | C |
+| POST | `P/businesses/{businessId}/subscription-payments` | P | `{invoiceId,amountMinor,currency,receivedAt,method,externalReference}`; record/reconcile manual billing collection idempotently. | P |
+| GET | `P/transactions` | P | Platform payment & settlement ledger with status/flag filters (`/platform/transactions`). | C |
+| POST | `P/transactions/{txId}/flag` | P | `{flagged,reason?}`; flag or unflag a suspicious transaction for review. | C |
+| POST | `P/transactions/{txId}/settle` | P | Mark a pending platform transaction settled and record audit event. | C |
+| GET | `P/payment-gateways` | P | Configured platform payment gateways (`PaymentGatewayConfig[]`) and live status. | C |
+| POST | `P/payment-gateways/{gatewayId}/toggle` | P | Enable or disable a platform payment gateway with audit logging. | C |
+| GET | `P/coupons` | P | Active/inactive promotional discount coupons (`PlatformCoupon[]`) and redemption counts. | C |
+| POST | `P/coupons` | P | Create promotional discount coupon (`/platform/coupons/new`). | C |
+| POST | `P/coupons/{couponId}/toggle` | P | Activate or deactivate a platform coupon. | C |
+
+### 18.4 Fleet, support access, announcements, notifications, integrations, security and system
+
+| Method | Path | Access | Request / response and behaviour | Stage |
+| --- | --- | --- | --- | --- |
+| GET | `P/terminals` | P | Fleet terminal/POS device registry across tenants with online/offline/revoked status and sync telemetry (`/platform/terminals`, `/platform/support`). | C |
+| POST | `P/terminals/{terminalId}/sync` | P | Queue a remote sync request for a fleet terminal. | C |
+| POST | `P/terminals/{terminalId}/toggle-revoke` | P | `{reason?}`; revoke or re-authorise a fleet terminal. | C |
+| GET | `P/device-health` | P | Fleet health summary, stale devices, sync queue age and versions. | C |
+| GET | `P/service-health` | P | Service, database, job and sync health without secrets. | C |
+| GET | `P/support-sessions` | P | Permitted support-session metadata, business, reason, grant, expiry and active/expired/revoked state (`/platform/support`). | C |
+| POST | `P/support-sessions/{sessionId}/revoke` | P, own/permitted session | `{reason}`; invalidate support session authority immediately and audit. | C |
 | POST | `P/support-access-requests` | P | `{businessId,requestedScopes,reason,expiresAt}`; request time-limited retailer support access. Request is not a grant. | P |
 | GET | `P/support-access-requests` | P | Operator's permitted support requests and decision state. | P |
 | GET | `B/support-access-requests` | O | Incoming support access requests with operator identity, reason, scopes and duration. | P |
 | POST | `B/support-access-requests/{requestId}/review` | O + recent authentication | Approve/reject explicit scopes/expiry and create a support grant only on approval. | P |
 | GET | `B/support-grants` | O | Active/expired/revoked grants and usage history. | P |
 | POST | `B/support-grants/{grantId}/revoke` | O | `{reason}`; immediately revoke support-session authority. | P |
-| POST | `P/support-grants/{grantId}/sessions` | P, assigned approved grant | Exchange a valid grant for a short-lived tenant-scoped support session with no wider role than the approved scopes. Record every use. | C |
+| POST | `P/support-grants/{grantId}/sessions` | P, assigned approved grant | Exchange a valid grant for a short-lived tenant-scoped support session with no wider role than approved scopes. Record every use. | C |
+| GET | `P/announcements` | P | Broadcast announcements (`draft`, `scheduled`, `published`, `archived`) for `/platform/announcements`. | C |
+| POST | `P/announcements` | P | `{title,message,category,audience,channels,status,publishedAt?}` → create/schedule announcement (`/platform/announcements/new`). | C |
+| POST | `P/announcements/{announcementId}/publish` | P | Publish a scheduled/draft announcement immediately and deliver to targeted merchant inboxes. | C |
+| POST | `P/announcements/{announcementId}/archive` | P | Archive or unarchive a platform announcement. | C |
+| GET | `P/notifications` | P | Platform operator notifications inbox (`/platform/notifications`) with unread count; supports the same `PATCH`/`DELETE`/`read-all`/`archive-read`/`archived` and `P/notification-preferences` contract as section 17. | C |
+| GET | `P/api-keys` | P | Tenant/partner API keys (masked prefix, scopes, rate limit, active/revoked status) for `/platform/integrations`. | C |
+| POST | `P/api-keys` | P | `{name,businessId,scopes,rateLimitPerMin}` → create API key and return full secret **once** (`/platform/integrations/keys/new`). | C |
+| POST | `P/api-keys/{keyId}/revoke` | P | Immediately revoke an API key and audit. | C |
+| GET | `P/webhooks/logs` | P | Outbound webhook delivery logs, HTTP status codes and retry counts. | C |
+| POST | `P/webhooks/logs/{logId}/retry` | P | Re-enqueue a failed webhook delivery idempotently. | C |
+| GET | `P/integrations` | P | Platform third-party integration connectors and enabled status. | C |
+| POST | `P/integrations/{integrationId}/toggle` | P | Enable or disable a platform integration connector. | C |
+| GET | `P/security/alerts` | P | Platform fraud & security alerts (`Open`, `Investigating`, `Resolved`, `Dismissed`) for `/platform/security`. | C |
+| PATCH | `P/security/alerts/{alertId}` | P | `{status,note?}`; transition security alert state and record operator note/audit. | C |
+| GET | `P/audit-events` | P | Platform operator audit history (`/audit` when signed in as Super Admin). | C |
+| GET | `P/settings` | P | Platform-wide billing/operational settings and `GlobalPosConfig` for `/platform/system`. | C |
+| PATCH | `P/settings` | P | Update platform operational settings (`PlatformSettings`). | C |
+| PATCH | `P/global-pos-config` | P | Update global POS defaults (`GlobalPosConfig`). | C |
+| GET | `P/backups` | P | Platform backup snapshot history (`PlatformBackupSnapshot[]`). | C |
+| POST | `P/backups` | P | `{label?}`; enqueue a manual platform backup snapshot (no public/client database restore endpoint). | C |
 
-Only platform operators may open console routes or call `P/*`; retailer owners do not inherit platform administration. Existing plan assignment and subscription changes require operator reasons and quota checks. Creating/editing/publishing/retiring plan definitions, manual billing collection and approved support-request review remain proposed workflows. Device summaries need real device reports; the demo's service uptime/latency values are fixed examples, not live monitoring.
+Only platform operators may open console routes or call `P/*`; retailer owners do not inherit platform administration. Plan changes require operator reasons and identical live quota checks. Device summaries need real device telemetry; client uptime/latency values are placeholders, not live monitoring.
 
-The demo's support-session timer expires records while open and on reload, and revocation changes their displayed state. It does not implement approved grants or enforce scoped access to retailer data. Production session creation must require the approved grant contract above; reject missing/expired/revoked grants on every access even if a cleanup job has not run. Support sessions use normal tenant endpoints with grant checks, not an unrestricted impersonation backdoor. Retain actual operator/grant identity in audit. Demo role-preview and direct local support-session creation are not substitutes for production support authorisation.
+The frontend support-session timer expires records while open and on reload, and revocation updates displayed state. Production session creation must require the approved grant contract above; reject missing/expired/revoked grants on every access even if a cleanup job has not run. Support sessions use normal tenant endpoints with grant checks, not an unrestricted impersonation backdoor. Retain actual operator/grant identity in audit.
 
-## 18. Service operations and future integrations
+## 19. Service operations and future integrations
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
@@ -800,29 +922,30 @@ The demo's support-session timer expires records while open and on reload, and r
 
 Do not add public endpoints for database restore, arbitrary SQL, local printer/scanner commands or clearing a device outbox. Central backup/restore, migrations and signed desktop releases are restricted operational processes. Printers, scanners, local unlock, local SQLite commit/outbox handling and local retry timers belong to the till application, with cloud audit/configuration where needed.
 
-## 19. Frontend mapping and implementation order
+## 20. Frontend mapping and implementation order
 
-| Frontend area | Backend resources |
+Ordered from Super Admin platform administration down through authentication, user profile, core operations, financial/admin modules, and the Sales Dashboard:
+
+| Frontend area & routes | Backend resources |
 | --- | --- |
-| Login, registration, recovery, MFA | `/auth/*`, `/me`, `/memberships`, `/me/active-context` |
-| Business/branch switchers and access-denied screens | Memberships, `B/context`, assigned `B/branches`; 401/403 handling |
-| Product Catalogue / Categories & Selling Units | `B/products`, `B/categories`, `B/units`, branch overrides, product images/imports |
-| Stock Balances / Alerts / Ledger | `B/inventory/balances`, `/alerts`, `/movements`, receipts and adjustments |
-| Opening Stock / Stock Counts | `B/inventory/stock-documents?kind=opening\|count` and transition commands |
-| Stock Transfers | `B/transfers`, dispatch, receipts and shortfall resolution |
-| Make a Sale (POS) | Effective branch configuration, own basket/quote, own open shift, sales, approvals |
-| Sales & Receipts / RefundModal | Sales, canonical receipts, reprint audit, refund quote/eligibility and refunds |
-| CashierShiftPanel / ShiftSummary | Own shifts, live/closing summaries, manager reconciliation |
-| Approvals & Requests | Approval requests/review and pending stock documents; grants consumed by target operations |
-| Dashboard / Reports | Shared reporting queries and scoped export jobs; C/S workspace summaries |
-| Shops & Branches | Archive readiness/source blockers, archive/reactivate, effective subscription and quota checks |
-| Staff & Roles / selected invitation onboarding | Membership details/edit/restore/revoke, assigned shops, invitation inspection/acceptance/expiry/resend and refreshed capabilities |
-| Audit & Exception Reviews | Scoped audit reads/export, linked source exceptions, append-only decisions and correction evidence |
-| CSV import / GRN detail / receipt printing | Import preview/commit, posted receiving documents, private artifacts and canonical receipt/reprint data; local file/print actions stay client-side |
-| Till Devices / Offline & Sync / POS scenario panel | Shared till state, offline permits, ordered push, per-event outcomes, retry and assigned-manager exception review |
-| Subscriptions / invoices | Published plans, subscription/entitlements, change quotes, invoices/downloads |
-| Settings / theme / archive button | Versioned business settings, personal preferences and owner archive export |
-| Platform operator console (`/platform`, business detail) | `P/*`, support request/grant lifecycle and platform health/audit |
+| Super Admin Console (`/platform`, `/platform/companies`, `/platform/businesses/new`, `/platform/businesses/:id`, `/platform/reports`) | `P/dashboard`, `P/reports`, `P/businesses/*`, feature flags, trial extension |
+| Super Admin Billing, Users & Operations (`/platform/users*`, `/platform/transactions`, `/platform/subscriptions`, `/platform/invoices/new`, `/platform/plans*`, `/platform/coupons/new`, `/platform/announcements*`, `/platform/notifications`, `/platform/support`, `/platform/terminals`, `/platform/integrations*`, `/platform/security`, `/platform/system`) | `P/users`, `P/admins`, `P/transactions`, `P/payment-gateways`, `P/subscriptions`, `P/invoices`, `P/plans`, `P/coupons`, `P/announcements`, `P/notifications`, `P/terminals`, `P/support-*`, `P/api-keys`, `P/webhooks/logs`, `P/integrations`, `P/security/alerts`, `P/settings`, `P/global-pos-config`, `P/backups` |
+| Auth & User Profile (`/`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/mfa`, `/auth/select-tenant`, `/auth/invite`, `/profile`) | `/auth/*`, `/me`, `PATCH /me`, `/me/avatar`, `/me/password/change`, `/me/mfa/*`, `/memberships`, `/me/active-context` |
+| Business/branch switchers & access-denied screens | `/memberships`, `B/context`, assigned `B/branches`; 401/403 handling |
+| Point of Sale & Sales (`/pos`, `/sales`) | Effective branch configuration, own basket/quote, own open cash shift, `B/sales`, canonical receipts, reprint audit, refund quote/eligibility & `B/sales/{id}/refunds` |
+| Customers (`/customers`, `/customers/new`, `/customers/:id`, `/customers/:id/edit`) | `B/customers`, customer spend/order history & POS contact upsert |
+| Product Catalogue, Categories & Selling Units (`/catalogue*`, `/catalogue/categories*`, `/catalogue/options`, `/catalogue/import`) | `B/products`, `B/categories`, `B/units`, branch price overrides, product images & two-mode CSV import (`create_only \| update_by_sku`) |
+| Stock Levels, Deliveries, Counts & Transfers (`/inventory*`, `/inventory/receive`, `/inventory/deliveries/:id`, `/inventory/adjust`, `/inventory/counts`, `/inventory/transfers*`) | `B/inventory/balances`, `/alerts`, `/movements`, `/receipts`, `/stock-documents`, `B/approval-requests`, `B/transfers` (dispatch, receipts, partial/mixed shortfall resolutions) |
+| Suppliers (`/suppliers`, `/suppliers/new`, `/suppliers/:id`, `/suppliers/:id/edit`) | `B/suppliers`, delete guards, `B/suppliers/{id}/payments` & delivery links |
+| Expenses & Bills (`/expenses`, `/expenses/new`, `/expenses/:id`, `/expenses/:id/edit`) | `B/expenses`, `mark-paid`, delete & branch/date rollups |
+| Reports & Analytics (`/reports`) | `B/reports/sales-summary`, `/branch-performance`, `/expense-vs-sales`, `/category-mix`, `/payments`, `/refunds`, `/cash-reconciliation`, `B/exports` |
+| Audit & Exceptions (`/audit`) | `B/audit-events`, `B/exceptions`, `B/sales/{id}/disputes`, `B/exceptions/{id}/decisions` & inline `B/approval-requests/{id}/review` |
+| Notifications (`/notifications`, `/platform/notifications`) | `B/notifications*`, `P/notifications*`, read/pin/archive/delete & per-category channel preferences |
+| Shops & Branches (`/branches`, `/branches/new`, `/branches/:id`, `/branches/:id/edit`) | `B/branches`, detail summaries, HQ promotion, archive readiness/blockers, archive & reactivate |
+| Staff & Roles (`/staff`, `/staff/new`, `/staff/:id`, `/staff/:id/edit`) | `POST B/staff` (direct Add Staff), `B/staff/{id}`, revoke/restore, seat caps & optional legacy `B/invitations` |
+| Subscriptions & Billing (`/subscriptions`, `/subscriptions/upgrade/:planId`) | `/subscription-plans`, `B/subscription`, `B/entitlements`, change quotes/upgrades with invoice, cancel/resume & invoice downloads |
+| Settings (`/settings?tab=...`) | `B/settings/{section}`, `B/settings/reset`, `/me/preferences` (theme engine) & live-theme JSON snapshot |
+| Sales Dashboard & Role Workspace (`/dashboard`) | `B/dashboard`, `/sales-trend`, `/tender-summary`, `/top-products`, `/branch-performance`, `/expense-vs-sales`, `/customer-insights`, `/activity`, `B/workspace` (`sales_person`/`stockkeeper`), `B/exports` (`dashboard_summary` with expenses) |
 
 Suggested implementation sequence:
 
@@ -833,16 +956,16 @@ Suggested implementation sequence:
 5. **Persistent till and sync:** device enrolment, offline permits, SQLite outbox, replay-safe push/pull, cursor recovery and exception review; complete before claiming offline readiness.
 6. **Platform operations and pilot:** support grants, service monitoring, manual billing collection, recovery drills and the acceptance scenarios below.
 
-The sequence is a dependency guide, not permission to omit first-release offline or operational requirements. Produce shared DTOs/OpenAPI clients and replace `DemoProvider` operations through an adapter so catalogue, POS, inventory, transfers and reports continue to read the same authoritative records.
+The sequence is a dependency guide, not permission to omit first-release offline or operational requirements. Produce shared DTOs/OpenAPI clients and replace `WorkspaceDataProvider` operations through an adapter so catalogue, POS, inventory, transfers and reports continue to read the same authoritative records.
 
-## 20. Decisions and acceptance checks
+## 21. Decisions and acceptance checks
 
-### 20.1 Explicit decisions / discrepancies to settle before backend sign-off
+### 21.1 Explicit decisions / discrepancies to settle before backend sign-off
 
 | Topic | Proposed contract / decision required |
 | --- | --- |
 | Manager exports | Contract preserves the current demo's assigned-shop manager exports; full archive stays owner-only. The product specification's blanket owner-only export wording needs reconciliation. |
-| Catalogue permissions | Contract follows current role demos: owner-only business-wide price/product/import writes; M/S read-only. The specification's broader staff product-entry wording needs confirmation if stockkeepers should gain a narrower capability. |
+| Catalogue permissions | Contract follows the current role capability map: owner-only business-wide price/product/import writes; M/SP/S read-only. The specification's broader staff product-entry wording needs confirmation if stockkeepers should gain a narrower capability. |
 | Platform operator | Current demo role map grants broad tenant capabilities. Production must use explicit time-limited support grants instead of unconditional tenant access. |
 | CSV initial stock | Demo imports can initialize local balances. Production imports must create reviewed opening-stock documents; define import job/document linking and partial-row policy before integration. |
 | Manager audit access | Contract follows the updated demo: managers browse/export only assigned-shop audit/exception records; owners see business-wide tenant records and operator events stay platform-only. |
@@ -854,7 +977,7 @@ The sequence is a dependency guide, not permission to omit first-release offline
 | Retention and closure | Agree business history, export, pending event, device replacement and account closure policies. None may silently erase unsynced cash sales. |
 | Integrations | Confirm cash pilot versus manual non-cash recording and future provider integration. Loyalty, customer credit, weighted goods, batch/expiry and accounting connectors remain outside current first-release scope. |
 
-### 20.2 Required backend acceptance scenarios
+### 21.2 Required backend acceptance scenarios
 
 - Concurrent branch/till/staff creation at plan cap permits only the allowed number; archiving/reactivation/downgrades recheck quotas and blockers transactionally.
 - Cross-business guessed IDs, joins, report filters, exports, device cursors and download links never expose another retailer's records.
@@ -879,32 +1002,39 @@ The sequence is a dependency guide, not permission to omit first-release offline
 - Dashboard/audit/GRN exports use the same scoped data and filters as their screens; invoice HTML/PDF format is explicit. Receipt preview/print use the same branding and current copy number, and blocked pop-ups print the prepared document rather than the app page.
 - Backup restoration and a supported till upgrade preserve authoritative history and pending transactions; audit records identify actual actors and any support grant used.
 
-### 20.3 Source references
+### 21.3 Source references
 
 - [Product specification](Retail_POS_and_Inventory_Specification.md)
 - [Frontend routes](src/app/router.tsx)
 - [Role/capability map](src/features/auth/lib/permissions.ts)
-- [Shared demo state and approval DTOs](src/features/demo/types.ts)
-- [Connected retail operations](src/features/demo/lib/operations.ts)
-- [Approval workflow](src/features/demo/lib/approvals.ts)
+- [Auth context & profile persistence](src/features/auth/context/AuthContext.tsx)
+- [User profile & password helpers](src/features/auth/lib/profileStorage.ts)
+- [User profile page](src/features/auth/pages/ProfilePage.tsx)
+- [Workspace state & actions](src/app/context/WorkspaceDataProvider.tsx)
+- [Workspace types & context contract](src/app/context/workspaceDataDef.ts)
+- [Super Admin console](src/features/platform/pages/PlatformConsolePage.tsx)
+- [Super Admin operations & advanced schemas](src/features/platform/data/platformOperations.ts)
+- [Sales Dashboard page](src/features/home/pages/HomePage.tsx)
+- [Sales Dashboard helpers & charts](src/features/dashboard/lib/dashboardHelpers.ts)
+- [Branch & Expense comparison charts](src/features/reports/components/BranchAndExpenseCharts.tsx)
+- [Reports page & helpers](src/features/reports/lib/reportHelpers.ts)
+- [Expenses module](src/features/expenses/lib/expenseHelpers.ts)
+- [Suppliers module](src/features/suppliers/pages/SuppliersPage.tsx)
+- [Customers module](src/features/customers/pages/CustomersPage.tsx)
+- [Categories & selling-unit rules](src/features/catalogue/lib/options.ts)
+- [CSV validation](src/features/catalogue/lib/csvImport.ts)
+- [Multi-line receiving & GRN](src/features/inventory/pages/ReceiveDeliveryPage.tsx)
 - [Stock-document and ledger rules](src/features/inventory/context/stockLedger.ts)
 - [Sales and shift models](src/features/sales/types.ts)
-- [Settings models](src/features/settings/types.ts)
-- [Shared reporting definitions](src/features/demo/lib/reporting.ts)
-- [Workspace demo integrations](src/app/context/WorkspaceDataProvider.tsx)
-- [Platform console](src/features/platform/pages/PlatformConsolePage.tsx)
-- [Multi-line receiving](src/features/inventory/pages/ReceiveDeliveryPage.tsx)
-- [Posted GRN](src/features/inventory/pages/DeliveryDetailPage.tsx)
-- [Staff access and invitation expiry](src/features/staff/lib/staffAccess.ts)
-- [Selected-invitation onboarding](src/features/auth/pages/AcceptInvitePage.tsx)
-- [Subscription deadline and quota rules](src/features/subscriptions/lib/lifecycle.ts)
-- [Connected audit and exception reviews](src/features/audit/lib/reviews.ts)
-- [Branch archive identity and blockers](src/features/branches/lib/archive.ts)
-- [CSV validation](src/features/catalogue/lib/csvImport.ts)
-- [Category and selling-unit rules](src/features/catalogue/lib/options.ts)
-- [Categories & Selling Units screen](src/features/catalogue/pages/CatalogueOptionsPage.tsx)
-- [Download, CSV parsing and print fallback](src/shared/lib/exportUtils.ts)
 - [Shared receipt rendering](src/features/sales/lib/receiptHtml.ts)
+- [Audit & Exceptions reviews](src/features/audit/lib/reviews.ts)
+- [Notifications inbox & preferences](src/features/notifications/data/initialNotifications.ts)
+- [Branches & archive blockers](src/features/branches/lib/archive.ts)
+- [Staff direct-add helpers & access](src/features/staff/lib/staffHelpers.ts)
+- [Subscriptions pricing & lifecycle](src/features/subscriptions/lib/subscriptionHelpers.ts)
+- [Settings helpers & types](src/features/settings/lib/settingsHelpers.ts)
+- [Operational export schemas](src/shared/lib/operationalExports.ts)
+- [Download, CSV parsing and print utilities](src/shared/lib/exportUtils.ts)
 
 This document defines the proposed HTTP boundary. The backend developer still needs database migrations, transactional domain services, an OpenAPI schema, production authentication, device protocol tests and deployment/operational configuration behind these routes.
 
@@ -932,10 +1062,10 @@ Stockkeepers can record additional receipts; managers/owners authorise returns a
 
 - `receipt.autoPrintOnComplete` opens the shared browser receipt print flow once after a successful sale commit, for all online tenders and allowed offline cash sales. The committed sale snapshot is used, without incrementing reprint count. Failed checkouts never print; a print preparation failure leaves the saved sale intact and displays a manual retry message. Browser print cancellation does not undo or repost a sale.
 - `posCheckout.idleLockMinutes` locks `/pos` after inactivity; zero disables that timer. `security.sessionTimeoutMinutes` locks back-office workspace routes after inactivity. Pointer, keyboard, touch and scroll activity extend the deadline. Wake/focus/visibility and first activity check elapsed time before extending it. Per-tab, per-session/business timestamps and lock state survive route changes and reloads; ordinary activity cannot dismiss a lock. Children stay mounted but hidden/inert, preserving current work and queued sales. Unlock resets the deadline; sign-out remains available.
-- This is a frontend lock demonstration, using `password123` and any six-digit demo MFA code when required. It is not server session invalidation, real TOTP verification, or a secure offline PIN store. Production authentication must enforce policy at the session/device boundary.
-- `security.enforceMfaForManagers` now prompts manager/owner/operator login and unlock for demo MFA. Users already enrolled in MFA still require it if this policy is disabled. The remember-me choice survives the MFA flow.
+- Frontend lock, login, profile updates and password changes are persisted client-side (via `profileStorage.ts`) for local prototyping, with MFA verifying a 6-digit authenticator code or 8-character backup code without exposing demo hints in the UI. It is not server session invalidation, real password hashing, real TOTP verification, or a secure offline PIN store. Production authentication must enforce policy at the session/device boundary.
+- `security.enforceMfaForManagers` prompts manager/owner/operator login and unlock for MFA verification. Users already enrolled in MFA still require it if this policy is disabled. The remember-me choice survives the MFA flow.
 - `inventory.defaultLowStockThreshold` supplies the initial reorder threshold on new product forms; existing product thresholds are preserved. Scanner Enter honors `inventory.barcodeAutoAddQuantity` for repeat scans.
-- Negative checkout and stock-count approval are fixed demo rules: available stock is enforced and counts always require approval. Their unsupported toggles are disabled and describe the effective rules. Retention cleanup remains explicitly preview-only and disabled; unsynced transactions are never pruned by this preference. Settings JSON download is labelled **Settings Snapshot**, not a full database archive. Settings persist in this browser, not across physical branches.
+- Negative checkout and stock-count approval are fixed ledger rules: available stock is enforced and counts always require approval. They are presented as **Enforced Ledger Guardrails** rather than editable toggles. Retention cleanup remains explicitly preview-only and disabled; unsynced transactions are never pruned by this preference. Settings JSON download is labelled **Settings Snapshot** (combining business settings with the active brand theme), not a full database archive. Settings persist in this browser, not across physical branches.
 
 Sources: [inactivity monitor](src/features/auth/lib/activityLock.ts), [workspace lock](src/features/auth/components/SessionLock.tsx), [sale completion and printing](src/features/sales/lib/completeSale.ts).
 
