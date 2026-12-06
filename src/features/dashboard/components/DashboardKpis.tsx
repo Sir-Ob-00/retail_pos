@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import { canonicalBranchId } from '../../branches/lib/archive'
 import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
 import { inRange, safeBusinessDate } from '../../demo/lib/reporting'
 import { formatMoney } from '../../sales/data/mockSales'
+import { matchesCanonicalBranch } from '../lib/dashboardHelpers'
 import type { DatePreset } from './DashboardFilterBar'
 
 export interface DashboardKpisProps {
@@ -15,7 +15,10 @@ export interface DashboardKpisProps {
   report?: DemoReportResult
 }
 
-function formatPctDelta(current: number, previous: number): { label: string; positive: boolean } | null {
+function formatPctDelta(
+  current: number,
+  previous: number,
+): { label: string; positive: boolean } | null {
   if (previous <= 0 && current <= 0) return null
   if (previous <= 0) return { label: 'New vs prev', positive: true }
   const pct = ((current - previous) / previous) * 100
@@ -24,23 +27,17 @@ function formatPctDelta(current: number, previous: number): { label: string; pos
   return { label: `${sign}${pct.toFixed(1)}% vs prev`, positive: pct >= 0 }
 }
 
-export function DashboardKpis({
+function DashboardKpisContent({
   currency,
   selectedBranchId,
-  datePreset,
-  customStartDate,
-  customEndDate,
-  report: providedReport,
-}: DashboardKpisProps) {
-  const fallbackReport = useDemoReport(
-    selectedBranchId,
-    datePreset,
-    customStartDate,
-    customEndDate,
-  )
-  const report = providedReport ?? fallbackReport
+  report,
+}: {
+  currency: string
+  selectedBranchId: string
+  report: DemoReportResult
+}) {
   const { totals, sales, refunds, state, range, timezone, previous } = report
-  const { deliveries, expenses } = useWorkspaceData()
+  const { deliveries = [], expenses = [] } = useWorkspaceData()
 
   // Map latest known unit cost per product from posted deliveries (fallback to 76% of selling price)
   const unitCostByProduct = new Map<string, number>()
@@ -71,12 +68,8 @@ export function DashboardKpis({
   )
 
   // Filter expenses accurately by canonical branch AND active report date range
-  const canonicalSelected =
-    selectedBranchId === 'all' ? 'all' : canonicalBranchId(selectedBranchId)
   const matchingExpenses = expenses.filter((e) => {
-    const branchMatch =
-      canonicalSelected === 'all' || canonicalBranchId(e.branchId) === canonicalSelected
-    if (!branchMatch) return false
+    if (!matchesCanonicalBranch(e.branchId, selectedBranchId)) return false
     const expenseDay = safeBusinessDate(e.date, timezone)
     return expenseDay ? inRange(expenseDay, range) : false
   })
@@ -98,10 +91,8 @@ export function DashboardKpis({
           positive: txDiff >= 0,
         }
 
-  // Inventory metrics for selected branch(es)
-  const balances = state.balances.filter(
-    (b) => selectedBranchId === 'all' || b.branchId === selectedBranchId,
-  )
+  // Inventory metrics using canonical branch matching
+  const balances = state.balances.filter((b) => matchesCanonicalBranch(b.branchId, selectedBranchId))
   const priceByProduct = new Map(state.products.map((p) => [p.id, p.price]))
   const totalUnits = balances.reduce((sum, b) => sum + Math.max(0, b.onHand), 0)
   const stockRetailValue = balances.reduce((sum, b) => {
@@ -239,6 +230,35 @@ export function DashboardKpis({
       ))}
     </section>
   )
+}
+
+function DashboardKpisAuto(props: DashboardKpisProps) {
+  const report = useDemoReport(
+    props.selectedBranchId,
+    props.datePreset,
+    props.customStartDate,
+    props.customEndDate,
+  )
+  return (
+    <DashboardKpisContent
+      currency={props.currency}
+      selectedBranchId={props.selectedBranchId}
+      report={report}
+    />
+  )
+}
+
+export function DashboardKpis(props: DashboardKpisProps) {
+  if (props.report) {
+    return (
+      <DashboardKpisContent
+        currency={props.currency}
+        selectedBranchId={props.selectedBranchId}
+        report={props.report}
+      />
+    )
+  }
+  return <DashboardKpisAuto {...props} />
 }
 
 export default DashboardKpis

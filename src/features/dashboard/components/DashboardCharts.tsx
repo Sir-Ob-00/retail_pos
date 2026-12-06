@@ -17,10 +17,11 @@ import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemo
 import { BranchAndExpenseCharts } from '../../reports/components/BranchAndExpenseCharts'
 import { buildExpenseVsSalesSeries, summarizeByBranch } from '../../reports/lib/reportHelpers'
 import { formatMoney } from '../../sales/data/mockSales'
+import { buildSalesTrendSeries } from '../lib/dashboardHelpers'
 import type { DatePreset } from './DashboardFilterBar'
 
 const BAR_PALETTE = [
-  '#6B336F', // Brand Plum
+  'var(--color-primary, #6B336F)',
   '#2563EB', // Royal Blue
   '#0D9488', // Teal
   '#D97706', // Amber
@@ -37,28 +38,23 @@ export interface DashboardChartsProps {
   report?: DemoReportResult
 }
 
-export function DashboardCharts({
+function DashboardChartsContent({
   currency,
   selectedBranchId,
   datePreset,
-  customStartDate,
-  customEndDate,
-  report: providedReport,
-}: DashboardChartsProps) {
+  report,
+}: {
+  currency: string
+  selectedBranchId: string
+  datePreset: DatePreset
+  report: DemoReportResult
+}) {
   const [metricView, setMetricView] = useState<'revenue' | 'orders'>('revenue')
-  const [breakdownView, setBreakdownView] = useState<'products' | 'shops'>('products')
+  const [productMetric, setProductMetric] = useState<'revenue' | 'units'>('revenue')
 
   const { session } = useAuth()
   const { expenses = [], branches: wsBranches = [] } = useWorkspaceData()
   const sessionBranches = session?.activeBusiness.branches
-
-  const fallbackReport = useDemoReport(
-    selectedBranchId,
-    datePreset,
-    customStartDate,
-    customEndDate,
-  )
-  const report = providedReport ?? fallbackReport
 
   const branchChartData = useMemo(() => {
     const activeBranches =
@@ -89,39 +85,7 @@ export function DashboardCharts({
   )
 
   const hourly = datePreset === 'today' || datePreset === 'yesterday'
-  const buckets = new Map<string, { time: string; revenue: number; orders: number }>()
-  const bucket = (key: string) => {
-    if (!buckets.has(key)) buckets.set(key, { time: key, revenue: 0, orders: 0 })
-    return buckets.get(key)!
-  }
-  if (hourly) {
-    for (let hour = 8; hour <= 21; hour += 1) {
-      bucket(`${String(hour).padStart(2, '0')}:00`)
-    }
-  }
-  for (const sale of report.sales) {
-    const hour = sale.postedAt
-      ? new Date(sale.postedAt).toLocaleTimeString('en-GB', {
-          timeZone: report.timezone,
-          hour: '2-digit',
-          hourCycle: 'h23',
-        })
-      : String(
-          (Number(sale.time.match(/^(\d+)/)?.[1]) % 12) + (sale.time.includes('PM') ? 12 : 0),
-        ).padStart(2, '0')
-    const row = bucket(hourly ? `${hour}:00` : sale.date)
-    row.revenue += sale.totalAmount
-    row.orders += 1
-  }
-  for (const { refund, date } of report.refunds) {
-    const hour = new Date(refund.refundedAt).toLocaleTimeString('en-GB', {
-      timeZone: report.timezone,
-      hour: '2-digit',
-      hourCycle: 'h23',
-    })
-    bucket(hourly ? `${hour}:00` : date).revenue -= refund.totalRefunded
-  }
-  const chartData = [...buckets.values()].sort((a, b) => a.time.localeCompare(b.time))
+  const chartData = useMemo(() => buildSalesTrendSeries(report, hourly), [report, hourly])
 
   // Payment Methods data
   const collected = report.sales.reduce((sum, sale) => sum + sale.totalAmount, 0)
@@ -143,9 +107,7 @@ export function DashboardCharts({
   })
 
   // Chart 3: Revenue by Category (Dynamic — includes custom categories automatically)
-  const knownCategories = new Set<string>(
-    report.categories.map((c) => c.category),
-  )
+  const knownCategories = new Set<string>(report.categories.map((c) => c.category))
   for (const product of report.state.products) {
     if (product.category) knownCategories.add(product.category)
   }
@@ -161,57 +123,40 @@ export function DashboardCharts({
     .sort((a, b) => b.revenue - a.revenue || a.category.localeCompare(b.category))
     .slice(0, 6)
 
-  // Chart 4: Top Products OR Sales by Shop (Horizontal Bar Chart)
-  const productTotals = new Map<
-    string,
-    { label: string; fullName: string; revenue: number; units: number }
-  >()
-  for (const sale of report.sales) {
-    for (const line of sale.lines) {
-      const netQty = Math.max(0, line.quantity - line.refundedQty)
-      const lineRev = netQty * line.unitPrice
-      const existing = productTotals.get(line.productId)
-      const shortLabel = line.name.length > 20 ? `${line.name.slice(0, 19)}…` : line.name
-      if (existing) {
-        existing.revenue += lineRev
-        existing.units += netQty
-      } else {
-        productTotals.set(line.productId, {
-          label: shortLabel,
-          fullName: line.name,
-          revenue: lineRev,
-          units: netQty,
-        })
+  // Chart 4: Top Products (Revenue | Units)
+  const topProductsData = useMemo(() => {
+    const productTotals = new Map<
+      string,
+      { label: string; fullName: string; revenue: number; units: number }
+    >()
+    for (const sale of report.sales) {
+      for (const line of sale.lines) {
+        const netQty = Math.max(0, line.quantity - line.refundedQty)
+        if (netQty <= 0) continue
+        const lineRev = netQty * line.unitPrice
+        const existing = productTotals.get(line.productId)
+        const shortLabel = line.name.length > 20 ? `${line.name.slice(0, 19)}…` : line.name
+        if (existing) {
+          existing.revenue += lineRev
+          existing.units += netQty
+        } else {
+          productTotals.set(line.productId, {
+            label: shortLabel,
+            fullName: line.name,
+            revenue: lineRev,
+            units: netQty,
+          })
+        }
       }
     }
-  }
-  const topProductsData = [...productTotals.values()]
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 5)
-
-  const shopTotals = new Map<
-    string,
-    { label: string; fullName: string; revenue: number; units: number }
-  >()
-  for (const sale of report.sales) {
-    const existing = shopTotals.get(sale.branchId)
-    const netSale = Math.max(0, sale.totalAmount - sale.refundedAmount)
-    const shortLabel =
-      sale.branchName.length > 20 ? `${sale.branchName.slice(0, 19)}…` : sale.branchName
-    if (existing) {
-      existing.revenue += netSale
-      existing.units += 1
-    } else {
-      shopTotals.set(sale.branchId, {
-        label: shortLabel,
-        fullName: sale.branchName,
-        revenue: netSale,
-        units: 1,
-      })
-    }
-  }
-  const shopComparisonData = [...shopTotals.values()].sort((a, b) => b.revenue - a.revenue)
-  const breakdownData = breakdownView === 'products' ? topProductsData : shopComparisonData
+    return [...productTotals.values()]
+      .sort((a, b) =>
+        productMetric === 'revenue'
+          ? b.revenue - a.revenue || b.units - a.units
+          : b.units - a.units || b.revenue - a.revenue,
+      )
+      .slice(0, 5)
+  }, [report.sales, productMetric])
 
   return (
     <div className="space-y-4">
@@ -220,9 +165,7 @@ export function DashboardCharts({
         {/* Chart 1: Sales Trend (2/3 width) */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 xl:col-span-2 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Sales Trend
-            </h2>
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">Sales Trend</h2>
 
             <div className="inline-flex items-center rounded-lg bg-app p-0.5 border border-divider">
               <button
@@ -250,67 +193,86 @@ export function DashboardCharts({
             </div>
           </div>
 
-          <div className="h-52 sm:h-56 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="ownerSalesGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--color-primary, #6B336F)" stopOpacity={0.18} />
-                    <stop offset="100%" stopColor="var(--color-primary, #6B336F)" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
-                <XAxis
-                  dataKey="time"
-                  tickLine={false}
-                  axisLine={false}
-                  interval="preserveStartEnd"
-                  minTickGap={28}
-                  tick={{ fill: '#6B7280', fontSize: 11 }}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  width={46}
-                  tick={{ fill: '#6B7280', fontSize: 11 }}
-                  tickFormatter={(val: number) =>
-                    metricView === 'revenue'
-                      ? val >= 1000
-                        ? `${(val / 1000).toFixed(0)}k`
+          {chartData.length === 0 ? (
+            <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
+              No sales recorded for the selected period.
+            </div>
+          ) : (
+            <div className="h-52 sm:h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="ownerSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor="var(--color-primary, #6B336F)"
+                        stopOpacity={0.18}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="var(--color-primary, #6B336F)"
+                        stopOpacity={0.0}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#E5E7EB"
+                    opacity={0.7}
+                  />
+                  <XAxis
+                    dataKey="time"
+                    tickLine={false}
+                    axisLine={false}
+                    interval="preserveStartEnd"
+                    minTickGap={28}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={46}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                    tickFormatter={(val: number) =>
+                      metricView === 'revenue'
+                        ? val >= 1000
+                          ? `${(val / 1000).toFixed(0)}k`
+                          : `${val}`
                         : `${val}`
-                      : `${val}`
-                  }
-                />
-                <Tooltip
-                  content={({ active, payload, label }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload as { revenue: number; orders: number }
-                      return (
-                        <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
-                          <p className="font-semibold text-ink">{label}</p>
-                          <p className="mt-1 text-ink tabular-nums">
-                            {currency} {formatMoney(data.revenue)}
-                          </p>
-                          <p className="text-ink-muted tabular-nums">
-                            {data.orders} {data.orders === 1 ? 'sale' : 'sales'}
-                          </p>
-                        </div>
-                      )
                     }
-                    return null
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={metricView === 'revenue' ? 'revenue' : 'orders'}
-                  stroke="var(--color-primary, #6B336F)"
-                  strokeWidth={2}
-                  fillOpacity={1}
-                  fill="url(#ownerSalesGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+                  />
+                  <Tooltip
+                    content={({ active, payload, label }) => {
+                      if (active && payload && payload.length) {
+                        const data = payload[0].payload as { revenue: number; orders: number }
+                        return (
+                          <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
+                            <p className="font-semibold text-ink">{label}</p>
+                            <p className="mt-1 text-ink tabular-nums">
+                              {currency} {formatMoney(data.revenue)}
+                            </p>
+                            <p className="text-ink-muted tabular-nums">
+                              {data.orders} {data.orders === 1 ? 'sale' : 'sales'}
+                            </p>
+                          </div>
+                        )
+                      }
+                      return null
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={metricView === 'revenue' ? 'revenue' : 'orders'}
+                    stroke="var(--color-primary, #6B336F)"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#ownerSalesGrad)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         {/* Chart 2: Payment Methods Breakdown (1/3 width) */}
@@ -351,7 +313,7 @@ export function DashboardCharts({
         </div>
       </div>
 
-      {/* Row 2: Sales by Category (Vertical Bar) & Top Products / Sales by Shop (Horizontal Bar) */}
+      {/* Row 2: Sales by Category (Vertical Bar) & Top Products (Revenue | Units) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Chart 3: Sales by Category */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
@@ -370,7 +332,12 @@ export function DashboardCharts({
             <div className="h-52 sm:h-56 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={categoryData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" opacity={0.7} />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#E5E7EB"
+                    opacity={0.7}
+                  />
                   <XAxis
                     dataKey="category"
                     tickLine={false}
@@ -410,16 +377,9 @@ export function DashboardCharts({
                       return null
                     }}
                   />
-                  <Bar
-                    dataKey="revenue"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={48}
-                  >
+                  <Bar dataKey="revenue" radius={[6, 6, 0, 0]} maxBarSize={48}>
                     {categoryData.map((entry, idx) => (
-                      <Cell
-                        key={entry.category}
-                        fill={BAR_PALETTE[idx % BAR_PALETTE.length]}
-                      />
+                      <Cell key={entry.category} fill={BAR_PALETTE[idx % BAR_PALETTE.length]} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -428,48 +388,48 @@ export function DashboardCharts({
           )}
         </div>
 
-        {/* Chart 4: Top Products / Sales by Shop (Horizontal Bar Chart) */}
+        {/* Chart 4: Top Products (Revenue | Units) */}
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              {breakdownView === 'products' ? 'Top Products' : 'Sales by Shop'}
+              Top Products
             </h2>
 
             <div className="inline-flex items-center rounded-lg bg-app p-0.5 border border-divider">
               <button
                 type="button"
-                onClick={() => setBreakdownView('products')}
+                onClick={() => setProductMetric('revenue')}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
-                  breakdownView === 'products'
+                  productMetric === 'revenue'
                     ? 'bg-surface text-ink shadow-2xs'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                Products
+                Revenue
               </button>
               <button
                 type="button"
-                onClick={() => setBreakdownView('shops')}
+                onClick={() => setProductMetric('units')}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
-                  breakdownView === 'shops'
+                  productMetric === 'units'
                     ? 'bg-surface text-ink shadow-2xs'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                Shops
+                Units
               </button>
             </div>
           </div>
 
-          {breakdownData.length === 0 ? (
+          {topProductsData.length === 0 ? (
             <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
-              No sales recorded for this period.
+              No product sales recorded for this period.
             </div>
           ) : (
             <div className="h-52 sm:h-56 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={breakdownData}
+                  data={topProductsData}
                   layout="vertical"
                   margin={{ top: 4, right: 16, left: 4, bottom: 0 }}
                 >
@@ -485,7 +445,9 @@ export function DashboardCharts({
                     axisLine={false}
                     tick={{ fill: '#6B7280', fontSize: 11 }}
                     tickFormatter={(val: number) =>
-                      val >= 1000 ? `${(val / 1000).toFixed(0)}k` : `${val}`
+                      productMetric === 'revenue' && val >= 1000
+                        ? `${(val / 1000).toFixed(0)}k`
+                        : `${val}`
                     }
                   />
                   <YAxis
@@ -512,14 +474,7 @@ export function DashboardCharts({
                               {currency} {formatMoney(d.revenue)}
                             </p>
                             <p className="text-ink-muted tabular-nums">
-                              {d.units}{' '}
-                              {breakdownView === 'products'
-                                ? d.units === 1
-                                  ? 'unit sold'
-                                  : 'units sold'
-                                : d.units === 1
-                                  ? 'sale'
-                                  : 'sales'}
+                              {d.units} {d.units === 1 ? 'unit sold' : 'units sold'}
                             </p>
                           </div>
                         )
@@ -528,15 +483,12 @@ export function DashboardCharts({
                     }}
                   />
                   <Bar
-                    dataKey="revenue"
+                    dataKey={productMetric === 'revenue' ? 'revenue' : 'units'}
                     radius={[0, 6, 6, 0]}
                     maxBarSize={26}
                   >
-                    {breakdownData.map((entry, idx) => (
-                      <Cell
-                        key={entry.fullName}
-                        fill={BAR_PALETTE[idx % BAR_PALETTE.length]}
-                      />
+                    {topProductsData.map((entry, idx) => (
+                      <Cell key={entry.fullName} fill={BAR_PALETTE[idx % BAR_PALETTE.length]} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -545,6 +497,7 @@ export function DashboardCharts({
           )}
         </div>
       </div>
+
       {/* Row 3: Branches Performance & Expenses vs. Sales */}
       <BranchAndExpenseCharts
         currency={currency}
@@ -554,6 +507,37 @@ export function DashboardCharts({
       />
     </div>
   )
+}
+
+function DashboardChartsAuto(props: DashboardChartsProps) {
+  const report = useDemoReport(
+    props.selectedBranchId,
+    props.datePreset,
+    props.customStartDate,
+    props.customEndDate,
+  )
+  return (
+    <DashboardChartsContent
+      currency={props.currency}
+      selectedBranchId={props.selectedBranchId}
+      datePreset={props.datePreset}
+      report={report}
+    />
+  )
+}
+
+export function DashboardCharts(props: DashboardChartsProps) {
+  if (props.report) {
+    return (
+      <DashboardChartsContent
+        currency={props.currency}
+        selectedBranchId={props.selectedBranchId}
+        datePreset={props.datePreset}
+        report={props.report}
+      />
+    )
+  }
+  return <DashboardChartsAuto {...props} />
 }
 
 export default DashboardCharts

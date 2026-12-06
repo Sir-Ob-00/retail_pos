@@ -19,7 +19,7 @@ import {
 } from '../lib/reportHelpers'
 
 const BRANCH_PALETTE = [
-  '#6B336F', // Brand Plum
+  'var(--color-primary, #6B336F)',
   '#2563EB', // Royal Blue
   '#0D9488', // Teal
   '#D97706', // Amber

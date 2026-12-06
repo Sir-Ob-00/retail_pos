@@ -17,7 +17,7 @@ import { formatMoney } from '../../sales/data/mockSales'
 import type { DatePreset } from './DashboardFilterBar'
 
 const CUSTOMER_BAR_PALETTE = [
-  '#6B336F', // Brand Plum
+  'var(--color-primary, #6B336F)',
   '#2563EB', // Royal Blue
   '#0D9488', // Teal
   '#D97706', // Amber
@@ -33,24 +33,15 @@ export interface DashboardCustomerSectionProps {
   report?: DemoReportResult
 }
 
-export function DashboardCustomerSection({
+function DashboardCustomerContent({
   currency,
-  selectedBranchId,
-  datePreset,
-  customStartDate,
-  customEndDate,
-  report: providedReport,
-}: DashboardCustomerSectionProps) {
-  const { customers } = useWorkspaceData()
-  const fallbackReport = useDemoReport(
-    selectedBranchId,
-    datePreset,
-    customStartDate,
-    customEndDate,
-  )
-  const report = providedReport ?? fallbackReport
+  report,
+}: {
+  currency: string
+  report: DemoReportResult
+}) {
+  const { customers = [] } = useWorkspaceData()
 
-  // Top customers chart data (horizontal bar chart)
   const topCustomersChart = useMemo(() => {
     return customers
       .map((customer) => {
@@ -80,7 +71,6 @@ export function DashboardCustomerSection({
       .slice(0, 5)
   }, [customers, report.sales])
 
-  // Customer Mix chart data (Registered vs Walk-in revenue share)
   const customerMix = useMemo(() => {
     let registeredRev = 0
     let registeredCount = 0
@@ -192,11 +182,7 @@ export function DashboardCustomerSection({
                     return null
                   }}
                 />
-                <Bar
-                  dataKey="spend"
-                  radius={[0, 6, 6, 0]}
-                  maxBarSize={24}
-                >
+                <Bar dataKey="spend" radius={[0, 6, 6, 0]} maxBarSize={24}>
                   {topCustomersChart.map((entry, idx) => (
                     <Cell
                       key={entry.fullName}
@@ -311,6 +297,23 @@ export function DashboardCustomerSection({
       </div>
     </div>
   )
+}
+
+function DashboardCustomerAuto(props: DashboardCustomerSectionProps) {
+  const report = useDemoReport(
+    props.selectedBranchId,
+    props.datePreset,
+    props.customStartDate,
+    props.customEndDate,
+  )
+  return <DashboardCustomerContent currency={props.currency} report={report} />
+}
+
+export function DashboardCustomerSection(props: DashboardCustomerSectionProps) {
+  if (props.report) {
+    return <DashboardCustomerContent currency={props.currency} report={props.report} />
+  }
+  return <DashboardCustomerAuto {...props} />
 }
 
 export default DashboardCustomerSection

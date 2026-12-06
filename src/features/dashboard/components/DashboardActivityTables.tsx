@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import { EyeIcon, PlusIcon } from '../../../shared/ui/icons'
+import { EyeIcon, PlusIcon, SearchIcon, XIcon } from '../../../shared/ui/icons'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
 import { inRange, safeBusinessDate } from '../../demo/lib/reporting'
 import { expectedCash } from '../../sales/context/shiftLedger'
 import { formatMoney } from '../../sales/data/mockSales'
+import { matchesCanonicalBranch } from '../lib/dashboardHelpers'
 import type { DatePreset } from './DashboardFilterBar'
 
 export interface DashboardActivityTablesProps {
@@ -21,28 +22,23 @@ export interface DashboardActivityTablesProps {
 
 type LedgerTab = 'sales' | 'low_stock' | 'movements' | 'shifts' | 'customers'
 
-export function DashboardActivityTables({
+function DashboardActivityContent({
   currency,
   selectedBranchId,
-  datePreset = 'today',
-  customStartDate,
-  customEndDate,
-  report: providedReport,
-}: DashboardActivityTablesProps) {
-  const { customers } = useWorkspaceData()
-  const fallbackReport = useDemoReport(
-    selectedBranchId,
-    datePreset,
-    customStartDate,
-    customEndDate,
-  )
-  const report = providedReport ?? fallbackReport
-
+  report,
+}: {
+  currency: string
+  selectedBranchId: string
+  report: DemoReportResult
+}) {
+  const { customers = [] } = useWorkspaceData()
   const [activeTab, setActiveTab] = useState<LedgerTab>('sales')
+  const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
-  const pageSize = 6
+  const [pageSize, setPageSize] = useState(6)
 
   const money = (value: number) => `${currency} ${formatMoney(value)}`
+  const query = searchQuery.trim().toLowerCase()
 
   const salesRows = report.sales
 
@@ -52,7 +48,7 @@ export function DashboardActivityTables({
         (b) =>
           b.initialized &&
           b.onHand <= b.reorder &&
-          (selectedBranchId === 'all' || selectedBranchId === b.branchId),
+          matchesCanonicalBranch(b.branchId, selectedBranchId),
       ),
     [report.state.balances, selectedBranchId],
   )
@@ -60,7 +56,7 @@ export function DashboardActivityTables({
   const movementRows = useMemo(
     () =>
       report.state.movements.filter((m) => {
-        if (selectedBranchId !== 'all' && selectedBranchId !== m.branchId) return false
+        if (!matchesCanonicalBranch(m.branchId, selectedBranchId)) return false
         const day = safeBusinessDate(m.time, report.timezone)
         return day ? inRange(day, report.range) : false
       }),
@@ -70,7 +66,7 @@ export function DashboardActivityTables({
   const shiftRows = useMemo(
     () =>
       report.state.shifts.filter((s) => {
-        if (selectedBranchId !== 'all' && selectedBranchId !== s.branchId) return false
+        if (!matchesCanonicalBranch(s.branchId, selectedBranchId)) return false
         const day = safeBusinessDate(s.openedAt, report.timezone)
         return day ? inRange(day, report.range) : false
       }),
@@ -111,64 +107,118 @@ export function DashboardActivityTables({
       .sort((a, b) => b.spend - a.spend)
   }, [customers, report.sales])
 
+  const filteredSales = useMemo(() => {
+    if (!query) return salesRows
+    return salesRows.filter((s) =>
+      [s.id, s.branchName, s.cashierName, s.customerName || 'Walk-in', s.tender, s.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(query),
+    )
+  }, [salesRows, query])
+
+  const filteredLowStock = useMemo(() => {
+    if (!query) return lowStockRows
+    return lowStockRows.filter((item) =>
+      [item.productName, item.sku, item.branchName].join(' ').toLowerCase().includes(query),
+    )
+  }, [lowStockRows, query])
+
+  const filteredMovements = useMemo(() => {
+    if (!query) return movementRows
+    return movementRows.filter((m) =>
+      [m.productName, m.ref, m.branchName, m.actor, m.type].join(' ').toLowerCase().includes(query),
+    )
+  }, [movementRows, query])
+
+  const filteredShifts = useMemo(() => {
+    if (!query) return shiftRows
+    return shiftRows.filter((s) =>
+      [s.id, s.cashierName, s.branchName, s.closedAt ? 'Closed' : 'Open']
+        .join(' ')
+        .toLowerCase()
+        .includes(query),
+    )
+  }, [shiftRows, query])
+
+  const filteredCustomers = useMemo(() => {
+    if (!query) return customerRows
+    return customerRows.filter((c) =>
+      [c.name, c.company || '', c.phone || '', c.email || ''].join(' ').toLowerCase().includes(query),
+    )
+  }, [customerRows, query])
+
   const tabs: {
     id: LedgerTab
     label: string
     count: number
+    filteredCount: number
     warn?: boolean
     viewAllHref: string
     viewAllLabel: string
     itemLabel: string
+    placeholder: string
   }[] = [
     {
       id: 'sales',
       label: 'Recent Sales',
       count: salesRows.length,
+      filteredCount: filteredSales.length,
       viewAllHref: '/sales',
       viewAllLabel: 'View all sales',
       itemLabel: 'sales',
+      placeholder: 'Search receipt, customer, cashier...',
     },
     {
       id: 'low_stock',
       label: 'Low Stock',
       count: lowStockRows.length,
+      filteredCount: filteredLowStock.length,
       warn: lowStockRows.length > 0,
       viewAllHref: '/inventory',
       viewAllLabel: 'Manage stock',
       itemLabel: 'items',
+      placeholder: 'Search product, SKU, shop...',
     },
     {
       id: 'movements',
       label: 'Stock Movements',
       count: movementRows.length,
+      filteredCount: filteredMovements.length,
       viewAllHref: '/inventory',
       viewAllLabel: 'View stock ledger',
       itemLabel: 'movements',
+      placeholder: 'Search product, reference, actor...',
     },
     {
       id: 'shifts',
       label: 'Cash Shifts',
       count: shiftRows.length,
+      filteredCount: filteredShifts.length,
       viewAllHref: '/reports',
       viewAllLabel: 'View shift reports',
       itemLabel: 'shifts',
+      placeholder: 'Search shift ID, cashier, shop...',
     },
     {
       id: 'customers',
       label: 'Customers',
       count: customerRows.length,
+      filteredCount: filteredCustomers.length,
       viewAllHref: '/customers',
       viewAllLabel: 'View all customers',
       itemLabel: 'customers',
+      placeholder: 'Search customer name, company, phone...',
     },
   ]
 
   const currentTabMeta = tabs.find((t) => t.id === activeTab) ?? tabs[0]
-  const totalForActive = currentTabMeta.count
+  const totalForActive = currentTabMeta.filteredCount
   const safePage = Math.min(currentPage, Math.max(1, Math.ceil(totalForActive / pageSize)))
 
   const handleSelectTab = (tab: LedgerTab) => {
     setActiveTab(tab)
+    setSearchQuery('')
     setCurrentPage(1)
   }
 
@@ -176,13 +226,19 @@ export function DashboardActivityTables({
     <section className="rounded-xl border border-divider bg-surface overflow-hidden">
       {/* Tab Header Bar */}
       <div className="px-4 sm:px-5 pt-3 border-b border-divider flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div
+          role="tablist"
+          aria-label="Dashboard activity tables"
+          className="flex items-center gap-1 overflow-x-auto"
+        >
           {tabs.map((tab) => {
             const isActive = tab.id === activeTab
             return (
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={isActive}
                 onClick={() => handleSelectTab(tab.id)}
                 className={`inline-flex items-center gap-2 px-3 pb-3 pt-1 text-xs sm:text-sm font-semibold border-b-2 transition cursor-pointer whitespace-nowrap ${
                   isActive
@@ -215,12 +271,49 @@ export function DashboardActivityTables({
         </Link>
       </div>
 
+      {/* Inline Search Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider/70 px-4 sm:px-5 py-2.5 bg-app/25">
+        <div className="relative w-full sm:w-64">
+          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value)
+              setCurrentPage(1)
+            }}
+            placeholder={currentTabMeta.placeholder}
+            aria-label={currentTabMeta.placeholder}
+            className="h-8 w-full rounded-lg border border-divider bg-surface pl-8.5 pr-7 text-xs text-ink focus:border-primary focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('')
+                setCurrentPage(1)
+              }}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink cursor-pointer"
+            >
+              <XIcon className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <span className="text-xs text-ink-muted tabular-nums">
+          {totalForActive} {currentTabMeta.itemLabel}
+        </span>
+      </div>
+
       {/* Active Tab Content */}
-      <div className="overflow-x-auto">
+      <div role="tabpanel" className="overflow-x-auto">
         {activeTab === 'sales' &&
-          (salesRows.length === 0 ? (
+          (filteredSales.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              No sales recorded for the selected period.
+              {salesRows.length === 0
+                ? 'No sales recorded for the selected period.'
+                : 'No sales match your search.'}
             </p>
           ) : (
             <table className="w-full min-w-[640px] text-left text-xs sm:text-sm">
@@ -235,7 +328,7 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {salesRows
+                {filteredSales
                   .slice((safePage - 1) * pageSize, safePage * pageSize)
                   .map((s) => (
                     <tr key={s.id} className="hover:bg-app/40 transition-colors">
@@ -294,9 +387,11 @@ export function DashboardActivityTables({
           ))}
 
         {activeTab === 'low_stock' &&
-          (lowStockRows.length === 0 ? (
+          (filteredLowStock.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              All products are above reorder levels.
+              {lowStockRows.length === 0
+                ? 'All products are above reorder levels.'
+                : 'No low-stock items match your search.'}
             </p>
           ) : (
             <table className="w-full min-w-[560px] text-left text-xs sm:text-sm">
@@ -310,7 +405,7 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {lowStockRows
+                {filteredLowStock
                   .slice((safePage - 1) * pageSize, safePage * pageSize)
                   .map((item) => (
                     <tr key={item.id} className="hover:bg-app/40 transition-colors">
@@ -355,9 +450,11 @@ export function DashboardActivityTables({
           ))}
 
         {activeTab === 'movements' &&
-          (movementRows.length === 0 ? (
+          (filteredMovements.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              No stock movements for the selected period.
+              {movementRows.length === 0
+                ? 'No stock movements for the selected period.'
+                : 'No stock movements match your search.'}
             </p>
           ) : (
             <table className="w-full min-w-[600px] text-left text-xs sm:text-sm">
@@ -371,7 +468,7 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {movementRows
+                {filteredMovements
                   .slice((safePage - 1) * pageSize, safePage * pageSize)
                   .map((m) => (
                     <tr key={m.ref} className="hover:bg-app/40 transition-colors">
@@ -415,15 +512,17 @@ export function DashboardActivityTables({
           ))}
 
         {activeTab === 'shifts' &&
-          (shiftRows.length === 0 ? (
+          (filteredShifts.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              No cash shifts for the selected period.
+              {shiftRows.length === 0
+                ? 'No cash shifts for the selected period.'
+                : 'No cash shifts match your search.'}
             </p>
           ) : (
             <table className="w-full min-w-[580px] text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="px-4 sm:px-5 py-2.5">Shift &amp; Till</th>
+                  <th className="px-4 sm:px-5 py-2.5">Shift ID</th>
                   <th className="px-3 py-2.5">Cashier &amp; Shop</th>
                   <th className="px-3 py-2.5 text-right">Expected Cash</th>
                   <th className="px-3 py-2.5 text-right">Counted Cash</th>
@@ -431,7 +530,7 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {shiftRows
+                {filteredShifts
                   .slice((safePage - 1) * pageSize, safePage * pageSize)
                   .map((s) => (
                     <tr key={s.id} className="hover:bg-app/40 transition-colors">
@@ -442,7 +541,9 @@ export function DashboardActivityTables({
                         >
                           {s.id}
                         </Link>
-                        <div className="font-mono text-[11px] text-ink-muted">{s.tillCode}</div>
+                        <div className="text-[11px] text-ink-muted">
+                          {s.saleCount} {s.saleCount === 1 ? 'sale' : 'sales'}
+                        </div>
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="text-ink font-medium">{s.cashierName}</div>
@@ -472,9 +573,11 @@ export function DashboardActivityTables({
           ))}
 
         {activeTab === 'customers' &&
-          (customerRows.length === 0 ? (
+          (filteredCustomers.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              No customers saved yet.
+              {customerRows.length === 0
+                ? 'No customers saved yet.'
+                : 'No customers match your search.'}
             </p>
           ) : (
             <table className="w-full min-w-[660px] text-left text-xs sm:text-sm">
@@ -490,7 +593,7 @@ export function DashboardActivityTables({
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {customerRows
+                {filteredCustomers
                   .slice((safePage - 1) * pageSize, safePage * pageSize)
                   .map((c) => (
                     <tr key={c.id} className="hover:bg-app/40 transition-colors">
@@ -550,12 +653,46 @@ export function DashboardActivityTables({
           currentPage={safePage}
           totalItems={totalForActive}
           pageSize={pageSize}
+          pageSizeOptions={[6, 12, 24]}
           onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size)
+            setCurrentPage(1)
+          }}
           itemLabel={currentTabMeta.itemLabel}
         />
       )}
     </section>
   )
+}
+
+function DashboardActivityAuto(props: DashboardActivityTablesProps) {
+  const report = useDemoReport(
+    props.selectedBranchId,
+    props.datePreset ?? '7days',
+    props.customStartDate,
+    props.customEndDate,
+  )
+  return (
+    <DashboardActivityContent
+      currency={props.currency}
+      selectedBranchId={props.selectedBranchId}
+      report={report}
+    />
+  )
+}
+
+export function DashboardActivityTables(props: DashboardActivityTablesProps) {
+  if (props.report) {
+    return (
+      <DashboardActivityContent
+        currency={props.currency}
+        selectedBranchId={props.selectedBranchId}
+        report={props.report}
+      />
+    )
+  }
+  return <DashboardActivityAuto {...props} />
 }
 
 export default DashboardActivityTables

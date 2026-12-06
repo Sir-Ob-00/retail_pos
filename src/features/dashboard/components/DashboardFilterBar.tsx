@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import type { BranchAssignment } from '../../auth/types'
 import {
@@ -15,21 +15,24 @@ export interface DashboardFilterBarProps {
   selectedBranchId: string
   onSelectBranch: (branchId: string) => void
   datePreset: DatePreset
+  defaultDatePreset?: DatePreset
   onSelectDatePreset: (preset: DatePreset) => void
   customStartDate?: string
   customEndDate?: string
   onCustomDateChange?: (start: string, end: string) => void
+  onResetFilters?: () => void
   onExportCsv: () => void
+  canExport?: boolean
   isExporting?: boolean
 }
 
 const DATE_PRESETS: { value: DatePreset; label: string }[] = [
   { value: 'today', label: 'Today' },
   { value: 'yesterday', label: 'Yesterday' },
-  { value: '7days', label: '7 Days' },
+  { value: '7days', label: 'Last 7 Days' },
   { value: 'mtd', label: 'This Month' },
-  { value: '30days', label: '30 Days' },
-  { value: 'custom', label: 'Custom' },
+  { value: '30days', label: 'Last 30 Days' },
+  { value: 'custom', label: 'Custom Range' },
 ]
 
 export function DashboardFilterBar({
@@ -37,11 +40,14 @@ export function DashboardFilterBar({
   selectedBranchId,
   onSelectBranch,
   datePreset,
+  defaultDatePreset = '7days',
   onSelectDatePreset,
   customStartDate,
   customEndDate,
   onCustomDateChange,
+  onResetFilters,
   onExportCsv,
+  canExport = true,
   isExporting = false,
 }: DashboardFilterBarProps) {
   const [showCustomRange, setShowCustomRange] = useState(datePreset === 'custom')
@@ -53,19 +59,18 @@ export function DashboardFilterBar({
     setShowCustomRange(preset === 'custom')
   }
 
-  const handleCustomSubmit = (e: React.FormEvent) => {
+  const handleCustomSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (onCustomDateChange) {
-      onCustomDateChange(startDate, endDate)
-    }
+    onCustomDateChange?.(startDate, endDate)
   }
 
-  const isFiltered = selectedBranchId !== 'all' || datePreset !== 'today'
+  const isFiltered = selectedBranchId !== 'all' || datePreset !== defaultDatePreset
 
-  const handleResetFilters = () => {
+  const handleReset = () => {
     onSelectBranch('all')
-    onSelectDatePreset('today')
+    onSelectDatePreset(defaultDatePreset)
     setShowCustomRange(false)
+    onResetFilters?.()
   }
 
   return (
@@ -73,7 +78,7 @@ export function DashboardFilterBar({
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         {/* Left: Branch & Period Controls */}
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <div className="relative flex items-center flex-1 sm:flex-none sm:w-48 min-w-[140px]">
+          <div className="relative flex items-center flex-1 sm:flex-none sm:w-52 min-w-[140px]">
             <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
             <select
               aria-label="Filter dashboard by shop"
@@ -93,12 +98,13 @@ export function DashboardFilterBar({
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
+              aria-hidden="true"
             >
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
           </div>
 
-          <div className="relative flex items-center flex-1 sm:flex-none sm:w-38 min-w-[120px]">
+          <div className="relative flex items-center flex-1 sm:flex-none sm:w-40 min-w-[130px]">
             <CalendarIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
             <select
               aria-label="Filter dashboard by date range"
@@ -117,6 +123,7 @@ export function DashboardFilterBar({
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
+              aria-hidden="true"
             >
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
             </svg>
@@ -125,10 +132,10 @@ export function DashboardFilterBar({
           {isFiltered && (
             <button
               type="button"
-              onClick={handleResetFilters}
+              onClick={handleReset}
               className="h-9 rounded-lg px-2.5 text-xs font-semibold text-primary hover:bg-selected/40 transition cursor-pointer"
             >
-              Clear
+              Reset
             </button>
           )}
         </div>
@@ -138,8 +145,8 @@ export function DashboardFilterBar({
           <button
             type="button"
             onClick={onExportCsv}
-            disabled={isExporting}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink hover:bg-app transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            disabled={isExporting || !canExport}
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink hover:bg-app transition disabled:opacity-45 disabled:pointer-events-none cursor-pointer whitespace-nowrap"
           >
             <DownloadIcon className="h-3.5 w-3.5 text-ink-muted shrink-0" />
             <span>Export CSV</span>
