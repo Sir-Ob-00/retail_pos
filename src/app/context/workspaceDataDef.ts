@@ -544,6 +544,7 @@ export interface WorkspaceDataContextValue {
     planId: SubscriptionPlanId
     billingCycle: 'monthly' | 'annual'
     paymentMethod: 'Card' | 'Mobile Money' | 'Bank Transfer'
+    paymentReference?: string
   }) => { ok: boolean; message: string; invoiceId?: string }
 
   // Audit & Exceptions

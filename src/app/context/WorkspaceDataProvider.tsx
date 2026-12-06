@@ -42,6 +42,7 @@ import {
 } from '../../features/platform/data/platformAdvanced'
 import { acceptStaffInvitation, expireStaffInvites, STAFF_CHANGED } from '../../features/staff/lib/staffAccess'
 import { advanceSubscription, checkoutBlocked, expansionBlocked, planLimitError, requireExpansion, selectSubscriptionStatus } from '../../features/subscriptions/lib/lifecycle'
+import { computeNextBillingDate, generateNextInvoiceId, getBilledTotal } from '../../features/subscriptions/lib/subscriptionHelpers'
 import { canReadAudit, decideException, demoAuditEntries, liveExceptions } from '../../features/audit/lib/reviews'
 import { requestApproval } from '../../features/demo/lib/approvals'
 import { canApproveStock, canEditStock, postManualStockMovement, validStockQuantity } from '../../features/inventory/context/stockLedger'
@@ -94,7 +95,7 @@ const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     maxShops: 1,
     maxTills: 2,
     maxStaff: 5,
-    features: ['1 active shop', 'Up to 2 offline tills', 'Up to 5 staff accounts', 'Daily CSV exports'],
+    features: ['1 active shop', 'Up to 5 staff accounts', 'POS checkout & offline sync', 'Daily CSV exports'],
   },
   {
     id: 'growth',
@@ -103,7 +104,7 @@ const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     maxShops: 3,
     maxTills: 8,
     maxStaff: 15,
-    features: ['Up to 3 active shops', 'Up to 8 offline tills', 'Inter-branch transfers', 'Consolidated reports'],
+    features: ['Up to 3 active shops', 'Up to 15 staff accounts', 'Inter-branch stock transfers', 'Consolidated sales & expense reports'],
   },
   {
     id: 'enterprise',
@@ -112,7 +113,7 @@ const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
     maxShops: 10,
     maxTills: 30,
     maxStaff: 60,
-    features: ['Up to 10 active shops', 'Up to 30 offline tills', 'Priority support', 'Custom audit retention'],
+    features: ['Up to 10 active shops', 'Up to 60 staff accounts', 'Priority support & SLA', 'Extended audit log retention'],
   },
 ]
 
@@ -2264,7 +2265,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Subscription Lifecycle ---
   const setSubscriptionPlan: WorkspaceDataContextValue['setSubscriptionPlan'] = (planId) => {
-    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId)
+    const plan = ws.plans.find((p) => p.id === planId) || SUBSCRIPTION_PLANS.find((p) => p.id === planId)
     if (!plan) return { ok: false, message: 'Plan not found.' }
 
     const error = planLimitError(plan, {
@@ -2286,21 +2287,32 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     logAudit({
       category: 'Subscription',
       action: 'Plan Changed',
-      summary: `Updated plan to ${plan.name} (${plan.maxShops} shops, ${plan.maxTills} tills, ${plan.maxStaff} staff)`,
+      summary: `Updated plan to ${plan.name} (${plan.maxShops} shops, ${plan.maxStaff} staff)`,
       branchName: 'All Branches',
       entityRef: plan.id.toUpperCase(),
     })
     return {
       ok: true,
-      message: `Subscription updated to ${plan.name} (${plan.maxShops} shops · ${plan.maxTills} tills · ${plan.maxStaff} staff).`,
+      message: `Subscription updated to ${plan.name} (${plan.maxShops} shops · ${plan.maxStaff} staff).`,
     }
   }
 
   const setSubscriptionBillingCycle = (cycle: 'monthly' | 'annual') => {
     setWs((prev) => ({
       ...prev,
-      subscription: { ...prev.subscription, billingCycle: cycle },
+      subscription: {
+        ...prev.subscription,
+        billingCycle: cycle,
+        nextBillingDate: computeNextBillingDate(cycle),
+      },
     }))
+    logAudit({
+      category: 'Subscription',
+      action: 'Billing Cycle Changed',
+      summary: `Switched billing cycle preference to ${cycle === 'annual' ? 'Annual (-15%)' : 'Monthly'}`,
+      branchName: 'All Branches',
+      entityRef: cycle.toUpperCase(),
+    })
   }
 
   const setSubscriptionStatus = (status: SubscriptionStatus, reason?: string) => {
@@ -2797,41 +2809,28 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     planId,
     billingCycle,
     paymentMethod,
+    paymentReference,
   }) => {
-    const plan = SUBSCRIPTION_PLANS.find((p) => p.id === planId)
+    const plan = ws.plans.find((p) => p.id === planId) || SUBSCRIPTION_PLANS.find((p) => p.id === planId)
     if (!plan) return { ok: false, message: 'Selected plan not found.' }
 
-    const activeShopsCount = ws.branches.filter((b) => b.status === 'Active').length
-    const activeTillsCount = ws.tills.filter((t) => t.status !== 'Revoked').length
-    const activeStaffCount = ws.staff.filter((s) => s.status === 'Active' || s.status === 'Invited').length
+    const limitErr = planLimitError(plan, {
+      shops: ws.branches.filter((b) => b.status === 'Active').length,
+      tills: ws.tills.filter((t) => t.status !== 'Revoked').length,
+      staff: expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length,
+    })
+    if (limitErr) return { ok: false, message: limitErr }
 
-    if (activeShopsCount > plan.maxShops) {
-      return {
-        ok: false,
-        message: `Cannot switch to ${plan.name} (${plan.maxShops} shop max) while ${activeShopsCount} shops are active.`,
-      }
-    }
-    if (activeTillsCount > plan.maxTills) {
-      return {
-        ok: false,
-        message: `Cannot switch to ${plan.name} (${plan.maxTills} till max) while ${activeTillsCount} tills are active.`,
-      }
-    }
-    if (activeStaffCount > plan.maxStaff) {
-      return {
-        ok: false,
-        message: `Cannot switch to ${plan.name} (${plan.maxStaff} staff max) while ${activeStaffCount} staff accounts are active.`,
-      }
-    }
-
-    const billedAmount =
-      billingCycle === 'annual' ? Math.round(plan.monthlyPrice * 0.85 * 12) : plan.monthlyPrice
-    const invId = `INV-2026-${String(ws.subscription.invoices.length + 12).padStart(2, '0')}`
-    const todayLabel = new Date().toLocaleDateString('en-GB', {
+    const now = new Date()
+    const billedAmount = getBilledTotal(plan.monthlyPrice, billingCycle)
+    const invId = generateNextInvoiceId(ws.subscription.invoices, now)
+    const todayLabel = now.toLocaleDateString('en-GB', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
     })
+    const nextBillingDate = computeNextBillingDate(billingCycle, now)
+    const refSuffix = paymentReference?.trim() ? ` · Ref ${paymentReference.trim()}` : ''
 
     setWs((prev) => ({
       ...prev,
@@ -2841,11 +2840,12 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         billingCycle,
         status: 'Active',
         statusReason: undefined,
+        nextBillingDate,
         invoices: [
           {
             id: invId,
             date: todayLabel,
-            plan: `${plan.name} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'} · ${paymentMethod})`,
+            plan: `${plan.name} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'} · ${paymentMethod}${refSuffix})`,
             amount: billedAmount,
             status: 'Paid',
           },
@@ -2868,8 +2868,8 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
     logAudit({
       category: 'Subscription',
-      action: 'Plan Upgraded & Invoiced',
-      summary: `Upgraded to ${plan.name} (${billingCycle}) via ${paymentMethod} — Invoice ${invId} (${billedAmount.toFixed(2)})`,
+      action: 'Plan Updated & Invoiced',
+      summary: `Switched to ${plan.name} (${billingCycle}) via ${paymentMethod}${refSuffix} — Invoice ${invId} (${billedAmount.toFixed(2)})`,
       branchName: 'All Branches',
       entityRef: invId,
     })
@@ -2877,7 +2877,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
     return {
       ok: true,
       invoiceId: invId,
-      message: `Upgraded to ${plan.name} (${plan.maxShops} shops · ${plan.maxTills} tills · ${plan.maxStaff} staff). Invoice ${invId} added to Billing History.`,
+      message: `Switched to ${plan.name} (${plan.maxShops} shops · ${plan.maxStaff} staff). Invoice ${invId} added to Billing History.`,
     }
   }
 
