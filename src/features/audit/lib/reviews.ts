@@ -31,7 +31,7 @@ export function liveExceptions(state: DemoState): ExceptionItem[] {
     if (request.payload.kind !== 'stock_adjustment') continue
     const payload = request.payload
     const balance = state.balances.find((b) => b.id === payload.balanceId)
-    cases.push({ id: `ADJ-${request.id}`, type: 'Manual Adjustment', severity: 'Medium', status: 'Open', branchId: request.branchId, branchName: balance?.branchName || request.branchId, referenceId: request.id, relatedId: request.id, summary: request.summary, details: `${request.reason} · Approval status: ${request.status}`, createdAt: request.requestedAt, reportedBy: request.requestedBy, actionPath: '/approvals' })
+    cases.push({ id: `ADJ-${request.id}`, type: 'Manual Adjustment', severity: 'Medium', status: 'Open', branchId: request.branchId, branchName: balance?.branchName || request.branchId, referenceId: request.id, relatedId: request.id, summary: request.summary, details: `${request.reason} · Approval status: ${request.status}`, createdAt: request.requestedAt, reportedBy: request.requestedBy, actionPath: '/audit' })
   }
   return cases
 }

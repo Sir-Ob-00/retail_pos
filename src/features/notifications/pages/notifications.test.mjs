@@ -37,7 +37,7 @@ test('notifications respect role permissions, In-App mute preferences, and upgra
       INITIAL_NOTIFICATION_SETTINGS.preferences,
     )
     assert.equal(ownerUnread, 4)
-    assert.equal(cashierUnread, 2) // Only Approvals (/approvals) & System (/pos)
+    assert.equal(cashierUnread, 1) // Only System (/pos) — Audit/Reports/Inventory/Billing hidden
 
     // 2. Muting Inventory In-App lowers unread count for Business Owner
     const mutedInventoryPrefs = INITIAL_NOTIFICATION_SETTINGS.preferences.map((p) =>
@@ -100,9 +100,10 @@ test('notifications respect role permissions, In-App mute preferences, and upgra
         ),
       )
 
-    // 3. Cashier feed hides restricted alerts (Low Stock / Cash Shift Reports / Subscription)
+    // 3. Cashier feed hides restricted alerts (Low Stock / Cash Shift Reports / Audit / Subscription)
     const cashierHtml = renderPage('cashier')
-    assert.ok(cashierHtml.includes('Approval Requests Waiting for Review'))
+    assert.ok(cashierHtml.includes('POS Terminal v2.4.1'))
+    assert.ok(!cashierHtml.includes('Operational Exceptions Waiting for Review'))
     assert.ok(!cashierHtml.includes('Low Stock Alert'))
     assert.ok(!cashierHtml.includes('December Growth Plan Renewal Confirmed'))
     assert.ok(!cashierHtml.includes('Search alerts, references, companies...'))

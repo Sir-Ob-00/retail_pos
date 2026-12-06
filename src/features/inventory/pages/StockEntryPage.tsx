@@ -49,7 +49,12 @@ export function StockEntryPage({ mode }: StockEntryPageProps) {
     })
 
     if (res) {
-      if (res.pendingApproval) { navigate('/approvals'); return }
+      if (res.pendingApproval) {
+        navigate('/inventory', {
+          state: { notice: 'Stock adjustment request submitted for manager review.' },
+        })
+        return
+      }
       navigate('/inventory', {
         state: {
           notice: `${res.ref} posted: ${res.delta > 0 ? `+${res.delta}` : res.delta} ${res.productName} (${res.branchName}). Balance: ${res.newBalance}.`,

@@ -294,11 +294,6 @@ export function DashboardSidebar({
                 badge: unreadMerchantNotifications > 0 ? String(unreadMerchantNotifications) : undefined,
               },
               {
-                name: 'Approvals & Requests',
-                href: '/approvals',
-                icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
-              },
-              {
                 name: 'Expenses & Bills',
                 href: '/expenses',
                 icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,

@@ -550,11 +550,7 @@ export function StockDocumentDetail({
               </div>
               {!inventory.canApprove && document.status !== 'Draft' && (
                 <p className="text-xs text-ink-muted">
-                  An owner or branch manager must approve and post this entry.{' '}
-                  <Link to="/approvals" className="font-semibold text-primary hover:underline">
-                    View approvals
-                  </Link>
-                  .
+                  An owner or branch manager must approve and post this entry.
                 </p>
               )}
             </div>

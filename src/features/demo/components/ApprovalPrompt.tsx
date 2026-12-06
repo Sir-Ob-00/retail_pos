@@ -1,5 +1,4 @@
 import { useId, useState } from 'react'
-import { Link } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import { useDemo } from '../context/useDemo'
 import { approvalFingerprint, requestApproval } from '../lib/approvals'
@@ -26,6 +25,5 @@ export function ApprovalPrompt({ branchId, payload, summary }: { branchId: strin
       <button type="button" onClick={send} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary">Request manager approval</button>
     </>}
     {error && <p role="alert" className="text-xs text-rose-800">{error}</p>}
-    <Link to="/approvals" className="inline-block text-xs font-semibold text-primary underline">View approvals &amp; requests</Link>
   </aside>
 }

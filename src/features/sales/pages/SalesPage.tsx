@@ -403,10 +403,7 @@ function SalesWorkspace() {
 
       {canRequestRefund && (
         <Alert variant="info" className="text-sm">
-          Viewing your own receipts. Refunds require manager approval.{' '}
-          <Link to="/approvals" className="font-semibold underline">
-            View requests
-          </Link>
+          Viewing your own receipts. Refunds require manager approval.
         </Alert>
       )}
 
