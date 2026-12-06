@@ -46,7 +46,7 @@ export function LoginPage() {
       } else if (result.multipleTenants) {
         navigate('/auth/select-tenant')
       } else {
-        navigate(landingPath(ROLE_DEMOS.find((demo) => demo.email === email.trim().toLowerCase())?.role))
+        navigate(landingPath(result.role ?? ROLE_DEMOS.find((demo) => demo.email === email.trim().toLowerCase())?.role))
       }
     } catch {
       setError('An unexpected connection error occurred. Please try again.')
@@ -146,7 +146,7 @@ export function LoginPage() {
           <p className="text-xs font-semibold text-ink">Demo Accounts (Pre-configured):</p>
           <span className="text-[10px] uppercase font-bold tracking-wider text-ink-muted">1-Click Fill</span>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => fillDemoAccount('superadmin@retailpos.gh')}
@@ -170,14 +170,6 @@ export function LoginPage() {
           >
             <span className="text-xs font-semibold text-ink">Sales Person</span>
             <span className="text-[10px] text-ink-muted truncate w-full">Ama · Sales &amp; stock</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('cashier@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-2 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none cursor-pointer"
-          >
-            <span className="text-xs font-semibold text-ink">Cashier</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Kofi · Osu checkout</span>
           </button>
         </div>
       </div>

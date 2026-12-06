@@ -241,6 +241,34 @@ test('sales dashboard helpers, HomePage workspace, charts, activity ledger, and 
       assert.ok(html.includes('href="/customers"'))
       assert.ok(!html.includes('refund approval'))
     })
+
+    await t.test('Cashier demo login and Cashier /dashboard access are removed while Cashier remains a staff role', async () => {
+      const [{ LoginPage }, { canVisit, landingPath }, { STAFF_ROLES }] = await Promise.all([
+        load('features/auth/pages/LoginPage.tsx'),
+        load('features/auth/lib/permissions.ts'),
+        load('features/staff/lib/staffHelpers.ts'),
+      ])
+      assert.equal(canVisit('cashier', '/dashboard'), false)
+      assert.equal(canVisit('cashier', '/pos'), true)
+      assert.equal(landingPath('cashier'), '/pos')
+      assert.ok(STAFF_ROLES.some((r) => r.value === 'Cashier'))
+
+      const loginHtml = renderToStaticMarkup(
+        h(
+          MemoryRouter,
+          null,
+          h(
+            AuthContext.Provider,
+            { value: { login: async () => ({ success: true }), isLoading: false } },
+            h(LoginPage),
+          ),
+        ),
+      )
+      assert.ok(loginHtml.includes('Super Admin'))
+      assert.ok(loginHtml.includes('Business Owner'))
+      assert.ok(loginHtml.includes('Sales Person'))
+      assert.ok(!loginHtml.includes('Osu checkout'))
+    })
   } finally {
     await server.close()
   }

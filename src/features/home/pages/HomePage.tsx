@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import { AlertTriangleIcon, ShieldCheckIcon } from '../../../shared/ui/icons'
@@ -28,6 +28,7 @@ const DEFAULT_DASHBOARD_PRESET: DatePreset = '7days'
 
 export default function HomePage() {
   const { session } = useAuth()
+  if (session?.activeBusiness.role === 'cashier') return <Navigate to="/pos" replace />
   if (session && !can(session.activeBusiness.role, 'reports')) return <RoleWorkspace />
   return <DashboardWorkspace key={session?.activeBusiness.businessId} />
 }

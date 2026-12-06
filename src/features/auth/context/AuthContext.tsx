@@ -212,7 +212,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         rememberMe,
       )
       setIsLoading(false)
-      return { success: true }
+      return { success: true, role: fallbackUser.memberships[0].role }
     }
 
     const expectedPassword = getExpectedPassword(normalizedEmail)
@@ -261,7 +261,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     )
 
     setIsLoading(false)
-    return { success: true }
+    return { success: true, role: defaultBiz.role }
   }
 
   const verifyMfa = async (code: string): Promise<{ success: boolean; error?: string }> => {

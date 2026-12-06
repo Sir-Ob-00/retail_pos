@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { ArrowRightIcon, StoreIcon } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { ROLE_LABELS } from '../../auth/lib/permissions'
@@ -12,32 +12,27 @@ export function RoleWorkspace() {
   if (!session) return null
 
   const role = session.activeBusiness.role
-  const isCashier = role === 'cashier'
+  if (role === 'cashier') return <Navigate to="/pos" replace />
+
   const isSalesPerson = role === 'sales_person'
-  const isPointOfSaleRole = isCashier || isSalesPerson
   const branch = session.activeBranch || session.activeBusiness.branches[0]
   const activeShift = state.shifts.find(
     (s) => !s.closedAt && s.cashierId === user?.id && s.branchId === branch?.id,
   )
 
-  const links: [string, string, string][] = isCashier
+  const links: [string, string, string][] = isSalesPerson
     ? [
-        ['/pos', 'Open Point of Sale', 'Start your shift, ring up customers, and close your cash drawer.'],
-        ['/sales', 'Sales & Receipts', 'View and reprint receipts or process authorized returns.'],
+        ['/pos', 'Open Point of Sale', 'Create orders, apply customer lookups, and issue receipts.'],
+        ['/sales', 'Sales & Receipts', 'Review recent transactions, reprint slips, and track payments.'],
+        ['/customers', 'Customers', 'Manage client records, corporate contacts, and order history.'],
+        ['/inventory', 'Stock Levels', 'Check live product availability across your assigned shops.'],
       ]
-    : isSalesPerson
-      ? [
-          ['/pos', 'Open Point of Sale', 'Create orders, apply customer lookups, and issue receipts.'],
-          ['/sales', 'Sales & Receipts', 'Review recent transactions, reprint slips, and track payments.'],
-          ['/customers', 'Customers', 'Manage client records, corporate contacts, and order history.'],
-          ['/inventory', 'Stock Levels', 'Check live product availability across your assigned shops.'],
-        ]
-      : [
-          ['/inventory', 'Stock Levels & Deliveries', 'Check live balances and receive incoming supplier deliveries.'],
-          ['/inventory/counts', 'Stock Counts', 'Record physical counts and submit variances for review.'],
-          ['/inventory/transfers', 'Stock Transfers', 'Dispatch and receive stock between your assigned shops.'],
-          ['/suppliers', 'Suppliers', 'View vendor contacts and track incoming purchase deliveries.'],
-        ]
+    : [
+        ['/inventory', 'Stock Levels & Deliveries', 'Check live balances and receive incoming supplier deliveries.'],
+        ['/inventory/counts', 'Stock Counts', 'Record physical counts and submit variances for review.'],
+        ['/inventory/transfers', 'Stock Transfers', 'Dispatch and receive stock between your assigned shops.'],
+        ['/suppliers', 'Suppliers', 'View vendor contacts and track incoming purchase deliveries.'],
+      ]
 
   return (
     <div className="space-y-5 pb-10">
@@ -47,13 +42,13 @@ export function RoleWorkspace() {
         </h1>
         <p className="mt-0.5 text-xs sm:text-sm text-ink-muted">
           Welcome, {user?.fullName}.{' '}
-          {isPointOfSaleRole
+          {isSalesPerson
             ? `Trading at ${branch?.name || 'your assigned shop'}.`
             : 'Manage stock movements across your assigned shops.'}
         </p>
       </div>
 
-      {isPointOfSaleRole && (
+      {isSalesPerson && (
         <section className="rounded-xl border border-divider bg-surface p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-bold text-black">
@@ -75,7 +70,7 @@ export function RoleWorkspace() {
         </section>
       )}
 
-      {!isCashier && session.activeBusiness.branches.length > 0 && (
+      {session.activeBusiness.branches.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {session.activeBusiness.branches.map((shop) => {
             const alertCount = state.balances.filter(

@@ -35,7 +35,7 @@ export const landingPath = (role?: UserRole) =>
         : '/dashboard'
 
 const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
-  '/dashboard': 'all', '/pos': 'checkout', '/sales': 'sales.view',
+  '/dashboard': 'stock.read', '/pos': 'checkout', '/sales': 'sales.view',
   '/customers': 'sales.view', '/customers/new': 'sales.view',
   '/catalogue': 'stock.read',
   '/catalogue/categories': 'stock.read',

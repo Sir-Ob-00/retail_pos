@@ -46,5 +46,6 @@ export interface LoginResult {
   success: boolean
   mfaRequired?: boolean
   multipleTenants?: boolean
+  role?: UserRole
   error?: string
 }

@@ -16,19 +16,13 @@ export const ROLE_DEMOS: { email: string; role: UserRole; name: string; descript
     email: 'owner@retailpos.gh',
     role: 'business_owner',
     name: 'Kwame Mensah',
-    description: 'Full company admin: P&L dashboard, expenses, branches, staff, tills, plan upgrades, suppliers, approvals, and POS.',
+    description: 'Full company admin: P&L dashboard, expenses, shops, staff, plan upgrades, suppliers, reports, and POS.',
   },
   {
     email: 'sales@retailpos.gh',
     role: 'sales_person',
     name: 'Ama Boateng',
     description: 'Floor & B2B sales: POS checkout, full customer management, catalogue & stock viewing, receiving goods, and transfers.',
-  },
-  {
-    email: 'cashier@retailpos.gh',
-    role: 'cashier',
-    name: 'Kofi Mensah',
-    description: 'Till checkout only: open/close own shift, ring up sales, reprint own receipts, offline sync, and approval requests.',
   },
 ]
 
