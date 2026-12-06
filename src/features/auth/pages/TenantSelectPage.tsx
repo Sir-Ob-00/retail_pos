@@ -4,6 +4,7 @@ import { Button } from '../../../shared/ui/Button'
 import { ArrowRightIcon, BuildingIcon, StoreIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { useAuth } from '../context/useAuth'
+import { landingPath, ROLE_LABELS } from '../lib/permissions'
 import type { BusinessMembership } from '../types'
 
 export function TenantSelectPage() {
@@ -29,10 +30,10 @@ function TenantWorkspace() {
     setSelectedBranches((prev) => ({ ...prev, [businessId]: branchId }))
   }
 
-  const handleLaunch = (businessId: string) => {
-    const branchId = selectedBranches[businessId]
-    setActiveTenant(businessId, branchId)
-    navigate('/dashboard')
+  const handleLaunch = (membership: BusinessMembership) => {
+    const branchId = selectedBranches[membership.businessId]
+    setActiveTenant(membership.businessId, branchId)
+    navigate(landingPath(membership.role))
   }
 
   const handleLogout = () => {
@@ -76,7 +77,7 @@ function TenantWorkspace() {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-xs">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary shadow-xs">
                     <BuildingIcon className="h-5 w-5" />
                   </div>
                   <div>
@@ -84,13 +85,16 @@ function TenantWorkspace() {
                       {membership.businessName}
                     </h3>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                      <span className="capitalize font-medium text-primary">
-                        {membership.role.replace('_', ' ')}
+                      <span className="font-medium text-primary">
+                        {ROLE_LABELS[membership.role]}
                       </span>
                       <span>&middot;</span>
                       <span>{membership.currency}</span>
                       <span>&middot;</span>
-                      <span>{membership.branches.length} branch(es)</span>
+                      <span>
+                        {membership.branches.length}{' '}
+                        {membership.branches.length === 1 ? 'shop' : 'shops'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -136,7 +140,7 @@ function TenantWorkspace() {
                   size="md"
                   fullWidth
                   rightIcon={<ArrowRightIcon className="h-4 w-4" />}
-                  onClick={() => handleLaunch(membership.businessId)}
+                  onClick={() => handleLaunch(membership)}
                 >
                   Enter {membership.businessName}
                 </Button>

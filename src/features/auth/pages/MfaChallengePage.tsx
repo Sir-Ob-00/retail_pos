@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Navigate, useNavigate } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { ShieldCheckIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { TotpInput } from '../components/TotpInput'
 import { useAuth } from '../context/useAuth'
+import { landingPath } from '../lib/permissions'
 
 export function MfaChallengePage() {
   const navigate = useNavigate()
@@ -16,16 +17,21 @@ export function MfaChallengePage() {
   const [usingBackupCode, setUsingBackupCode] = useState(false)
   const [backupCode, setBackupCode] = useState('')
 
-  const maskedEmail = pendingMfaUser
-    ? pendingMfaUser.email.replace(/(.{2})(.*)(?=@)/, (_gp1, h1, h2) => `${h1}${'*'.repeat(h2.length)}`)
-    : 'your registered account'
+  if (!pendingMfaUser) {
+    return <Navigate to="/" replace />
+  }
+
+  const maskedEmail = pendingMfaUser.email.replace(
+    /(.{2})(.*)(?=@)/,
+    (_gp1, h1, h2) => `${h1}${'*'.repeat(h2.length)}`,
+  )
 
   const handleVerify = async (codeToVerify?: string) => {
     setError(null)
-    const finalCode = codeToVerify || (usingBackupCode ? backupCode : code)
+    const finalCode = (codeToVerify ?? (usingBackupCode ? backupCode : code)).trim()
 
-    if (!finalCode.trim()) {
-      setError('Please provide your verification code.')
+    if (!finalCode) {
+      setError('Please enter your verification code.')
       return
     }
 
@@ -35,17 +41,11 @@ export function MfaChallengePage() {
       return
     }
 
-    if (pendingMfaUser && pendingMfaUser.memberships.length > 1) {
+    if (pendingMfaUser.memberships.length > 1) {
       navigate('/auth/select-tenant')
     } else {
-      navigate('/dashboard')
+      navigate(landingPath(pendingMfaUser.memberships[0]?.role))
     }
-  }
-
-  const handleQuickFill = () => {
-    setCode('123456')
-    setError(null)
-    void handleVerify('123456')
   }
 
   const handleCancel = () => {
@@ -57,25 +57,23 @@ export function MfaChallengePage() {
     <AuthCard
       badge="Security Verification"
       title="Two-Factor Authentication"
-      subtitle={`Enter the 6-digit authentication code generated for ${maskedEmail}.`}
+      subtitle={`Enter the 6-digit authentication code from your authenticator app for ${maskedEmail}.`}
       topAction={
         <button
           type="button"
           onClick={handleCancel}
-          className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline"
+          className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline cursor-pointer"
         >
           Cancel
         </button>
       }
       footer={
         <div className="flex flex-col items-center gap-2">
-          <p>
-            MFA is required for accounts with business owner or platform administrator privileges.
-          </p>
+          <p>Two-factor verification protects business owner and manager accounts.</p>
           <button
             type="button"
             onClick={handleCancel}
-            className="text-xs font-medium text-ink-muted hover:text-ink underline"
+            className="text-xs font-medium text-ink-muted hover:text-ink underline cursor-pointer"
           >
             Sign in as a different user
           </button>
@@ -111,8 +109,11 @@ export function MfaChallengePage() {
             <div className="flex items-center justify-center pt-2">
               <button
                 type="button"
-                onClick={() => setUsingBackupCode(true)}
-                className="text-xs font-medium text-primary hover:underline focus:outline-none"
+                onClick={() => {
+                  setUsingBackupCode(true)
+                  setError(null)
+                }}
+                className="text-xs font-medium text-primary hover:underline focus:outline-none cursor-pointer"
               >
                 Lost your authenticator? Use a backup code
               </button>
@@ -137,14 +138,17 @@ export function MfaChallengePage() {
                 htmlFor="backup-code-input"
                 className="mb-1.5 block text-xs font-semibold tracking-wide text-ink"
               >
-                8-character Backup Recovery Code
+                8-Character Backup Recovery Code
               </label>
               <input
                 id="backup-code-input"
                 type="text"
-                placeholder="e.g. A1B2-C3D4"
+                placeholder="XXXX-XXXX"
                 value={backupCode}
-                onChange={(e) => setBackupCode(e.target.value)}
+                onChange={(e) => {
+                  setBackupCode(e.target.value)
+                  setError(null)
+                }}
                 className="h-11 w-full rounded-xl border border-divider bg-surface px-3.5 text-center font-mono text-sm tracking-wider uppercase focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/20"
               />
             </div>
@@ -152,8 +156,11 @@ export function MfaChallengePage() {
             <div className="flex items-center justify-center">
               <button
                 type="button"
-                onClick={() => setUsingBackupCode(false)}
-                className="text-xs font-medium text-primary hover:underline focus:outline-none"
+                onClick={() => {
+                  setUsingBackupCode(false)
+                  setError(null)
+                }}
+                className="text-xs font-medium text-primary hover:underline focus:outline-none cursor-pointer"
               >
                 &larr; Return to authenticator app code
               </button>
@@ -165,26 +172,13 @@ export function MfaChallengePage() {
               size="lg"
               fullWidth
               isLoading={isLoading}
-              onClick={() => void handleVerify('123456')}
+              disabled={!backupCode.trim()}
+              onClick={() => void handleVerify()}
             >
               Verify Backup Code
             </Button>
           </div>
         )}
-
-        {/* Demo Helper Banner */}
-        <div className="rounded-xl border border-divider/80 bg-app/60 p-3.5 text-center">
-          <p className="text-xs text-ink-muted">
-            Testing in development environment?
-          </p>
-          <button
-            type="button"
-            onClick={handleQuickFill}
-            className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-surface border border-divider px-3 py-1 text-xs font-semibold text-primary hover:border-primary hover:bg-selected/40 transition shadow-xs"
-          >
-            Fill Demo Code (123456)
-          </button>
-        </div>
       </div>
     </AuthCard>
   )

@@ -264,9 +264,8 @@ test('sales dashboard helpers, HomePage workspace, charts, activity ledger, and 
           ),
         ),
       )
-      assert.ok(loginHtml.includes('Super Admin'))
-      assert.ok(loginHtml.includes('Business Owner'))
-      assert.ok(loginHtml.includes('Sales Person'))
+      assert.ok(loginHtml.includes('>Login<'))
+      assert.ok(!loginHtml.includes('Demo Accounts'))
       assert.ok(!loginHtml.includes('Osu checkout'))
     })
   } finally {

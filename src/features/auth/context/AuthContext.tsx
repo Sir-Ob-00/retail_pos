@@ -5,6 +5,8 @@ import { STAFF_CHANGED, storedStaffUser } from '../../staff/lib/staffAccess'
 import {
   applyProfileOverride,
   getExpectedPassword,
+  loadRegisteredUser,
+  saveRegisteredUser,
   saveUserProfileOverride,
   validatePasswordChange,
 } from '../lib/profileStorage'
@@ -94,7 +96,7 @@ function getInitialSession(): AuthSession | null {
       try { migrateLegacySettings(localStorage, parsed.activeBusiness.businessId) } catch { /* Preserve legacy data without blocking sign-in. */ }
       const staff = storedStaffUser(parsed.user.email)
       if (staff === null) return null
-      const canonicalUser = staff || DEMO_USERS[parsed.user.email]
+      const canonicalUser = staff || loadRegisteredUser(parsed.user.email) || DEMO_USERS[parsed.user.email]
       if (canonicalUser) {
         const mergedUser = applyProfileOverride(canonicalUser)
         const membership = mergedUser.memberships.find((m) => m.businessId === parsed.activeBusiness.businessId)
@@ -174,7 +176,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false)
       return { success: false, error: 'Staff access is pending, expired, or revoked. Contact the business owner.' }
     }
-    const rawFoundUser = staff || DEMO_USERS[normalizedEmail]
+    const rawFoundUser = staff || loadRegisteredUser(normalizedEmail) || DEMO_USERS[normalizedEmail]
     const foundUser = rawFoundUser ? applyProfileOverride(rawFoundUser) : undefined
 
     if (!foundUser) {
@@ -220,10 +222,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false)
       return {
         success: false,
-        error:
-          expectedPassword === 'password123'
-            ? 'Invalid password. Try "password123" for demo.'
-            : 'Invalid password. Enter your updated account password.',
+        error: 'Invalid email or password. Please verify your credentials.',
       }
     }
 
@@ -231,7 +230,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       pendingRemember.current = rememberMe
       setPendingMfaUser(foundUser)
       setIsLoading(false)
-      return { success: true, mfaRequired: true }
+      return { success: true, mfaRequired: true, role: foundUser.memberships[0]?.role }
     }
 
     if (foundUser.memberships.length > 1) {
@@ -246,7 +245,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         rememberMe,
       )
       setIsLoading(false)
-      return { success: true, multipleTenants: true }
+      return { success: true, multipleTenants: true, role: activeBiz.role }
     }
 
     const defaultBiz = foundUser.memberships[0]
@@ -273,9 +272,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'No MFA challenge pending.' }
     }
 
-    if (!/^\d{6}$/.test(code)) {
+    const trimmedCode = code.trim()
+    const isTotp = /^\d{6}$/.test(trimmedCode)
+    const isBackup = /^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(trimmedCode)
+    if (!isTotp && !isBackup) {
       setIsLoading(false)
-      return { success: false, error: 'Please enter a valid 6-digit verification code.' }
+      return { success: false, error: 'Please enter a valid 6-digit verification code or 8-character backup code.' }
     }
 
     const currentStaff = storedStaffUser(pendingMfaUser.email)
@@ -397,36 +399,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const registerBusiness = async (details: {
     ownerName: string
     email: string
+    password?: string
     businessName: string
     firstShopName: string
     currency: string
     timezone: string
   }) => {
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 750))
+    await new Promise((resolve) => setTimeout(resolve, 400))
 
+    const normalizedEmail = details.email.trim().toLowerCase()
     const newBranch: BranchAssignment = {
       id: `br_${Date.now()}`,
-      name: details.firstShopName,
+      name: details.firstShopName.trim(),
       code: 'SHOP-01',
       isHeadquarters: true,
     }
 
     const newMembership: BusinessMembership = {
       businessId: `biz_${Date.now()}`,
-      businessName: details.businessName,
+      businessName: details.businessName.trim(),
       currency: details.currency,
       timezone: details.timezone,
       role: 'business_owner',
       branches: [newBranch],
     }
 
+    const passwordUpdatedAt = details.password ? new Date().toISOString() : undefined
     const newUser: User = {
       id: `usr_${Date.now()}`,
-      email: details.email.trim().toLowerCase(),
-      fullName: details.ownerName,
+      email: normalizedEmail,
+      fullName: details.ownerName.trim(),
       memberships: [newMembership],
       mfaEnabled: false,
+      ...(passwordUpdatedAt ? { passwordUpdatedAt } : {}),
+    }
+
+    saveRegisteredUser(newUser)
+    if (details.password) {
+      saveUserProfileOverride(normalizedEmail, {
+        fullName: newUser.fullName,
+        password: details.password,
+        passwordUpdatedAt,
+      })
     }
 
     persistSession({

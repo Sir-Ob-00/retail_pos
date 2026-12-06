@@ -33,6 +33,7 @@ export interface AuthContextValue {
   registerBusiness: (details: {
     ownerName: string
     email: string
+    password?: string
     businessName: string
     firstShopName: string
     currency: string

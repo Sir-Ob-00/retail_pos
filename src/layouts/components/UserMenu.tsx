@@ -7,7 +7,6 @@ import {
   ChevronDownIcon,
   LogOutIcon,
   SettingsIcon,
-  ShieldCheckIcon,
   UserIcon,
 } from '../../shared/ui/icons'
 
@@ -132,11 +131,6 @@ export function UserMenu() {
             </Link>}
 
             <div className="border-t border-divider/60 my-1" />
-
-            <div className="px-3 py-1 flex items-center gap-1.5 text-[10px] text-ink-muted">
-              <ShieldCheckIcon className="h-3 w-3 text-emerald-600" />
-              <span>Demo session &middot; Role preview</span>
-            </div>
 
             <button
               type="button"

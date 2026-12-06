@@ -5,19 +5,19 @@ export function AuthBrandPanel() {
     {
       title: 'Resilient Offline Checkout',
       description:
-        'Continuous trading through network outages. Tills buffer local cash sales and sync idempotently on reconnect.',
+        'Keep selling through network outages. Local cash sales queue safely and sync automatically on reconnect.',
       icon: <RefreshCwIcon className="h-5 w-5 text-white" />,
     },
     {
       title: 'Multi-Branch Inventory Ledger',
       description:
-        'Immutable double-entry stock ledger, branch-specific reorder points, and audited inter-shop transfers.',
+        'Double-entry stock balances, branch-specific reorder thresholds, and audited inter-shop transfers.',
       icon: <StoreIcon className="h-5 w-5 text-white" />,
     },
     {
-      title: 'Enterprise Tenant Security',
+      title: 'Workspace & Role Security',
       description:
-        'Strict multi-business data isolation, role-based branch permissions, and tamper-evident audit logs.',
+        'Strict multi-business data isolation, role-based shop permissions, and tamper-evident audit logs.',
       icon: <ShieldCheckIcon className="h-5 w-5 text-white" />,
     },
   ]
@@ -37,7 +37,7 @@ export function AuthBrandPanel() {
       {/* Header / Brand Logo */}
       <div className="relative z-10">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-white shadow-md">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-on-primary shadow-md">
             <StoreIcon className="h-6 w-6" />
           </div>
           <div>
@@ -56,7 +56,8 @@ export function AuthBrandPanel() {
             Unified retail commerce &amp; multi-shop control.
           </h2>
           <p className="mt-4 text-sm leading-relaxed text-divider/80">
-            A resilient platform for independent retailers and multi-branch operations. Manage products, stock movements, tills, and cash reconciliation from one central command center.
+            Built for independent retailers and multi-branch teams. Manage sales, products, stock
+            movements, expenses, and cash reconciliation from one central workspace.
           </p>
         </div>
       </div>
@@ -69,22 +70,18 @@ export function AuthBrandPanel() {
               {feature.icon}
             </div>
             <div>
-              <h3 className="font-heading text-sm font-semibold text-white">
-                {feature.title}
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-divider/70">
-                {feature.description}
-              </p>
+              <h3 className="font-heading text-sm font-semibold text-white">{feature.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-divider/70">{feature.description}</p>
             </div>
           </div>
         ))}
       </div>
 
-      {/* Trust Quote / Operational Tag */}
+      {/* Footer Tag */}
       <div className="relative z-10 border-t border-white/10 pt-6">
         <div className="flex items-center justify-between text-xs text-divider/60">
-          <span>Multi-tenant SaaS Architecture</span>
-          <span>v1.0 Production Ready</span>
+          <span>Multi-Tenant Retail Platform</span>
+          <span>Encrypted Workspace</span>
         </div>
       </div>
     </aside>

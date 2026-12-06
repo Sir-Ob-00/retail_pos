@@ -1,6 +1,7 @@
 import type { User } from '../types'
 
 export const USER_PROFILES_STORAGE_KEY = 'retail_pos_user_profiles'
+export const REGISTERED_USERS_STORAGE_KEY = 'retail_pos_registered_users'
 export const DEFAULT_DEMO_PASSWORD = 'password123'
 
 export interface StoredUserProfile {
@@ -31,6 +32,37 @@ export function loadUserProfileOverride(email: string): StoredUserProfile | null
   if (!key) return null
   const all = readAllProfiles()
   return all[key] ?? null
+}
+
+function readRegisteredUsers(): Record<string, User> {
+  if (typeof localStorage === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(REGISTERED_USERS_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, User>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function loadRegisteredUser(email: string): User | null {
+  const key = email.trim().toLowerCase()
+  if (!key) return null
+  const all = readRegisteredUsers()
+  return all[key] ?? null
+}
+
+export function saveRegisteredUser(user: User): void {
+  const key = user.email.trim().toLowerCase()
+  if (!key || typeof localStorage === 'undefined') return
+  const all = readRegisteredUsers()
+  all[key] = user
+  try {
+    localStorage.setItem(REGISTERED_USERS_STORAGE_KEY, JSON.stringify(all))
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 export function saveUserProfileOverride(

@@ -250,7 +250,7 @@ function ProfileContent({
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Kwame Mensah"
+                    placeholder="Enter your full name"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
                   />
                 </div>

@@ -8,7 +8,6 @@ import { MailIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { useAuth } from '../context/useAuth'
-import { ROLE_DEMOS } from '../data/demoAccounts'
 import { landingPath } from '../lib/permissions'
 
 export function LoginPage() {
@@ -46,17 +45,11 @@ export function LoginPage() {
       } else if (result.multipleTenants) {
         navigate('/auth/select-tenant')
       } else {
-        navigate(landingPath(result.role ?? ROLE_DEMOS.find((demo) => demo.email === email.trim().toLowerCase())?.role))
+        navigate(landingPath(result.role))
       }
     } catch {
       setError('An unexpected connection error occurred. Please try again.')
     }
-  }
-
-  const fillDemoAccount = (demoEmail: string) => {
-    setEmail(demoEmail)
-    setPassword('password123')
-    setError(null)
   }
 
   return (
@@ -74,10 +67,10 @@ export function LoginPage() {
       }
       footer={
         <p>
-          Explore simulated staff access with the demo accounts below. Need help?{' '}
-          <a href="#support" className="text-primary hover:underline font-medium">
-            Contact Support
-          </a>
+          New to Retail POS?{' '}
+          <Link to="/auth/register" className="text-primary hover:underline font-medium">
+            Create your business account
+          </Link>
         </p>
       }
     >
@@ -94,7 +87,7 @@ export function LoginPage() {
             type="email"
             autoComplete="email"
             required
-            placeholder="e.g. name@company.com"
+            placeholder="name@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             leftIcon={<MailIcon className="h-4 w-4" />}
@@ -136,43 +129,9 @@ export function LoginPage() {
           fullWidth
           isLoading={isLoading}
         >
-          Sign In to Workspace
+          Login
         </Button>
       </form>
-
-      {/* Demo Credentials Helper Pill Bar */}
-      <div className="mt-8 rounded-xl border border-divider/80 bg-app/60 p-4">
-        <div className="flex items-center justify-between mb-2.5">
-          <p className="text-xs font-semibold text-ink">Demo Accounts (Pre-configured):</p>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-ink-muted">1-Click Fill</span>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('superadmin@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-2 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none cursor-pointer"
-          >
-            <span className="text-xs font-semibold text-ink">Super Admin</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Nii · Platform console</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('owner@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-2 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none cursor-pointer"
-          >
-            <span className="text-xs font-semibold text-ink">Business Owner</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Kwame · Full admin</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('sales@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-2 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none cursor-pointer"
-          >
-            <span className="text-xs font-semibold text-ink">Sales Person</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Ama · Sales &amp; stock</span>
-          </button>
-        </div>
-      </div>
     </AuthCard>
   )
 }
