@@ -1981,20 +1981,27 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   const addBranch: WorkspaceDataContextValue['addBranch'] = (input) => {
     requireExpansion(ws.subscription, ws.branches.filter((b) => b.status === 'Active').length, currentPlan.maxShops, 'shops')
+    const makeHq = Boolean(input.isHeadquarters) || ws.branches.length === 0
     const created: BranchRow = {
       id: `br_${Date.now()}`,
-      name: input.name,
-      code: input.code.toUpperCase(),
-      city: input.city,
-      address: input.address,
-      manager: input.manager || 'Unassigned',
+      name: input.name.trim(),
+      code: input.code.trim().toUpperCase(),
+      city: input.city.trim() || 'Accra',
+      address: input.address.trim(),
+      manager: input.manager.trim() || 'Unassigned',
       tillsCount: 0,
       staffCount: 0,
       openShifts: 0,
-      isHeadquarters: false,
+      isHeadquarters: makeHq,
       status: 'Active',
     }
-    setWs((prev) => ({ ...prev, branches: [...prev.branches, created] }))
+    setWs((prev) => ({
+      ...prev,
+      branches: [
+        ...prev.branches.map((b) => (makeHq ? { ...b, isHeadquarters: false } : b)),
+        created,
+      ],
+    }))
     logAudit({
       category: 'Branches',
       action: 'Shop Created',
@@ -2006,16 +2013,47 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const updateBranch: WorkspaceDataContextValue['updateBranch'] = (id, input) => {
+    const existing = ws.branches.find((b) => b.id === id)
+    if (!existing) return
+
+    const nextName = input.name !== undefined ? input.name.trim() || existing.name : existing.name
+    const nextCode =
+      input.code !== undefined ? input.code.trim().toUpperCase() || existing.code : existing.code
+    const nextPatch: Partial<BranchRow> = {
+      ...input,
+      ...(input.name !== undefined ? { name: nextName } : {}),
+      ...(input.code !== undefined ? { code: nextCode } : {}),
+      ...(input.city !== undefined ? { city: input.city.trim() || existing.city } : {}),
+      ...(input.address !== undefined ? { address: input.address.trim() } : {}),
+      ...(input.manager !== undefined ? { manager: input.manager.trim() || 'Unassigned' } : {}),
+    }
+
+    const oldNameKey = existing.name.toLowerCase()
+    const renamed = nextName !== existing.name
+    const promoteHq = input.isHeadquarters === true
+
     setWs((prev) => ({
       ...prev,
-      branches: prev.branches.map((b) => (b.id === id ? { ...b, ...input } : b)),
+      branches: prev.branches.map((b) => {
+        if (b.id === id) return { ...b, ...nextPatch }
+        if (promoteHq && b.isHeadquarters) return { ...b, isHeadquarters: false }
+        return b
+      }),
+      staff: renamed
+        ? prev.staff.map((member) => ({
+            ...member,
+            branches: member.branches.map((brName) =>
+              brName.toLowerCase() === oldNameKey ? nextName : brName,
+            ),
+          }))
+        : prev.staff,
     }))
     logAudit({
       category: 'Branches',
       action: 'Shop Updated',
-      summary: `Updated shop details for ${input.name || id}`,
-      branchName: input.name || 'All Branches',
-      entityRef: input.code || id,
+      summary: `Updated shop details for "${nextName}"`,
+      branchName: nextName,
+      entityRef: nextCode,
     })
   }
 

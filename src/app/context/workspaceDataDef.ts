@@ -480,7 +480,14 @@ export interface WorkspaceDataContextValue {
   planMaxTills: number
   planMaxStaff: number
   getBranchArchiveBlockers: (branchId: string) => BranchArchiveBlocker[]
-  addBranch: (input: { name: string; code: string; city: string; address: string; manager: string }) => BranchRow
+  addBranch: (input: {
+    name: string
+    code: string
+    city: string
+    address: string
+    manager: string
+    isHeadquarters?: boolean
+  }) => BranchRow
   updateBranch: (id: string, input: Partial<BranchRow>) => void
   toggleArchiveBranch: (id: string) => { ok: boolean; message: string; blockers?: BranchArchiveBlocker[] }
 

@@ -11,8 +11,9 @@ import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
 import TenantSelectPage from '../features/auth/pages/TenantSelectPage'
 import AuditHistoryPage from '../features/audit/pages/AuditHistoryPage'
-import BranchesPage from '../features/branches/pages/BranchesPage'
+import BranchDetailPage from '../features/branches/pages/BranchDetailPage'
 import BranchFormPage from '../features/branches/pages/BranchFormPage'
+import BranchesPage from '../features/branches/pages/BranchesPage'
 import CatalogueImportPage from '../features/catalogue/pages/CatalogueImportPage'
 import CategoriesPage from '../features/catalogue/pages/CategoriesPage'
 import CategoryDetailPage from '../features/catalogue/pages/CategoryDetailPage'
@@ -306,6 +307,14 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <BranchFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/branches/:id"
+            element={
+              <DashboardLayout>
+                <BranchDetailPage />
               </DashboardLayout>
             }
           />
