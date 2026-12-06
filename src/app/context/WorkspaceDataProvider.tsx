@@ -379,12 +379,11 @@ const INITIAL_STAFF: StaffMember[] = [
     name: 'Esi Tetteh',
     email: 'esi.tetteh@apexretail.example',
     avatar: STAFF_AVATARS.grace,
-    role: 'Cashier',
+    role: 'Sales Person',
     branches: ['Airport City Mall'],
     mfaEnabled: false,
-    status: 'Invited',
-    invitedAt: '2026-12-01T14:00:00Z',
-    expiresAt: '2026-12-08T14:00:00Z',
+    status: 'Active',
+    acceptedAt: '2026-12-01T14:00:00Z',
   },
   {
     id: 'stf_06',
@@ -394,9 +393,8 @@ const INITIAL_STAFF: StaffMember[] = [
     role: 'Stockkeeper',
     branches: ['Airport City Mall'],
     mfaEnabled: false,
-    status: 'Expired',
-    invitedAt: '2026-11-10T09:00:00Z',
-    expiresAt: '2026-11-17T09:00:00Z',
+    status: 'Active',
+    acceptedAt: '2026-11-12T09:00:00Z',
   },
 ]
 
@@ -2106,6 +2104,46 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   // --- Staff Administration ---
+  const addStaff: WorkspaceDataContextValue['addStaff'] = (input) => {
+    const cleanName = input.name.trim()
+    const cleanEmail = input.email.trim().toLowerCase()
+    if (!cleanName || !cleanEmail) {
+      throw new Error('Full name and work email are required.')
+    }
+    if (ws.staff.some((s) => s.email.toLowerCase() === cleanEmail)) {
+      throw new Error(`A staff member with email "${cleanEmail}" already exists.`)
+    }
+    requireExpansion(
+      ws.subscription,
+      expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited')
+        .length,
+      currentPlan.maxStaff,
+      'staff',
+    )
+    const nowIso = new Date().toISOString()
+    const member: StaffMember = {
+      id: `stf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      email: cleanEmail,
+      avatar: STAFF_AVATARS.grace,
+      role: input.role,
+      business: session?.activeBusiness,
+      branches: input.branches,
+      mfaEnabled: Boolean(input.mfaEnabled),
+      status: 'Active',
+      acceptedAt: nowIso,
+    }
+    setWs((prev) => ({ ...prev, staff: [member, ...prev.staff] }))
+    logAudit({
+      category: 'Staff',
+      action: 'Staff Added',
+      summary: `Added ${member.name} (${member.role}) to ${member.branches.join(', ')}`,
+      branchName: member.branches[0] || 'All Branches',
+      entityRef: member.email,
+    })
+    return member
+  }
+
   const inviteStaff: WorkspaceDataContextValue['inviteStaff'] = (input) => {
     requireExpansion(ws.subscription, expireStaffInvites(ws.staff).filter((s) => s.status === 'Active' || s.status === 'Invited').length, currentPlan.maxStaff, 'staff')
     const now = new Date()
@@ -2136,14 +2174,19 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   const updateStaff: WorkspaceDataContextValue['updateStaff'] = (id, input) => {
     const existing = ws.staff.find((s) => s.id === id)
+    const cleanName = input.name.trim() || existing?.name || ''
     setWs((prev) => ({
       ...prev,
-      staff: prev.staff.map((s) => (s.id === id ? { ...s, ...input, business: s.business || session?.activeBusiness } : s)),
+      staff: prev.staff.map((s) =>
+        s.id === id
+          ? { ...s, ...input, name: cleanName, business: s.business || session?.activeBusiness }
+          : s,
+      ),
     }))
     logAudit({
       category: 'Staff',
       action: 'Staff Updated',
-      summary: `Updated ${input.name}: role ${input.role}, shops: ${input.branches.join(', ')}`,
+      summary: `Updated ${cleanName}: role ${input.role}, shops: ${input.branches.join(', ')}`,
       branchName: input.branches[0] || 'All Branches',
       entityRef: existing?.email || id,
     })
@@ -3916,6 +3959,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         updateBranch,
         toggleArchiveBranch,
         staff: ws.staff,
+        addStaff,
         inviteStaff,
         updateStaff,
         resendStaffInvite,

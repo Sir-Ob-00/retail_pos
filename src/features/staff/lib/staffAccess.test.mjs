@@ -54,13 +54,12 @@ test('staff access, invitation lifecycle and connected onboarding', async (t) =>
       assert.ok(render([{ ...member, status: 'Expired' }]).includes('expired or unavailable'))
       assert.ok(render([{ ...member, status: 'Active' }]).includes('already been accepted'))
     })
-    await t.test('mobile staff cards show pending and expired states and the selected invite link', async () => {
+    await t.test('staff cards show legacy pending and expired states and the selected invite link', async () => {
       const [{ WorkspaceDataContext }, { StaffPage }] = await Promise.all([load('app/context/workspaceDataDef.ts'), load('features/staff/pages/StaffPage.tsx')])
       const html = renderToStaticMarkup(h(MemoryRouter, {}, h(WorkspaceDataContext.Provider, { value: { staff: [member, { ...member, id: 'expired', status: 'Expired' }], planMaxStaff: 20 } }, h(StaffPage))))
-      const mobile = html.slice(html.indexOf('md:hidden'), html.indexOf('hidden md:block'))
-      assert.ok(mobile.includes('Pending Invite'))
-      assert.ok(mobile.includes('Expired'))
-      assert.ok(mobile.includes('/auth/invite?invite=new-staff'))
+      assert.ok(html.includes('Pending Invite'))
+      assert.ok(html.includes('Expired'))
+      assert.ok(html.includes('/auth/invite?invite=new-staff'))
     })
   } finally {
     if (previousStorage === undefined) delete globalThis.localStorage

@@ -493,6 +493,13 @@ export interface WorkspaceDataContextValue {
 
   // Staff
   staff: StaffMember[]
+  addStaff: (input: {
+    name: string
+    email: string
+    role: StaffRole
+    branches: string[]
+    mfaEnabled?: boolean
+  }) => StaffMember
   inviteStaff: (input: { name: string; email: string; role: StaffRole; branches: string[] }) => StaffMember
   updateStaff: (id: string, input: { name: string; role: StaffRole; branches: string[]; mfaEnabled: boolean }) => void
   resendStaffInvite: (id: string) => void

@@ -65,8 +65,8 @@ import PlatformUsersPage from '../features/platform/pages/PlatformUsersPage'
 import ReportsPage from '../features/reports/pages/ReportsPage'
 import { PosPage, SalesPage, SalesProvider } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
-import EditStaffPage from '../features/staff/pages/EditStaffPage'
-import InviteStaffPage from '../features/staff/pages/InviteStaffPage'
+import StaffDetailPage from '../features/staff/pages/StaffDetailPage'
+import StaffFormPage from '../features/staff/pages/StaffFormPage'
 import StaffPage from '../features/staff/pages/StaffPage'
 import SubscriptionsPage from '../features/subscriptions/pages/SubscriptionsPage'
 import UpgradePlanPage from '../features/subscriptions/pages/UpgradePlanPage'
@@ -335,10 +335,26 @@ export default function AppRouter() {
             }
           />
           <Route
+            path="/staff/new"
+            element={
+              <DashboardLayout>
+                <StaffFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/staff/invite"
             element={
               <DashboardLayout>
-                <InviteStaffPage />
+                <StaffFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/staff/:id"
+            element={
+              <DashboardLayout>
+                <StaffDetailPage />
               </DashboardLayout>
             }
           />
@@ -346,7 +362,7 @@ export default function AppRouter() {
             path="/staff/:id/edit"
             element={
               <DashboardLayout>
-                <EditStaffPage />
+                <StaffFormPage />
               </DashboardLayout>
             }
           />
