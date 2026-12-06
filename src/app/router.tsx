@@ -25,6 +25,7 @@ import ProductFormPage from '../features/catalogue/pages/ProductFormPage'
 import CustomerDetailPage from '../features/customers/pages/CustomerDetailPage'
 import CustomerFormPage from '../features/customers/pages/CustomerFormPage'
 import CustomersPage from '../features/customers/pages/CustomersPage'
+import ExpenseDetailPage from '../features/expenses/pages/ExpenseDetailPage'
 import ExpenseFormPage from '../features/expenses/pages/ExpenseFormPage'
 import ExpensesPage from '../features/expenses/pages/ExpensesPage'
 import HomePage from '../features/home/pages/HomePage'
@@ -363,6 +364,14 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <ExpenseFormPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
+            path="/expenses/:id"
+            element={
+              <DashboardLayout>
+                <ExpenseDetailPage />
               </DashboardLayout>
             }
           />

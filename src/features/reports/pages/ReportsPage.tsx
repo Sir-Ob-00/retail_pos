@@ -1,6 +1,4 @@
-import { useState } from 'react'
-import { paymentExportRows, refundExportRows } from '../../../shared/lib/operationalExports'
-import { can } from '../../auth/lib/permissions'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
   Bar,
@@ -11,43 +9,39 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { STAFF_AVATARS } from '../../../shared/lib/productImages'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { paymentExportRows, refundExportRows } from '../../../shared/lib/operationalExports'
 import { Alert } from '../../../shared/ui/Alert'
-import { TablePagination } from '../../../shared/ui/TablePagination'
-import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
-  ArrowRightLeftIcon,
   BarChart3Icon,
   CalendarIcon,
-  CheckCircleIcon,
   DownloadIcon,
-  ReceiptIcon,
+  PrinterIcon,
   StoreIcon,
-  TrendingUpIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { formatMoney } from '../../sales/data/mockSales'
-import { useSales } from '../../sales/context/useSales'
+import { can } from '../../auth/lib/permissions'
 import { useDemoReport } from '../../demo/context/useDemoReport'
-import { businessDate, inRange, downloadCsv } from '../../demo/lib/reporting'
+import { businessDate, dateRange, downloadCsv, inRange, type Period } from '../../demo/lib/reporting'
 import { expectedCash, roundCash } from '../../sales/context/shiftLedger'
-import { ShiftSummary } from '../../sales/components/CashierShiftPanel'
+import { useSales } from '../../sales/context/useSales'
+import { formatMoney } from '../../sales/data/mockSales'
+import { BranchAndExpenseCharts } from '../components/BranchAndExpenseCharts'
+import {
+  ReportTablesSection,
+  type ReportShiftRow,
+  type ReportTab,
+} from '../components/ReportTablesSection'
+import {
+  buildExpenseVsSalesSeries,
+  computePeriodDelta,
+  formatChartTick,
+  summarizeByBranch,
+  summarizePaymentMethods,
+  summarizeScopedExpenses,
+} from '../lib/reportHelpers'
 
-type ReportTab = 'shifts' | 'sales' | 'categories'
-
-interface ShiftRow {
-  id: string
-  branchId: string
-  branchName: string
-  till: string
-  cashier: string
-  avatar: string
-  float: number
-  cashSales: number
-  cashRefunds: number
-  counted: number | null
-  state: 'Open' | 'Balanced' | 'Variance'
-}
+type ReportPeriodOption = 'today' | 'yesterday' | '7days' | '30days' | 'month' | 'custom'
 
 export function ReportsPage() {
   const { session } = useAuth()
@@ -57,451 +51,625 @@ export function ReportsPage() {
 function ReportsWorkspace() {
   const { session } = useAuth()
   const { shifts: cashierShifts } = useSales()
-  const branches = session?.activeBusiness.branches || []
-  const [currencySelection, setCurrencySelection] = useState('')
-  const currency = currencySelection || session?.activeBusiness.currency || 'GHS'
+  const { expenses = [], branches: wsBranches = [] } = useWorkspaceData()
 
+  const timezone = session?.activeBusiness.timezone || 'Africa/Accra'
+  const businessCurrency = session?.activeBusiness.currency || 'GHS'
+  const businessId = session?.activeBusiness.businessId
+  const sessionBranches = session?.activeBusiness.branches
+  const defaultRange = useMemo(() => dateRange('7days', timezone), [timezone])
+
+  const [currencySelection, setCurrencySelection] = useState('')
+  const currency = currencySelection || businessCurrency
   const [branchFilter, setBranchFilter] = useState('all')
-  const [period, setPeriod] = useState<'today' | '7days' | 'month'>('7days')
-  const report = useDemoReport(branchFilter, period, undefined, undefined, currency)
-  const categoryRows = report.categories
+  const [period, setPeriod] = useState<ReportPeriodOption>('7days')
+  const [customStart, setCustomStart] = useState(defaultRange.start)
+  const [customEnd, setCustomEnd] = useState(defaultRange.end)
   const [activeTab, setActiveTab] = useState<ReportTab>('shifts')
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(5)
+  const [pageSize, setPageSize] = useState(8)
   const [feedback, setFeedback] = useState<string | null>(null)
 
-  const visibleCashierShifts = cashierShifts.filter((s) => s.currency === currency && s.businessId === session?.activeBusiness.businessId && branches.some((b) => b.id === s.branchId))
-  const liveRows: ShiftRow[] = visibleCashierShifts.map((s) => ({
-    id: s.id, branchId: s.branchId, branchName: s.branchName,
-    till: s.tillCode, cashier: s.cashierName, avatar: STAFF_AVATARS.kofi,
-    float: s.openingFloat, cashSales: s.cashSales, cashRefunds: s.cashRefunds,
-    counted: s.countedCash ?? null,
-    state: !s.closedAt ? 'Open' : roundCash((s.countedCash ?? 0) - expectedCash(s)) === 0 ? 'Balanced' : 'Variance',
-  }))
+  const resolvedStart =
+    period === 'custom' ? (customStart <= customEnd ? customStart : customEnd) : undefined
+  const resolvedEnd =
+    period === 'custom' ? (customStart <= customEnd ? customEnd : customStart) : undefined
 
-  const filteredShifts = liveRows.filter((s) => (branchFilter === 'all' || s.branchId === branchFilter) &&
-    cashierShifts.some((shift) => shift.id === s.id && inRange(businessDate(new Date(shift.openedAt), report.timezone), report.range)))
+  const report = useDemoReport(
+    branchFilter,
+    period as Period,
+    resolvedStart,
+    resolvedEnd,
+    currency,
+  )
+
+  const canExport = can(session?.activeBusiness.role, 'export')
+  const branches = sessionBranches || []
+
+  const availableCurrencies = useMemo(() => {
+    const codes = new Set<string>([businessCurrency])
+    for (const s of report.state.sales) {
+      if (s.currency) codes.add(s.currency)
+    }
+    for (const s of cashierShifts) {
+      if (s.currency) codes.add(s.currency)
+    }
+    return [...codes]
+  }, [businessCurrency, report.state.sales, cashierShifts])
+
+  const filteredShifts = useMemo<ReportShiftRow[]>(() => {
+    const allowedBranches = new Set((sessionBranches || []).map((b) => b.id))
+    return cashierShifts
+      .filter((s) => {
+        if (s.currency !== currency || s.businessId !== businessId) return false
+        if (!allowedBranches.has(s.branchId)) return false
+        if (branchFilter !== 'all' && s.branchId !== branchFilter) return false
+        const shiftDate = businessDate(new Date(s.closedAt ?? s.openedAt), report.timezone)
+        return inRange(shiftDate, report.range)
+      })
+      .map((s) => {
+        const expected = expectedCash(s)
+        const counted = s.countedCash ?? null
+        const variance = counted !== null ? roundCash(counted - expected) : null
+        const state: ReportShiftRow['state'] = !s.closedAt
+          ? 'Open'
+          : variance === 0
+            ? 'Balanced'
+            : 'Variance'
+        return {
+          id: s.id,
+          branchId: s.branchId,
+          branchName: s.branchName,
+          till: s.tillCode,
+          cashier: s.cashierName,
+          float: s.openingFloat,
+          cashSales: s.cashSales,
+          cashRefunds: s.cashRefunds,
+          expected,
+          counted,
+          variance,
+          state,
+          rawShift: s,
+        }
+      })
+  }, [
+    cashierShifts,
+    currency,
+    businessId,
+    sessionBranches,
+    branchFilter,
+    report.timezone,
+    report.range,
+  ])
+
   const filteredDaily = report.days
+  const categoryRows = report.categories
   const kpis = report.totals
-  const chartData = [...filteredDaily].reverse().map((d) => ({ name: `${d.date} · ${d.branch}`, net: d.net, tax: d.tax }))
+  const prevKpis = report.previous.totals
 
-  const activeTotal =
+  const grossDelta = computePeriodDelta(kpis.gross, prevKpis.gross)
+  const netDelta = computePeriodDelta(kpis.net, prevKpis.net)
+
+  const chartData = useMemo(
+    () =>
+      [...filteredDaily].reverse().map((d) => ({
+        name: branchFilter === 'all' ? `${d.date.slice(5)} · ${d.branch}` : d.date.slice(5),
+        fullLabel: `${d.date} · ${d.branch}`,
+        net: d.net,
+        tax: d.tax,
+      })),
+    [filteredDaily, branchFilter],
+  )
+
+  const paymentMethods = useMemo(() => summarizePaymentMethods(report.sales), [report.sales])
+  const scopedExpenses = useMemo(
+    () => summarizeScopedExpenses(expenses, report.range, branchFilter),
+    [expenses, report.range, branchFilter],
+  )
+  const operatingProfit = roundCash(kpis.net - scopedExpenses.total)
+
+  const branchChartData = useMemo(() => {
+    const activeBranches =
+      wsBranches.length > 0
+        ? wsBranches.map((b) => ({ id: b.id, name: b.name }))
+        : (sessionBranches || []).map((b) => ({ id: b.id, name: b.name }))
+    return summarizeByBranch(
+      report.sales,
+      report.refunds,
+      expenses,
+      activeBranches,
+      report.range,
+      branchFilter,
+    )
+  }, [wsBranches, sessionBranches, report.sales, report.refunds, expenses, report.range, branchFilter])
+
+  const expenseVsSalesData = useMemo(
+    () => buildExpenseVsSalesSeries(report.days, expenses, report.range, branchFilter),
+    [report.days, expenses, report.range, branchFilter],
+  )
+
+  const activeTabCount =
     activeTab === 'shifts'
       ? filteredShifts.length
       : activeTab === 'sales'
         ? filteredDaily.length
         : categoryRows.length
 
-  const totalPages = Math.max(1, Math.ceil(activeTotal / pageSize))
-  const safePage = Math.min(currentPage, totalPages)
-  const start = (safePage - 1) * pageSize
-
-  const paginatedShifts = filteredShifts.slice(start, start + pageSize)
-  const paginatedDaily = filteredDaily.slice(start, start + pageSize)
-
   const exportTransactions = (kind: 'payments' | 'refunds') => {
-    if (!can(session?.activeBusiness.role, 'export')) return
-    const rows = kind === 'payments' ? paymentExportRows(report.sales, currency, report.timezone) : refundExportRows(report.refunds, currency)
-    downloadCsv(`report_${kind}_${currency}_${branchFilter}_${report.range.start}_${report.range.end}.csv`, rows)
-    setFeedback(`Exported ${rows.length - 1} ${kind} using the selected shop and period, across all pages.`)
+    if (!canExport) return
+    const rows =
+      kind === 'payments'
+        ? paymentExportRows(report.sales, currency, report.timezone)
+        : refundExportRows(report.refunds, currency)
+    if (rows.length <= 1) return
+    downloadCsv(
+      `report_${kind}_${currency}_${branchFilter}_${report.range.start}_${report.range.end}.csv`,
+      rows,
+    )
+    setFeedback(
+      `Exported ${rows.length - 1} ${kind} record${rows.length - 1 === 1 ? '' : 's'} for the selected shop and period.`,
+    )
   }
 
   const handleExportCsv = () => {
-    if (!can(session?.activeBusiness.role, 'export')) return
-    const rows: (string | number)[][] = activeTab === 'sales'
-      ? [['Date', 'Shop', 'Gross', 'Discount', 'Tax (net)', 'Refunds', 'Net'], ...filteredDaily.map((d) => [d.date, d.branch, d.gross, d.discount, d.tax, d.refunds, d.net])]
-      : activeTab === 'categories'
-        ? [['Category', 'Net units', 'Net revenue', 'Share %'], ...categoryRows.map((c) => [c.category, c.units, c.revenue, c.share])]
-        : [['Shift', 'Shop', 'Till', 'Cashier', 'Float', 'Cash sales', 'Cash refunds', 'Expected', 'Counted', 'Variance', 'State'], ...filteredShifts.map((s) => {
-          const expected = roundCash(s.float + s.cashSales - s.cashRefunds)
-          return [s.id, s.branchName, s.till, s.cashier, s.float, s.cashSales, s.cashRefunds, expected, s.counted ?? '', s.counted === null ? '' : roundCash(s.counted - expected), s.state]
-        })]
-    downloadCsv(`report_${activeTab}_${currency}_${branchFilter}_${report.range.start}_${report.range.end}.csv`, rows.map((row, index) => [...row, index === 0 ? 'Currency' : currency]))
-    setFeedback(`Exported ${activeTab} report using the selected shop and period.`)
+    if (!canExport || activeTabCount === 0) return
+    const rows: (string | number)[][] =
+      activeTab === 'sales'
+        ? [
+            ['Date', 'Shop', 'Gross', 'Discount', 'Tax (net)', 'Refunds', 'Net'],
+            ...filteredDaily.map((d) => [
+              d.date,
+              d.branch,
+              d.gross,
+              d.discount,
+              d.tax,
+              d.refunds,
+              d.net,
+            ]),
+          ]
+        : activeTab === 'categories'
+          ? [
+              ['Category', 'Net units', 'Net revenue', 'Share %'],
+              ...categoryRows.map((c) => [c.category, c.units, c.revenue, c.share]),
+            ]
+          : [
+              [
+                'Shift',
+                'Shop',
+                'Till',
+                'Cashier',
+                'Float',
+                'Cash sales',
+                'Cash refunds',
+                'Expected',
+                'Counted',
+                'Variance',
+                'State',
+              ],
+              ...filteredShifts.map((s) => [
+                s.id,
+                s.branchName,
+                s.till,
+                s.cashier,
+                s.float,
+                s.cashSales,
+                s.cashRefunds,
+                s.expected,
+                s.counted ?? '',
+                s.variance ?? '',
+                s.state,
+              ]),
+            ]
+    downloadCsv(
+      `report_${activeTab}_${currency}_${branchFilter}_${report.range.start}_${report.range.end}.csv`,
+      rows.map((row, index) => [...row, index === 0 ? 'Currency' : currency]),
+    )
+    setFeedback(`Exported ${activeTab} report (${rows.length - 1} rows) to CSV.`)
   }
-
-  const tabTheme: Record<
-    ReportTab,
-    { card: string; headerBar: string; thead: string; row: string; activeTab: string }
-  > = {
-    shifts: {
-      card: 'border-indigo-200/80 bg-surface',
-      headerBar: 'bg-indigo-50/75 border-indigo-200/60',
-      thead: 'bg-indigo-50 text-indigo-900 border-indigo-200/60',
-      row: 'even:bg-indigo-50/35 hover:bg-indigo-50/70',
-      activeTab: 'bg-indigo-600 text-white shadow-xs',
-    },
-    sales: {
-      card: 'border-primary/20 bg-surface',
-      headerBar: 'bg-selected/55 border-primary/15',
-      thead: 'bg-selected/85 text-primary border-primary/15',
-      row: 'even:bg-selected/25 hover:bg-selected/55',
-      activeTab: 'bg-primary text-on-primary shadow-xs',
-    },
-    categories: {
-      card: 'border-teal-200/80 bg-surface',
-      headerBar: 'bg-teal-50/75 border-teal-200/60',
-      thead: 'bg-teal-50 text-teal-900 border-teal-200/60',
-      row: 'even:bg-teal-50/35 hover:bg-teal-50/70',
-      activeTab: 'bg-teal-600 text-white shadow-xs',
-    },
-  }
-
-  const theme = tabTheme[activeTab]
 
   return (
-    <div className="space-y-4 pb-8">
-      <label className="flex flex-wrap items-center gap-2 text-sm">Report currency
-        <select aria-label="Report currency" value={currency} onChange={(e) => { setCurrencySelection(e.target.value); setCurrentPage(1) }} className="rounded-lg border border-divider bg-surface p-2">
-          {[...new Set([session?.activeBusiness.currency || 'GHS', ...report.state.sales.map((s) => s.currency || 'GHS'), ...cashierShifts.map((s) => s.currency)])].map((code) => <option key={code} value={code}>{code}</option>)}
-        </select><span className="text-xs text-ink-muted">Currencies are reported separately; no exchange conversion is applied.</span>
-      </label>
-      <p className="text-xs text-ink-muted">Calculated from shared sales and refunds. Gross and net sales include recorded tax; refunds are reported on their posting date. Net sales = gross − discounts − refunds.</p>
-      {report.provisional && <Alert variant="warning">Totals include sales awaiting sync or review and are provisional.</Alert>}
+    <div className="space-y-5 pb-10">
+      {/* Page Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
+            Reports &amp; Analytics
+          </h1>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Sales performance, tax &amp; refund totals, cash shifts, and shop profitability
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0 print:hidden">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-violet-200/80 bg-violet-50 px-3 text-xs sm:text-sm font-semibold text-violet-700 hover:bg-violet-100 transition cursor-pointer whitespace-nowrap"
+          >
+            <PrinterIcon className="h-3.5 w-3.5" />
+            <span>Print</span>
+          </button>
+
+          {canExport && (
+            <>
+              <button
+                type="button"
+                disabled={activeTabCount === 0}
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:bg-app disabled:opacity-45 disabled:pointer-events-none transition cursor-pointer whitespace-nowrap"
+              >
+                <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Export Tab CSV</span>
+              </button>
+              <button
+                type="button"
+                disabled={report.sales.length === 0}
+                onClick={() => exportTransactions('payments')}
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:bg-app disabled:opacity-45 disabled:pointer-events-none transition cursor-pointer whitespace-nowrap"
+              >
+                <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Payments CSV</span>
+              </button>
+              <button
+                type="button"
+                disabled={report.refunds.length === 0}
+                onClick={() => exportTransactions('refunds')}
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:bg-app disabled:opacity-45 disabled:pointer-events-none transition cursor-pointer whitespace-nowrap"
+              >
+                <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Refunds CSV</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {report.provisional && (
+        <Alert variant="warning" className="text-sm">
+          Totals include sales awaiting sync or review and are provisional.
+        </Alert>
+      )}
       {feedback && (
-        <Alert variant="success" onDismiss={() => setFeedback(null)} className="shadow-2xs py-2.5 text-sm">
+        <Alert variant="success" onDismiss={() => setFeedback(null)} className="text-sm">
           {feedback}
         </Alert>
       )}
 
-      {/* Simple Filter Toolbar */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 min-w-0">
-          <div className="relative flex items-center sm:w-44">
-            <StoreIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
+      {/* Unified Filter Bar */}
+      <div className="rounded-xl border border-divider bg-surface px-4 py-3 flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex items-center">
+            <StoreIcon className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
             <select
-              aria-label="Filter report by branch"
+              aria-label="Filter report by shop"
               value={branchFilter}
               onChange={(e) => {
                 setBranchFilter(e.target.value)
                 setCurrentPage(1)
               }}
-              className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs focus:border-primary focus:outline-none cursor-pointer truncate"
+              className="h-8.5 rounded-lg border border-divider bg-surface pl-8 pr-6 text-xs font-medium text-ink focus:border-primary focus:outline-none cursor-pointer"
             >
-              <option value="all">All Branches</option>
+              <option value="all">All Shops</option>
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
               ))}
             </select>
-            <svg className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
           </div>
 
-          <div className="relative flex items-center sm:w-36">
-            <CalendarIcon className="pointer-events-none absolute left-3 h-4 w-4 text-ink-muted shrink-0" />
+          <div className="relative flex items-center">
+            <CalendarIcon className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-muted" />
             <select
               aria-label="Filter report period"
               value={period}
-              onChange={(e) => setPeriod(e.target.value as 'today' | '7days' | 'month')}
-              className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-9 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs focus:border-primary focus:outline-none cursor-pointer"
-            >
-              <option value="today">Today</option>
-              <option value="7days">Last 7 Days</option>
-              <option value="month">This Month</option>
-            </select>
-            <svg className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-4 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition cursor-pointer whitespace-nowrap"
-        >
-          <DownloadIcon className="h-4 w-4 text-ink-muted" />
-          <span>Export CSV</span>
-        </button>
-      </div>
-
-      {can(session?.activeBusiness.role, 'export') && <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => exportTransactions('payments')} className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-medium">Export Payments CSV</button>
-        <button type="button" onClick={() => exportTransactions('refunds')} className="rounded-lg border border-divider bg-surface px-3 py-2 text-sm font-medium">Export Refunds CSV</button>
-        <span className="self-center text-xs text-ink-muted">Uses the selected branch and period. Refunds use their posting date.</span>
-      </div>}
-
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-emerald-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px]">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Gross Sales</span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700">
-              <TrendingUpIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-            <span className="text-[11px] text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(kpis.gross)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-blue-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px]">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Tax (net of refunds)</span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 border border-blue-200/80 text-blue-700">
-              <ReceiptIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-            <span className="text-[11px] text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(kpis.tax)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-amber-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px]">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">Refunds</span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 border border-amber-200/80 text-amber-700">
-              <ArrowRightLeftIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-            <span className="text-[11px] text-ink-muted font-medium">-{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(kpis.refunds)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-primary bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] ring-1 ring-primary/15">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm text-ink">Net Sales</span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-selected border border-primary/25 text-primary">
-              <CheckCircleIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-            <span className="text-[11px] text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(kpis.net)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Compact Net Revenue Bar Chart */}
-      <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 shadow-2xs min-w-0">
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="font-heading text-sm sm:text-base font-bold text-ink flex items-center gap-2">
-            <BarChart3Icon className="h-4 w-4 text-primary" />
-            <span>Net Sales by Branch &amp; Day</span>
-          </h3>
-        </div>
-        <div className="h-48 sm:h-52 w-full min-w-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E3DCE0" opacity={0.6} />
-              <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fill: '#655A63', fontSize: 11 }} />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                width={48}
-                tick={{ fill: '#655A63', fontSize: 11 }}
-                tickFormatter={(v: number) => `${Math.round(v / 1000)}k`}
-              />
-              <Tooltip
-                formatter={(val) => [`${currency} ${formatMoney(Number(val ?? 0))}`, 'Net Sales']}
-              />
-              <Bar dataKey="net" fill="var(--color-primary, #6B336F)" radius={[6, 6, 0, 0]} maxBarSize={42} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Dynamic-Tinted Reports Table */}
-      {activeTab === 'shifts' && <section aria-label="Cashier shift summaries" className="rounded-xl border border-divider bg-surface p-4 space-y-3">
-        <h2 className="font-heading text-base font-bold text-ink">Cashier shifts from this demo</h2>
-        <p className="text-xs text-ink-muted">Open and close your shift from Make a Sale (POS). Closed summaries keep the totals recorded at closing. Saved locally in this browser; pending sync keeps summaries provisional.</p>
-        {visibleCashierShifts.filter((s) => filteredShifts.some((row) => row.id === s.id)).map((shift) => <details key={shift.id} className="rounded-lg border border-divider p-3">
-          <summary className="cursor-pointer text-sm font-semibold text-ink">{shift.id} · {shift.cashierName} · {shift.closedAt ? 'Closed' : 'Open'}</summary>
-          <div className="mt-3"><ShiftSummary shift={shift} timezone={session?.activeBusiness.timezone} /></div>
-        </details>)}
-        {filteredShifts.length === 0 && <p className="text-sm text-ink-muted">No cashier shifts yet. Open a shift to begin trading.</p>}
-        <Link to="/pos" className="inline-block text-sm font-semibold text-primary underline">Go to cashier checkout</Link>
-      </section>}
-      <div className={`rounded-xl border shadow-2xs overflow-hidden transition-colors ${theme.card}`}>
-        <div className={`flex items-center gap-1.5 border-b px-3 sm:px-4 py-3 overflow-x-auto no-scrollbar transition-colors ${theme.headerBar}`}>
-          {([
-            ['shifts', 'Cash Shifts'],
-            ['sales', 'Sales Summary'],
-            ['categories', 'Category Mix'],
-          ] as const).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => {
-                setActiveTab(key)
+              onChange={(e) => {
+                setPeriod(e.target.value as ReportPeriodOption)
                 setCurrentPage(1)
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                activeTab === key
-                  ? tabTheme[key].activeTab
-                  : 'bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink border border-divider/60'
-              }`}
+              className="h-8.5 rounded-lg border border-divider bg-surface pl-8 pr-6 text-xs font-medium text-ink focus:border-primary focus:outline-none cursor-pointer"
             >
-              {label}
-            </button>
-          ))}
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="7days">Last 7 Days</option>
+              <option value="30days">Last 30 Days</option>
+              <option value="month">This Month</option>
+              <option value="custom">Custom Range</option>
+            </select>
+          </div>
+
+          {period === 'custom' && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Custom start date"
+                value={customStart}
+                onChange={(e) => {
+                  setCustomStart(e.target.value)
+                  setCurrentPage(1)
+                }}
+                className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs text-ink focus:border-primary focus:outline-none"
+              />
+              <span className="text-xs text-ink-muted">to</span>
+              <input
+                type="date"
+                aria-label="Custom end date"
+                value={customEnd}
+                onChange={(e) => {
+                  setCustomEnd(e.target.value)
+                  setCurrentPage(1)
+                }}
+                className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs text-ink focus:border-primary focus:outline-none"
+              />
+            </div>
+          )}
+
+          <select
+            aria-label="Report currency"
+            value={currency}
+            onChange={(e) => {
+              setCurrencySelection(e.target.value)
+              setCurrentPage(1)
+            }}
+            className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink focus:border-primary focus:outline-none cursor-pointer"
+          >
+            {availableCurrencies.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
         </div>
 
-        {/* TAB 1: Cash Reconciliation */}
-        {activeTab === 'shifts' && (
-          <>
-            <div className="divide-y divide-divider/50 md:hidden">
-              {paginatedShifts.map((shift) => {
-                const expected = shift.float + shift.cashSales - shift.cashRefunds
-                return (
-                  <div key={shift.id} className={`p-3.5 space-y-2 ${theme.row}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ThumbnailImage src={shift.avatar} alt={shift.cashier} className="h-8 w-8 shrink-0" isAvatar />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-ink text-sm truncate">{shift.cashier}</div>
-                          <div className="text-xs text-ink-muted truncate">{shift.branchName} &middot; {shift.till}</div>
-                        </div>
-                      </div>
-                      {shift.state === 'Open' ? <Link to="/pos" className="text-xs font-semibold text-primary underline">Open · manage at POS</Link> : (
-                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${shift.state === 'Balanced' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
-                          {shift.state}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex justify-between text-xs pt-2 border-t border-divider/40 tabular-nums">
-                      <span className="text-ink-muted">Expected: <strong className="text-ink">{currency} {formatMoney(expected)}</strong></span>
-                      <span className="text-ink-muted">Counted: <strong className="text-ink">{shift.counted !== null ? `${currency} ${formatMoney(shift.counted)}` : '—'}</strong></span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[680px] text-left text-sm">
-                <thead>
-                  <tr className={`border-b uppercase tracking-wider text-[11px] font-bold ${theme.thead}`}>
-                    <th className="py-3 px-4 font-bold">Cashier</th>
-                    <th className="py-3 px-3 font-bold text-right">Float</th>
-                    <th className="py-3 px-3 font-bold text-right">Expected</th>
-                    <th className="py-3 px-3 font-bold text-right">Counted</th>
-                    <th className="py-3 px-4 font-bold text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-divider/40">
-                  {paginatedShifts.map((shift) => {
-                    const expected = shift.float + shift.cashSales - shift.cashRefunds
-                    const diff = shift.counted !== null ? shift.counted - expected : null
-                    return (
-                      <tr key={shift.id} className={`transition-colors ${theme.row}`}>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <ThumbnailImage src={shift.avatar} alt={shift.cashier} className="h-8 w-8 shrink-0" isAvatar />
-                            <div>
-                              <div className="font-semibold text-ink text-sm">{shift.cashier}</div>
-                              <div className="text-xs text-ink-muted">{shift.branchName} &middot; {shift.till}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right text-ink-muted tabular-nums whitespace-nowrap">
-                          {currency} {formatMoney(shift.float)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
-                          {currency} {formatMoney(expected)}
-                        </td>
-                        <td className="py-3 px-3 text-right font-bold text-ink tabular-nums whitespace-nowrap">
-                          {shift.counted !== null ? `${currency} ${formatMoney(shift.counted)}` : '—'}
-                        </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          {shift.state === 'Open' ? <Link to="/pos" className="text-xs font-semibold text-primary underline">Open · manage at POS</Link> : (
-                            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${shift.state === 'Balanced' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
-                              {shift.state === 'Balanced' ? 'Balanced' : `${diff && diff > 0 ? '+' : ''}${formatMoney(diff || 0)}`}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-
-        {/* TAB 2: Sales Summary */}
-        {activeTab === 'sales' && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead>
-                <tr className={`border-b uppercase tracking-wider text-[11px] font-bold ${theme.thead}`}>
-                  <th className="py-3 px-4 font-bold">Date</th>
-                  <th className="py-3 px-3 font-bold">Branch</th>
-                  <th className="py-3 px-3 font-bold text-right">Gross</th>
-                  <th className="py-3 px-3 font-bold text-right">Tax</th>
-                  <th className="py-3 px-3 font-bold text-right">Refunds</th>
-                  <th className="py-3 px-4 font-bold text-right">Net ({currency})</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider/40">
-                {paginatedDaily.map((d, idx) => (
-                  <tr key={`${d.date}-${idx}`} className={`transition-colors ${theme.row}`}>
-                    <td className="py-3 px-4 font-medium text-ink whitespace-nowrap">{d.date}</td>
-                    <td className="py-3 px-3 text-ink whitespace-nowrap">{d.branch}</td>
-                    <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap">{formatMoney(d.gross)}</td>
-                    <td className="py-3 px-3 text-right text-ink-muted tabular-nums whitespace-nowrap">{formatMoney(d.tax)}</td>
-                    <td className="py-3 px-3 text-right text-rose-700 tabular-nums whitespace-nowrap">{d.refunds > 0 ? `-${formatMoney(d.refunds)}` : '0.00'}</td>
-                    <td className="py-3 px-4 text-right font-bold text-ink tabular-nums whitespace-nowrap">{formatMoney(d.net)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* TAB 3: Category Mix */}
-        {activeTab === 'categories' && (
-          <div className="divide-y divide-divider/40">
-            {categoryRows.map((cat) => (
-              <div key={cat.category} className={`px-4 py-3.5 flex items-center justify-between gap-4 ${theme.row}`}>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="font-semibold text-ink">{cat.category}</span>
-                    <span className="font-bold text-ink tabular-nums">
-                      {currency} {formatMoney(cat.revenue)} ({cat.share}%)
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-app overflow-hidden">
-                    <div className="h-full rounded-full bg-teal-600" style={{ width: `${Math.max(0, Math.min(100, cat.share))}%` }} />
-                  </div>
-                </div>
-                <span className="text-xs font-semibold text-ink-muted shrink-0 tabular-nums">
-                  {cat.units} net units
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <TablePagination
-          currentPage={safePage}
-          totalItems={activeTotal}
-          pageSize={pageSize}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={(s) => {
-            setPageSize(s)
-            setCurrentPage(1)
-          }}
-          itemLabel="rows"
-        />
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted tabular-nums">
+          <span className="rounded-md bg-app px-2.5 py-1 font-medium text-ink">
+            {report.range.start} &ndash; {report.range.end}
+          </span>
+          {availableCurrencies.length > 1 && (
+            <span>Currencies reported separately</span>
+          )}
+        </div>
       </div>
 
+      {/* 4 Compact Uniform White KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Gross Sales</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums truncate">
+            {currency} {formatMoney(kpis.gross)}
+          </p>
+          <p
+            className={`mt-1 text-[11px] truncate ${
+              grossDelta.direction === 'up'
+                ? 'text-emerald-700'
+                : grossDelta.direction === 'down'
+                  ? 'text-rose-700'
+                  : 'text-ink-muted'
+            }`}
+          >
+            {grossDelta.label}
+          </p>
+        </div>
 
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Net Sales</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
+            {currency} {formatMoney(kpis.net)}
+          </p>
+          <p
+            className={`mt-1 text-[11px] truncate ${
+              netDelta.direction === 'up'
+                ? 'text-emerald-700'
+                : netDelta.direction === 'down'
+                  ? 'text-rose-700'
+                  : 'text-ink-muted'
+            }`}
+          >
+            {netDelta.label}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Refunds</p>
+          <p
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight tabular-nums truncate ${
+              kpis.refunds > 0 ? 'text-amber-700' : 'text-emerald-700'
+            }`}
+          >
+            {kpis.refunds > 0 ? `-${currency} ${formatMoney(kpis.refunds)}` : `${currency} 0.00`}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted truncate">
+            {report.refunds.length} refund{report.refunds.length === 1 ? '' : 's'} · Discounts{' '}
+            {currency} {formatMoney(kpis.discount)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-black">Tax (Net)</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-indigo-700 tabular-nums truncate">
+            {currency} {formatMoney(kpis.tax)}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted truncate">
+            {report.sales.length} sale{report.sales.length === 1 ? '' : 's'} in range
+          </p>
+        </div>
+      </div>
+
+      {/* Charts + Payment Mix & Operating Profit */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Net Sales Bar Chart */}
+        <section className="lg:col-span-7 rounded-xl border border-divider bg-surface overflow-hidden min-w-0">
+          <div className="flex items-center justify-between gap-2 bg-gray-200/80 px-5 py-3.5 border-b border-divider">
+            <h2 className="font-heading text-sm font-bold text-black flex items-center gap-2">
+              <BarChart3Icon className="h-4 w-4 text-primary" />
+              <span>Net Sales by Shop &amp; Day</span>
+            </h2>
+            <span className="text-[11px] text-ink-muted tabular-nums">
+              {filteredDaily.length} day{filteredDaily.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            {chartData.length === 0 ? (
+              <div className="h-52 flex flex-col items-center justify-center text-center gap-1.5">
+                <BarChart3Icon className="h-6 w-6 text-ink-muted/70" />
+                <p className="text-sm font-semibold text-ink">No sales chart data yet</p>
+                <p className="text-xs text-ink-muted">
+                  Sales recorded during {report.range.start} &ndash; {report.range.end} will appear
+                  here.
+                </p>
+              </div>
+            ) : (
+              <div className="h-56 w-full min-w-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartData} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="#E3DCE0"
+                      opacity={0.65}
+                    />
+                    <XAxis
+                      dataKey="name"
+                      tickLine={false}
+                      axisLine={false}
+                      tick={{ fill: '#655A63', fontSize: 11 }}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      width={48}
+                      tick={{ fill: '#655A63', fontSize: 11 }}
+                      tickFormatter={formatChartTick}
+                    />
+                    <Tooltip
+                      formatter={(val) => [`${currency} ${formatMoney(Number(val ?? 0))}`, 'Net Sales']}
+                      labelFormatter={(_label, payload) =>
+                        String(payload?.[0]?.payload?.fullLabel || _label)
+                      }
+                    />
+                    <Bar
+                      dataKey="net"
+                      fill="var(--color-primary, #6B336F)"
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={42}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Right Side: Payment Methods & Operating Profit */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Payment Methods Breakdown */}
+          <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+            <div className="flex items-center justify-between gap-2 bg-gray-200/80 px-5 py-3.5 border-b border-divider">
+              <h2 className="font-heading text-sm font-bold text-black">Payment Methods</h2>
+              <span className="text-[11px] text-ink-muted tabular-nums">
+                {report.sales.length} sale{report.sales.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="p-4 space-y-3">
+              {paymentMethods.length === 0 ? (
+                <p className="py-4 text-center text-xs text-ink-muted">
+                  No payments recorded in the selected period.
+                </p>
+              ) : (
+                paymentMethods.map((pm) => (
+                  <div key={pm.method} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-ink">
+                        {pm.method}{' '}
+                        <span className="font-normal text-ink-muted">({pm.count})</span>
+                      </span>
+                      <span className="font-bold text-ink tabular-nums">
+                        {currency} {formatMoney(pm.amount)}{' '}
+                        <span className="font-medium text-ink-muted">({pm.share}%)</span>
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-app overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${Math.max(2, Math.min(100, pm.share))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Operating Profit Snapshot */}
+          <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+            <div className="flex items-center justify-between gap-2 bg-gray-200/80 px-5 py-3.5 border-b border-divider">
+              <h2 className="font-heading text-sm font-bold text-black">Operating Profit</h2>
+              <Link
+                to="/expenses"
+                className="text-xs font-semibold text-primary hover:underline print:hidden"
+              >
+                View Expenses
+              </Link>
+            </div>
+
+            <div className="p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-ink-muted">Net Sales</span>
+                <span className="font-semibold text-ink tabular-nums">
+                  {currency} {formatMoney(kpis.net)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-ink-muted">
+                  Shop Expenses ({scopedExpenses.count})
+                </span>
+                <span className="font-semibold text-rose-700 tabular-nums">
+                  -{currency} {formatMoney(scopedExpenses.total)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-divider/60 pt-2.5">
+                <span className="font-bold text-black">Net Operating Result</span>
+                <span
+                  className={`font-heading text-sm font-extrabold tabular-nums ${
+                    operatingProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
+                  {operatingProfit < 0 ? '-' : ''}
+                  {currency} {formatMoney(Math.abs(operatingProfit))}
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Branches Performance & Expenses vs. Sales Charts */}
+      <BranchAndExpenseCharts
+        currency={currency}
+        branchData={branchChartData}
+        expenseVsSalesData={expenseVsSalesData}
+        headerStyle="band"
+      />
+
+      {/* Unified Clean Report Tables */}
+      <ReportTablesSection
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab)
+          setCurrentPage(1)
+        }}
+        currency={currency}
+        timezone={timezone}
+        shifts={filteredShifts}
+        dailyRows={filteredDaily}
+        categoryRows={categoryRows}
+        currentPage={currentPage}
+        pageSize={pageSize}
+        onPageChange={setCurrentPage}
+        onPageSizeChange={setPageSize}
+      />
     </div>
   )
 }

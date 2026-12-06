@@ -503,6 +503,7 @@ export interface WorkspaceDataContextValue {
   addExpense: (input: Omit<ExpenseRecord, 'id'>) => ExpenseRecord
   updateExpense: (id: string, input: Partial<Omit<ExpenseRecord, 'id'>>) => void
   markExpensePaid: (id: string) => void
+  deleteExpense: (id: string) => { ok: boolean; message: string }
 
   // Suppliers
   suppliers: SupplierRecord[]

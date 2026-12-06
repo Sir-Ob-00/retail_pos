@@ -2457,11 +2457,28 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   // --- Expenses ---
   const addExpense: WorkspaceDataContextValue['addExpense'] = (input) => {
+    const year = (input.date || new Date().toISOString()).slice(0, 4) || '2026'
+    const existingIds = new Set(ws.expenses.map((e) => e.id))
+    let maxSeq = ws.expenses.length + 11
+    for (const exp of ws.expenses) {
+      const m = exp.id.match(/(\d+)$/)
+      if (m) maxSeq = Math.max(maxSeq, Number(m[1]))
+    }
+    let nextSeq = maxSeq + 1
+    let nextId = `EXP-${year}-${String(nextSeq).padStart(3, '0')}`
+    while (existingIds.has(nextId)) {
+      nextSeq += 1
+      nextId = `EXP-${year}-${String(nextSeq).padStart(3, '0')}`
+    }
+
     const created: ExpenseRecord = {
       ...input,
-      id: `EXP-2026-${String(ws.expenses.length + 12).padStart(3, '0')}`,
+      id: nextId,
       title: input.title.trim(),
       vendor: input.vendor.trim(),
+      amount: Number(Math.max(0, input.amount).toFixed(2)),
+      reference: input.reference?.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
     }
     setWs((prev) => ({ ...prev, expenses: [created, ...prev.expenses] }))
     logAudit({
@@ -2475,14 +2492,24 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
   }
 
   const updateExpense: WorkspaceDataContextValue['updateExpense'] = (id, input) => {
+    const nextPatch: Partial<ExpenseRecord> = {
+      ...input,
+      ...(input.title !== undefined ? { title: input.title.trim() } : {}),
+      ...(input.vendor !== undefined ? { vendor: input.vendor.trim() } : {}),
+      ...(input.amount !== undefined
+        ? { amount: Number(Math.max(0, input.amount).toFixed(2)) }
+        : {}),
+      ...(input.reference !== undefined ? { reference: input.reference.trim() || undefined } : {}),
+      ...(input.notes !== undefined ? { notes: input.notes.trim() || undefined } : {}),
+    }
     setWs((prev) => ({
       ...prev,
-      expenses: prev.expenses.map((e) => (e.id === id ? { ...e, ...input } : e)),
+      expenses: prev.expenses.map((e) => (e.id === id ? { ...e, ...nextPatch } : e)),
     }))
     logAudit({
       category: 'Sales',
       action: 'Expense Updated',
-      summary: `Updated expense ${input.title || id}`,
+      summary: `Updated expense ${nextPatch.title || id}`,
       branchName: input.branchName || session?.activeBranch?.name || 'All Branches',
       entityRef: id,
     })
@@ -2490,19 +2517,35 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
 
   const markExpensePaid = (id: string) => {
     const target = ws.expenses.find((e) => e.id === id)
+    if (!target || target.status === 'Paid') return
     setWs((prev) => ({
       ...prev,
       expenses: prev.expenses.map((e) => (e.id === id ? { ...e, status: 'Paid' } : e)),
     }))
-    if (target) {
-      logAudit({
-        category: 'Sales',
-        action: 'Expense Marked Paid',
-        summary: `Marked "${target.title}" (${target.amount.toFixed(2)}) as Paid`,
-        branchName: target.branchName,
-        entityRef: target.id,
-      })
-    }
+    logAudit({
+      category: 'Sales',
+      action: 'Expense Marked Paid',
+      summary: `Marked "${target.title}" (${target.amount.toFixed(2)}) as Paid`,
+      branchName: target.branchName,
+      entityRef: target.id,
+    })
+  }
+
+  const deleteExpense: WorkspaceDataContextValue['deleteExpense'] = (id) => {
+    const target = ws.expenses.find((e) => e.id === id)
+    if (!target) return { ok: false, message: 'Expense not found.' }
+    setWs((prev) => ({
+      ...prev,
+      expenses: prev.expenses.filter((e) => e.id !== id),
+    }))
+    logAudit({
+      category: 'Sales',
+      action: 'Expense Deleted',
+      summary: `Deleted expense "${target.title}" (${session?.activeBusiness.currency || 'GHS'} ${target.amount.toFixed(2)})`,
+      branchName: target.branchName,
+      entityRef: target.id,
+    })
+    return { ok: true, message: `Deleted expense "${target.title}".` }
   }
 
   // --- Suppliers ---
@@ -3848,6 +3891,7 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         addExpense,
         updateExpense,
         markExpensePaid,
+        deleteExpense,
         suppliers: ws.suppliers,
         addSupplier,
         updateSupplier,

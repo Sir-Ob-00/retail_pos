@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Area,
   AreaChart,
@@ -11,7 +11,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useAuth } from '../../auth/context/useAuth'
 import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
+import { BranchAndExpenseCharts } from '../../reports/components/BranchAndExpenseCharts'
+import { buildExpenseVsSalesSeries, summarizeByBranch } from '../../reports/lib/reportHelpers'
 import { formatMoney } from '../../sales/data/mockSales'
 import type { DatePreset } from './DashboardFilterBar'
 
@@ -44,6 +48,10 @@ export function DashboardCharts({
   const [metricView, setMetricView] = useState<'revenue' | 'orders'>('revenue')
   const [breakdownView, setBreakdownView] = useState<'products' | 'shops'>('products')
 
+  const { session } = useAuth()
+  const { expenses = [], branches: wsBranches = [] } = useWorkspaceData()
+  const sessionBranches = session?.activeBusiness.branches
+
   const fallbackReport = useDemoReport(
     selectedBranchId,
     datePreset,
@@ -51,6 +59,34 @@ export function DashboardCharts({
     customEndDate,
   )
   const report = providedReport ?? fallbackReport
+
+  const branchChartData = useMemo(() => {
+    const activeBranches =
+      wsBranches.length > 0
+        ? wsBranches.map((b) => ({ id: b.id, name: b.name }))
+        : (sessionBranches || []).map((b) => ({ id: b.id, name: b.name }))
+    return summarizeByBranch(
+      report.sales,
+      report.refunds,
+      expenses,
+      activeBranches,
+      report.range,
+      selectedBranchId,
+    )
+  }, [
+    wsBranches,
+    sessionBranches,
+    report.sales,
+    report.refunds,
+    expenses,
+    report.range,
+    selectedBranchId,
+  ])
+
+  const expenseVsSalesData = useMemo(
+    () => buildExpenseVsSalesSeries(report.days, expenses, report.range, selectedBranchId),
+    [report.days, expenses, report.range, selectedBranchId],
+  )
 
   const hourly = datePreset === 'today' || datePreset === 'yesterday'
   const buckets = new Map<string, { time: string; revenue: number; orders: number }>()
@@ -509,6 +545,13 @@ export function DashboardCharts({
           )}
         </div>
       </div>
+      {/* Row 3: Branches Performance & Expenses vs. Sales */}
+      <BranchAndExpenseCharts
+        currency={currency}
+        branchData={branchChartData}
+        expenseVsSalesData={expenseVsSalesData}
+        headerStyle="clean"
+      />
     </div>
   )
 }
