@@ -34,8 +34,7 @@ export function createActivityLock({ storage, key, minutes, reason, now = Date.n
   }
 }
 
-export function validateUnlockInput(password: string, code: string, needsMfa: boolean): string | null {
+export function validateUnlockInput(password: string): string | null {
   if (!password.trim()) return 'Enter your account password to unlock.'
-  if (needsMfa && !/^\d{6}$/.test(code.trim())) return 'Enter your 6-digit verification code.'
   return null
 }

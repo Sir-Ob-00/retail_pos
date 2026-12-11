@@ -1,6 +1,6 @@
 # auth
 
-Authentication, session lifecycle, MFA verification, password recovery, tenant switching, profile management, and inactivity session locking.
+Authentication, session lifecycle, email-OTP password recovery, tenant switching, profile management, and inactivity session locking. Login and sign-up complete directly without an OTP step; 6-digit email OTP verification is used exclusively for password reset.
 
 ## Backend integration
 

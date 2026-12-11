@@ -50,9 +50,8 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
       assert.equal(lock.getSnapshot(), 'till')
       lock.activity()
       assert.equal(createActivityLock(options).getSnapshot(), 'till')
-      assert.ok(validateUnlockInput('', '', false))
-      assert.ok(validateUnlockInput('secret-pass', '      ', true))
-      assert.equal(validateUnlockInput('secret-pass', '123456', true), null)
+      assert.ok(validateUnlockInput(''))
+      assert.equal(validateUnlockInput('secret-pass'), null)
       lock.unlock()
       assert.equal(lock.getSnapshot(), null)
       assert.equal(createActivityLock(options).getSnapshot(), null)
@@ -80,14 +79,14 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
       assert.match(html, /Till locked/)
       assert.match(html, /inert=""/)
       assert.match(html, /Saved basket/)
-      assert.match(html, /Verification code/)
-      assert.ok(!/password123|Frontend demo/i.test(html))
+      assert.match(html, /Password/)
+      assert.ok(!/Verification code|password123|Frontend demo/i.test(html))
       const disabled = render({ ...DEFAULT_SYSTEM_SETTINGS, posCheckout: { ...DEFAULT_SYSTEM_SETTINGS.posCheckout, idleLockMinutes: 0 } }, '/pos')
       assert.ok(!disabled.includes('Till locked'))
       storage.setItem(key, JSON.stringify({ lastActivity: Date.now() - 61 * 60_000, locked: null }))
       assert.match(render(DEFAULT_SYSTEM_SETTINGS, '/reports'), /Session locked/)
     })
-    await t.test('API MFA login responses and session storage rememberMe work with product threshold defaults', async () => {
+    await t.test('direct API login persists rememberMe choice and product defaults use configured threshold', async () => {
       globalThis.localStorage = memory(); globalThis.sessionStorage = memory()
       globalThis.window = { localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage, addEventListener() {}, removeEventListener() {} }
       let auth
@@ -98,21 +97,18 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
         fullName: 'Manager',
         memberships: [{ businessId: 'biz_01', businessName: 'Store', currency: 'GHS', timezone: 'Africa/Accra', role: 'branch_manager', branches: [{ id: 'br_1', name: 'Main', code: 'M-1' }] }],
       }
-      const render = (mfaRequired) => {
-        const mockApi = {
-          login: async () =>
-            mfaRequired
-              ? { mfaRequired: true, challengeId: 'chg_1', email: managerUser.email, role: 'branch_manager' }
-              : { user: managerUser, activeBusiness: managerUser.memberships[0], activeBranch: managerUser.memberships[0].branches[0], token: 'tok_mgr' },
-        }
-        return renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
+      const mockApi = {
+        login: async () => ({
+          user: managerUser,
+          activeBusiness: managerUser.memberships[0],
+          activeBranch: managerUser.memberships[0].branches[0],
+          token: 'tok_mgr',
+        }),
       }
-      render(true)
-      assert.equal((await auth.login('manager@company.example', 'ValidPass1!')).mfaRequired, true)
-      render(false)
+      renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
       const result = await auth.login('manager@company.example', 'ValidPass1!', false)
       assert.equal(result.success, true)
-      assert.equal(result.mfaRequired, undefined)
+      assert.equal(result.role, 'branch_manager')
       assert.ok(globalThis.sessionStorage.getItem('retail_pos_auth_session'))
       const html = renderToStaticMarkup(h(MemoryRouter, {}, h(AuthContext.Provider, { value: { session: { activeBusiness: { branches: [] } } } }, h(SettingsContext.Provider, { value: { settings: { ...DEFAULT_SYSTEM_SETTINGS, inventory: { ...DEFAULT_SYSTEM_SETTINGS.inventory, defaultLowStockThreshold: 37 } } } }, h(WorkspaceDataContext.Provider, { value: { catalogue: [], catalogueCategories: [], productUnits: [] } }, h(ProductFormPage))))))
       assert.match(html, /value="37"/)

@@ -116,9 +116,7 @@ export function RegisterPage() {
         setError(result.error || 'Failed to create business account. Please try again.')
         return
       }
-      if (result.mfaRequired) {
-        navigate('/auth/mfa')
-      } else if (result.multipleTenants) {
+      if (result.multipleTenants) {
         navigate('/auth/select-tenant')
       } else {
         navigate(landingPath(result.role), { replace: true })

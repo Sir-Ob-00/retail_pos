@@ -34,7 +34,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       { RegisterPage },
       { ForgotPasswordPage },
       { ResetPasswordPage },
-      { MfaChallengePage },
       { TenantSelectPage },
       { AuthBrandPanel },
       { UserMenu },
@@ -45,7 +44,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       load('features/auth/pages/RegisterPage.tsx'),
       load('features/auth/pages/ForgotPasswordPage.tsx'),
       load('features/auth/pages/ResetPasswordPage.tsx'),
-      load('features/auth/pages/MfaChallengePage.tsx'),
       load('features/auth/pages/TenantSelectPage.tsx'),
       load('features/auth/components/AuthBrandPanel.tsx'),
       load('layouts/components/UserMenu.tsx'),
@@ -56,11 +54,9 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
         user: null,
         session: null,
         isAuthenticated: false,
-        pendingMfa: null,
         isLoading: false,
         login: async () => ({ success: true }),
         logout: async () => {},
-        verifyMfa: async () => ({ success: true }),
         setActiveTenant: async () => {},
         updateProfile: async () => ({ ok: true, message: 'ok' }),
         changePassword: async () => ({ ok: true, message: 'ok' }),
@@ -98,26 +94,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       )
       assert.ok(resetWithTokenHtml.includes('Create new password'))
       assert.ok(!/demo/i.test(resetWithTokenHtml))
-
-      const mfaHtml = renderToStaticMarkup(
-        h(
-          MemoryRouter,
-          null,
-          h(
-            AuthContext.Provider,
-            {
-              value: {
-                ...baseAuth,
-                pendingMfa: { challengeId: 'chg_1', email: 'owner@company.example', role: 'business_owner' },
-              },
-            },
-            h(MfaChallengePage),
-          ),
-        ),
-      )
-      assert.ok(mfaHtml.includes('Two-Factor Authentication'))
-      assert.ok(!/demo/i.test(mfaHtml))
-      assert.ok(!mfaHtml.includes('123456'))
 
       const user = {
         id: 'u1',
@@ -162,7 +138,7 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       assert.ok(!/demo session/i.test(menuHtml))
     })
 
-    await t.test('AuthProvider uses API responses without fallback users and handles MFA, registration, and errors', async () => {
+    await t.test('AuthProvider uses API responses directly on login and sign-up without OTP or fallback users', async () => {
       globalThis.localStorage = memory()
       globalThis.sessionStorage = memory()
       globalThis.window = {
@@ -195,23 +171,11 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
           if (payload.password === 'wrongpass') {
             throw new Error('Invalid email or password.')
           }
-          if (payload.email === 'mfa@freshstore.example') {
-            return { mfaRequired: true, challengeId: 'chg_99', email: payload.email, role: 'business_owner' }
-          }
           return {
             user: ownerUser,
             activeBusiness: ownerUser.memberships[0],
             activeBranch: ownerUser.memberships[0].branches[0],
             token: 'real_jwt_token',
-          }
-        },
-        verifyMfa: async (payload) => {
-          calls.push(['verifyMfa', payload])
-          return {
-            user: ownerUser,
-            activeBusiness: ownerUser.memberships[0],
-            activeBranch: ownerUser.memberships[0].branches[0],
-            token: 'mfa_verified_jwt',
           }
         },
         logout: async (token) => {
@@ -263,10 +227,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       const badLogin = await auth.login('unknown@nowhere.example', 'wrongpass')
       assert.equal(badLogin.success, false)
       assert.equal(badLogin.error, 'Invalid email or password.')
-
-      const mfaLogin = await auth.login('mfa@freshstore.example', 'MyStrongPassword9!', false)
-      assert.equal(mfaLogin.success, true)
-      assert.equal(mfaLogin.mfaRequired, true)
 
       const okLogin = await auth.login('ada@freshstore.example', 'MyStrongPassword9!', false)
       assert.equal(okLogin.success, true)

@@ -4,7 +4,6 @@ import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
 import LoginPage from '../features/auth/pages/LoginPage'
-import MfaChallengePage from '../features/auth/pages/MfaChallengePage'
 import ProfilePage from '../features/auth/pages/ProfilePage'
 import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
@@ -668,14 +667,6 @@ export default function AppRouter() {
             element={
               <AuthLayout>
                 <ResetPasswordPage />
-              </AuthLayout>
-            }
-          />
-          <Route
-            path="/auth/mfa"
-            element={
-              <AuthLayout>
-                <MfaChallengePage />
               </AuthLayout>
             }
           />

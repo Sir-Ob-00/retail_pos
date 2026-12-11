@@ -46,9 +46,7 @@ export function LoginPage() {
         return
       }
 
-      if (result.mfaRequired) {
-        navigate('/auth/mfa')
-      } else if (result.multipleTenants) {
+      if (result.multipleTenants) {
         navigate('/auth/select-tenant')
       } else if (redirectFrom && canVisit(result.role, redirectFrom)) {
         navigate(redirectFrom, { replace: true })

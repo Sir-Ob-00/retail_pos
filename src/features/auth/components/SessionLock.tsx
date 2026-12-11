@@ -35,16 +35,8 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
 
   const locked = useSyncExternalStore(monitor.subscribe, monitor.getSnapshot, monitor.getSnapshot)
   const [password, setPassword] = useState('')
-  const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [unlocking, setUnlocking] = useState(false)
-
-  const role = session?.activeBusiness.role
-  const needsMfa = Boolean(
-    session?.user.mfaEnabled ||
-      (settings.security.enforceMfaForManagers &&
-        (role === 'business_owner' || role === 'branch_manager' || role === 'platform_operator')),
-  )
 
   useEffect(() => {
     const stop = monitor.start()
@@ -73,7 +65,7 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
     event.preventDefault()
     setError(null)
 
-    const validationError = validateUnlockInput(password, code, needsMfa)
+    const validationError = validateUnlockInput(password)
     if (validationError) {
       setError(validationError)
       return
@@ -81,16 +73,12 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
 
     setUnlocking(true)
     try {
-      const result = await unlockSession({
-        password,
-        ...(needsMfa ? { code: code.trim() } : {}),
-      })
+      const result = await unlockSession({ password })
       if (!result.ok) {
         setError(result.message)
         return
       }
       setPassword('')
-      setCode('')
       setError(null)
       monitor.unlock()
     } finally {
@@ -122,7 +110,7 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
               {locked === 'till' ? 'Till locked' : 'Session locked'}
             </h1>
             <p className="text-sm text-ink-muted">
-              Locked after inactivity. {session?.user.fullName}, enter your credentials to continue.
+              Locked after inactivity. {session?.user.fullName}, enter your password to continue.
               Your current work and queued sales are preserved.
             </p>
             {error && (
@@ -143,22 +131,6 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
                 className="mt-1 block w-full rounded-lg border border-divider bg-surface p-2 text-sm text-ink focus:border-primary focus:outline-none"
               />
             </label>
-            {needsMfa && (
-              <label className="block text-sm font-medium text-ink">
-                Verification code
-                <input
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  disabled={unlocking}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-divider bg-surface p-2 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </label>
-            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
