@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { Checkbox } from '../../../shared/ui/Checkbox'
@@ -8,16 +8,22 @@ import { MailIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { useAuth } from '../context/useAuth'
-import { landingPath } from '../lib/permissions'
+import { canVisit, landingPath } from '../lib/permissions'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { login, isLoading } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  const redirectFrom =
+    typeof (location.state as { from?: unknown } | null)?.from === 'string'
+      ? (location.state as { from: string }).from
+      : null
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -44,8 +50,10 @@ export function LoginPage() {
         navigate('/auth/mfa')
       } else if (result.multipleTenants) {
         navigate('/auth/select-tenant')
+      } else if (redirectFrom && canVisit(result.role, redirectFrom)) {
+        navigate(redirectFrom, { replace: true })
       } else {
-        navigate(landingPath(result.role))
+        navigate(landingPath(result.role), { replace: true })
       }
     } catch {
       setError('An unexpected connection error occurred. Please try again.')

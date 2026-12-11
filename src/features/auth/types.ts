@@ -40,6 +40,14 @@ export interface AuthSession {
   activeBusiness: BusinessMembership
   activeBranch?: BranchAssignment
   token: string
+  refreshToken?: string
+  expiresAt?: string
+}
+
+export interface PendingMfaChallenge {
+  challengeId: string
+  email: string
+  role?: UserRole
 }
 
 export interface LoginResult {
@@ -48,4 +56,27 @@ export interface LoginResult {
   multipleTenants?: boolean
   role?: UserRole
   error?: string
+}
+
+export interface VerifyMfaResult {
+  success: boolean
+  multipleTenants?: boolean
+  role?: UserRole
+  error?: string
+}
+
+export interface AuthActionResult {
+  ok: boolean
+  message: string
+}
+
+export interface InvitationDetails {
+  token: string
+  email: string
+  fullName?: string
+  role: UserRole | string
+  businessName: string
+  branches: string[]
+  expiresAt: string
+  status?: 'Invited' | 'Active' | 'Expired' | 'Revoked'
 }

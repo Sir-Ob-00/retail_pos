@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
-test('user profile storage, password changes, permissions, and ProfilePage UI', async (t) => {
+test('user profile helpers, password validation, API profile/password updates, and ProfilePage UI', async (t) => {
   const server = await createServer({
     server: { middlewareMode: true, ws: false },
     optimizeDeps: { noDiscovery: true },
@@ -28,14 +28,14 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
   try {
     const load = (path) => server.ssrLoadModule(`/src/${path}`)
     const [
-      storage,
+      helpers,
       { canVisit },
       { AuthProvider },
       { AuthContext },
       { ProfilePage },
       { UserMenu },
     ] = await Promise.all([
-      load('features/auth/lib/profileStorage.ts'),
+      load('features/auth/lib/passwordHelpers.ts'),
       load('features/auth/lib/permissions.ts'),
       load('features/auth/context/AuthContext.tsx'),
       load('features/auth/context/authContextDef.ts'),
@@ -56,66 +56,60 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
       }
     })
 
-    await t.test('password validation and strength scoring enforce strong rules', () => {
+    await t.test('password validation and strength scoring enforce strong rules without hardcoded passwords', () => {
       assert.match(
-        storage.validatePasswordChange({
-          currentPassword: 'wrong',
+        helpers.validatePasswordChange({
+          currentPassword: '',
           newPassword: 'NewPassword1',
           confirmPassword: 'NewPassword1',
-          expectedPassword: 'password123',
         }),
-        /incorrect/i,
+        /current password/i,
       )
       assert.match(
-        storage.validatePasswordChange({
-          currentPassword: 'password123',
+        helpers.validatePasswordChange({
+          currentPassword: 'OldPassword1',
           newPassword: 'short1',
           confirmPassword: 'short1',
-          expectedPassword: 'password123',
         }),
         /at least 8/i,
       )
       assert.match(
-        storage.validatePasswordChange({
-          currentPassword: 'password123',
+        helpers.validatePasswordChange({
+          currentPassword: 'OldPassword1',
           newPassword: 'NoNumbersHere',
           confirmPassword: 'NoNumbersHere',
-          expectedPassword: 'password123',
         }),
         /letter and one number/i,
       )
       assert.match(
-        storage.validatePasswordChange({
-          currentPassword: 'password123',
-          newPassword: 'password123',
-          confirmPassword: 'password123',
-          expectedPassword: 'password123',
+        helpers.validatePasswordChange({
+          currentPassword: 'SamePassword1',
+          newPassword: 'SamePassword1',
+          confirmPassword: 'SamePassword1',
         }),
         /different/i,
       )
       assert.match(
-        storage.validatePasswordChange({
-          currentPassword: 'password123',
+        helpers.validatePasswordChange({
+          currentPassword: 'OldPassword1',
           newPassword: 'NewPassword1',
           confirmPassword: 'OtherPassword1',
-          expectedPassword: 'password123',
         }),
         /do not match/i,
       )
       assert.equal(
-        storage.validatePasswordChange({
-          currentPassword: 'password123',
+        helpers.validatePasswordChange({
+          currentPassword: 'OldPassword1',
           newPassword: 'NewPassword1!',
           confirmPassword: 'NewPassword1!',
-          expectedPassword: 'password123',
         }),
         null,
       )
-      assert.equal(storage.getPasswordStrength('NewPassword1!').label, 'Strong')
-      assert.equal(storage.getPasswordStrength('abc').label, 'Weak')
+      assert.equal(helpers.getPasswordStrength('NewPassword1!').label, 'Strong')
+      assert.equal(helpers.getPasswordStrength('abc').label, 'Weak')
     })
 
-    await t.test('AuthProvider updateProfile and changePassword persist across reloads and login', async () => {
+    await t.test('AuthProvider updateProfile and changePassword delegate to authApi and persist updated session', async () => {
       globalThis.localStorage = memory()
       globalThis.sessionStorage = memory()
       globalThis.window = {
@@ -129,13 +123,13 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
       const baseSession = {
         user: {
           id: 'usr_owner_01',
-          email: 'owner@retailpos.gh',
+          email: 'owner@company.example',
           fullName: 'Kwame Mensah',
           phone: '+233 24 123 4567',
           mfaEnabled: false,
           memberships: [
             {
-              businessId: 'biz_apex_01',
+              businessId: 'biz_01',
               businessName: 'Apex Retailers Ghana',
               currency: 'GHS',
               timezone: 'Africa/Accra',
@@ -147,7 +141,7 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
           ],
         },
         activeBusiness: {
-          businessId: 'biz_apex_01',
+          businessId: 'biz_01',
           businessName: 'Apex Retailers Ghana',
           currency: 'GHS',
           timezone: 'Africa/Accra',
@@ -161,17 +155,33 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
       }
       globalThis.localStorage.setItem('retail_pos_auth_session', JSON.stringify(baseSession))
 
+      const mockApi = {
+        updateProfile: async (_token, patch) => ({
+          user: { ...baseSession.user, ...patch },
+          message: 'Your profile has been updated.',
+        }),
+        changePassword: async (_token, payload) => {
+          if (payload.currentPassword !== 'CurrentPass1!') {
+            throw new Error('Current password is incorrect.')
+          }
+          return {
+            passwordUpdatedAt: '2026-12-11T10:00:00Z',
+            message: 'Password updated successfully.',
+          }
+        },
+      }
+
       let auth = null
       function Probe() {
         auth = useContext(AuthContext)
         return null
       }
-      const mount = () => renderToStaticMarkup(h(AuthProvider, null, h(Probe)))
+      const mount = () => renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
 
       mount()
       assert.ok(auth)
 
-      const profRes = auth.updateProfile({
+      const profRes = await auth.updateProfile({
         fullName: 'Kwame Asante',
         phone: '+233 55 000 9999',
         jobTitle: 'Managing Director',
@@ -180,45 +190,39 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
       })
       assert.equal(profRes.ok, true)
 
-      const badPw = auth.changePassword({
+      const badPw = await auth.changePassword({
         currentPassword: 'wrong',
         newPassword: 'UpdatedPass1!',
         confirmPassword: 'UpdatedPass1!',
       })
       assert.equal(badPw.ok, false)
+      assert.match(badPw.message, /incorrect/i)
 
-      const pwRes = auth.changePassword({
-        currentPassword: 'password123',
+      const pwRes = await auth.changePassword({
+        currentPassword: 'CurrentPass1!',
         newPassword: 'UpdatedPass1!',
         confirmPassword: 'UpdatedPass1!',
       })
       assert.equal(pwRes.ok, true)
 
-      // Remount to confirm persisted override loads on reload
       mount()
       assert.equal(auth.user.fullName, 'Kwame Asante')
       assert.equal(auth.user.phone, '+233 55 000 9999')
       assert.equal(auth.user.jobTitle, 'Managing Director')
-      assert.ok(auth.user.passwordUpdatedAt)
-
-      // Verify login rejects old default password and accepts new password
-      const oldLogin = await auth.login('owner@retailpos.gh', 'password123')
-      assert.equal(oldLogin.success, false)
-      const newLogin = await auth.login('owner@retailpos.gh', 'UpdatedPass1!')
-      assert.equal(newLogin.success, true)
+      assert.equal(auth.user.passwordUpdatedAt, '2026-12-11T10:00:00Z')
     })
 
-    await t.test('ProfilePage renders Personal Info, Change Password, MFA toggle, and Overview; UserMenu links to /profile', () => {
+    await t.test('ProfilePage renders Personal Info, Change Password, MFA toggle, and Overview without demo labels', () => {
       const user = {
         id: 'usr_owner_01',
-        email: 'owner@retailpos.gh',
+        email: 'owner@company.example',
         fullName: 'Kwame Asante',
         phone: '+233 55 000 9999',
         jobTitle: 'Managing Director',
         mfaEnabled: true,
         memberships: [
           {
-            businessId: 'biz_apex_01',
+            businessId: 'biz_01',
             businessName: 'Apex Retailers Ghana',
             currency: 'GHS',
             timezone: 'Africa/Accra',
@@ -246,9 +250,9 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
               value: {
                 user,
                 session,
-                updateProfile: () => ({ ok: true, message: 'Saved' }),
-                changePassword: () => ({ ok: true, message: 'Changed' }),
-                logout: () => {},
+                updateProfile: async () => ({ ok: true, message: 'Saved' }),
+                changePassword: async () => ({ ok: true, message: 'Changed' }),
+                logout: async () => {},
               },
             },
             h(ProfilePage),
@@ -266,6 +270,7 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
       assert.ok(html.includes('Osu Flagship Shop'))
       assert.ok(html.includes('Save Profile'))
       assert.ok(html.includes('Update Password'))
+      assert.ok(!html.includes('Default password'))
 
       const menuHtml = renderToStaticMarkup(
         h(
@@ -273,7 +278,7 @@ test('user profile storage, password changes, permissions, and ProfilePage UI', 
           { initialEntries: ['/dashboard'] },
           h(
             AuthContext.Provider,
-            { value: { user, session, logout: () => {} } },
+            { value: { user, session, logout: async () => {} } },
             h(UserMenu),
           ),
         ),

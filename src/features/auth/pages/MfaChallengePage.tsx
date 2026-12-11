@@ -10,18 +10,18 @@ import { landingPath } from '../lib/permissions'
 
 export function MfaChallengePage() {
   const navigate = useNavigate()
-  const { pendingMfaUser, verifyMfa, isLoading, logout } = useAuth()
+  const { pendingMfa, verifyMfa, isLoading, logout } = useAuth()
 
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [usingBackupCode, setUsingBackupCode] = useState(false)
   const [backupCode, setBackupCode] = useState('')
 
-  if (!pendingMfaUser) {
+  if (!pendingMfa) {
     return <Navigate to="/" replace />
   }
 
-  const maskedEmail = pendingMfaUser.email.replace(
+  const maskedEmail = pendingMfa.email.replace(
     /(.{2})(.*)(?=@)/,
     (_gp1, h1, h2) => `${h1}${'*'.repeat(h2.length)}`,
   )
@@ -35,22 +35,22 @@ export function MfaChallengePage() {
       return
     }
 
-    const result = await verifyMfa(finalCode)
+    const result = await verifyMfa(finalCode, usingBackupCode)
     if (!result.success) {
       setError(result.error || 'Invalid verification code. Please try again.')
       return
     }
 
-    if (pendingMfaUser.memberships.length > 1) {
-      navigate('/auth/select-tenant')
+    if (result.multipleTenants) {
+      navigate('/auth/select-tenant', { replace: true })
     } else {
-      navigate(landingPath(pendingMfaUser.memberships[0]?.role))
+      navigate(landingPath(result.role ?? pendingMfa.role), { replace: true })
     }
   }
 
-  const handleCancel = () => {
-    logout()
-    navigate('/')
+  const handleCancel = async () => {
+    await logout()
+    navigate('/', { replace: true })
   }
 
   return (
@@ -61,7 +61,7 @@ export function MfaChallengePage() {
       topAction={
         <button
           type="button"
-          onClick={handleCancel}
+          onClick={() => void handleCancel()}
           className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline cursor-pointer"
         >
           Cancel
@@ -72,7 +72,7 @@ export function MfaChallengePage() {
           <p>Two-factor verification protects business owner and manager accounts.</p>
           <button
             type="button"
-            onClick={handleCancel}
+            onClick={() => void handleCancel()}
             className="text-xs font-medium text-ink-muted hover:text-ink underline cursor-pointer"
           >
             Sign in as a different user

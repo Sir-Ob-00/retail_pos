@@ -43,16 +43,26 @@ test('staff access, invitation lifecycle and connected onboarding', async (t) =>
       assert.equal(access.storedStaffUser('cashier@retailpos.gh').memberships[0].role, 'cashier')
     })
     await t.test('onboarding reads the selected invitation and rejects missing or expired links', async () => {
-      const [{ AuthContext }, { WorkspaceDataContext }, { AcceptInvitePage }] = await Promise.all([
-        load('features/auth/context/authContextDef.ts'), load('app/context/workspaceDataDef.ts'), load('features/auth/pages/AcceptInvitePage.tsx'),
+      const [{ AuthContext }, { AcceptInvitePage }] = await Promise.all([
+        load('features/auth/context/authContextDef.ts'), load('features/auth/pages/AcceptInvitePage.tsx'),
       ])
-      const render = (staff, query = '?invite=new-staff') => renderToStaticMarkup(h(MemoryRouter, { initialEntries: [`/auth/invite${query}`] },
-        h(AuthContext.Provider, { value: { activateStaffSession: () => {} } }, h(WorkspaceDataContext.Provider, { value: { staff, branches, acceptStaffInvite: () => {} } }, h(AcceptInvitePage)))))
-      const html = render([member])
+      const toInvitation = (m) => ({
+        token: m.id,
+        fullName: m.name,
+        email: m.email,
+        role: m.role,
+        businessName: m.business.businessName,
+        branches: m.branches,
+        status: m.status,
+        expiresAt: m.expiresAt,
+      })
+      const render = (initialInvitation, query = '?token=new-staff') => renderToStaticMarkup(h(MemoryRouter, { initialEntries: [`/auth/invite${query}`] },
+        h(AuthContext.Provider, { value: { acceptInvitation: async () => ({ success: true }), isLoading: false } }, h(AcceptInvitePage, { initialInvitation }))))
+      const html = render(toInvitation(member))
       for (const text of ['Existing Retailer', 'Stockkeeper', member.email, 'Airport City Mall']) assert.ok(html.includes(text), text)
-      assert.ok(render([member], '').includes('expired or unavailable'))
-      assert.ok(render([{ ...member, status: 'Expired' }]).includes('expired or unavailable'))
-      assert.ok(render([{ ...member, status: 'Active' }]).includes('already been accepted'))
+      assert.ok(render(undefined, '').includes('missing a valid token'))
+      assert.ok(render(toInvitation({ ...member, status: 'Expired' })).includes('expired or unavailable'))
+      assert.ok(render(toInvitation({ ...member, status: 'Active' })).includes('already been accepted'))
     })
     await t.test('staff cards show legacy pending and expired states and the selected invite link', async () => {
       const [{ WorkspaceDataContext }, { StaffPage }] = await Promise.all([load('app/context/workspaceDataDef.ts'), load('features/staff/pages/StaffPage.tsx')])

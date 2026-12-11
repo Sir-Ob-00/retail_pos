@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { Input } from '../../../shared/ui/Input'
@@ -10,20 +11,29 @@ import {
   MailIcon,
   ShieldCheckIcon,
 } from '../../../shared/ui/icons'
+import { authApi, type AuthApi } from '../api/authApi'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter'
 import { TotpInput } from '../components/TotpInput'
-import { saveUserProfileOverride } from '../lib/profileStorage'
 
 type ResetStep = 'email' | 'otp' | 'new-password' | 'success'
 
-export function ForgotPasswordPage() {
+export interface ForgotPasswordPageProps {
+  initialToken?: string
+  api?: Pick<
+    AuthApi,
+    'requestPasswordReset' | 'verifyPasswordResetOtp' | 'confirmPasswordReset'
+  >
+}
+
+export function ForgotPasswordPage({ initialToken, api = authApi }: ForgotPasswordPageProps) {
   const navigate = useNavigate()
 
-  const [step, setStep] = useState<ResetStep>('email')
+  const [step, setStep] = useState<ResetStep>(initialToken ? 'new-password' : 'email')
   const [email, setEmail] = useState('')
   const [otp, setOtp] = useState('')
+  const [resetToken, setResetToken] = useState(initialToken || '')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [countdown, setCountdown] = useState(45)
@@ -46,17 +56,23 @@ export function ForgotPasswordPage() {
     e.preventDefault()
     setError(null)
 
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError('Please provide a valid work email address.')
       return
     }
 
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    setIsLoading(false)
-    setCountdown(45)
-    setOtp('')
-    setStep('otp')
+    try {
+      await api.requestPasswordReset(normalizedEmail)
+      setCountdown(45)
+      setOtp('')
+      setStep('otp')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to send verification code. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleVerifyOtp = async (codeToVerify?: string) => {
@@ -69,19 +85,35 @@ export function ForgotPasswordPage() {
     }
 
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 350))
-    setIsLoading(false)
-    setStep('new-password')
+    try {
+      const result = await api.verifyPasswordResetOtp({
+        email: email.trim().toLowerCase(),
+        code,
+      })
+      if (result?.resetToken) {
+        setResetToken(result.resetToken)
+      }
+      setStep('new-password')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Invalid or expired verification code. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleResendOtp = async () => {
     if (countdown > 0) return
     setError(null)
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 350))
-    setIsLoading(false)
-    setCountdown(45)
-    setOtp('')
+    try {
+      await api.requestPasswordReset(email.trim().toLowerCase())
+      setCountdown(45)
+      setOtp('')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to resend verification code. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleSetNewPassword = async (e: React.FormEvent) => {
@@ -99,13 +131,19 @@ export function ForgotPasswordPage() {
     }
 
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    saveUserProfileOverride(email.trim().toLowerCase(), {
-      password,
-      passwordUpdatedAt: new Date().toISOString(),
-    })
-    setIsLoading(false)
-    setStep('success')
+    try {
+      await api.confirmPasswordReset({
+        ...(email.trim() ? { email: email.trim().toLowerCase() } : {}),
+        ...(otp.trim() ? { code: otp.trim() } : {}),
+        ...(resetToken ? { token: resetToken } : {}),
+        newPassword: password,
+      })
+      setStep('success')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to reset your password. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -134,7 +172,9 @@ export function ForgotPasswordPage() {
           : step === 'otp'
             ? `Enter the 6-digit verification code sent to ${maskedEmail || 'your email'}.`
             : step === 'new-password'
-              ? 'Your code was verified. Set a new, strong password for your account.'
+              ? initialToken
+                ? 'Set a new, strong password for your account.'
+                : 'Your code was verified. Set a new, strong password for your account.'
               : 'Your password has been updated. You can now sign in with your new credentials.'
       }
       topAction={
@@ -152,7 +192,7 @@ export function ForgotPasswordPage() {
       }
     >
       {/* Step Progress Indicators */}
-      {step !== 'success' && (
+      {step !== 'success' && !initialToken && (
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <span
@@ -281,8 +321,9 @@ export function ForgotPasswordPage() {
               ) : (
                 <button
                   type="button"
-                  onClick={handleResendOtp}
-                  className="font-semibold text-primary hover:underline focus:outline-none cursor-pointer"
+                  onClick={() => void handleResendOtp()}
+                  disabled={isLoading}
+                  className="font-semibold text-primary hover:underline focus:outline-none cursor-pointer disabled:opacity-50"
                 >
                   Resend Code
                 </button>
@@ -311,6 +352,7 @@ export function ForgotPasswordPage() {
             <PasswordField
               label="New Password"
               required
+              autoComplete="new-password"
               placeholder="Create a strong password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -321,6 +363,7 @@ export function ForgotPasswordPage() {
           <PasswordField
             label="Confirm New Password"
             required
+            autoComplete="new-password"
             placeholder="Re-enter your new password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}

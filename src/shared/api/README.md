@@ -1,5 +1,5 @@
 # api
 
-Shared backend API transport, request handling and API utilities when backend integration begins.
+Shared HTTP transport and typed error utilities (`httpClient.ts`).
 
-Directory placeholder only; no working module is implemented in this phase.
+Configure the backend base URL via `VITE_API_BASE_URL` (defaults to `/api/v1`).

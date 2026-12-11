@@ -1,6 +1,10 @@
 import type { StaffMember, BranchRow } from '../../../app/context/workspaceDataDef'
 import type { BusinessMembership, User, UserRole } from '../../auth/types'
-import { DEMO_BRANCHES } from '../../auth/data/demoAccounts'
+
+const CANONICAL_SEED_BRANCHES = {
+  br_osu_01: { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01' },
+  br_airport_02: { id: 'br_east_legon', name: 'East Legon Branch', code: 'EL-02' },
+} as const
 
 export const WORKSPACE_KEY = 'retail_pos.workspace.v1'
 export const STAFF_CHANGED = 'retail-pos-staff-changed'
@@ -40,7 +44,12 @@ export function staffUser(member: StaffMember, branches: BranchRow[], business?:
     role: roles[member.role],
     branches: assigned.map((b) => {
       // Seeded administration rows predate the shared demo's canonical branch IDs.
-      const canonical = b.id === 'br_osu_01' ? DEMO_BRANCHES[0] : b.id === 'br_airport_02' ? DEMO_BRANCHES[1] : b
+      const canonical =
+        b.id === 'br_osu_01'
+          ? CANONICAL_SEED_BRANCHES.br_osu_01
+          : b.id === 'br_airport_02'
+            ? CANONICAL_SEED_BRANCHES.br_airport_02
+            : b
       return { id: canonical.id, name: canonical.name, code: canonical.code, isHeadquarters: b.isHeadquarters }
     }),
   }

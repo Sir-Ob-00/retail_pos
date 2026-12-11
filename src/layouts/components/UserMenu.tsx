@@ -30,9 +30,9 @@ export function UserMenu() {
     }
   }, [isOpen])
 
-  const handleSignOut = () => {
-    logout()
-    navigate('/')
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/', { replace: true })
   }
 
   const displayName = user?.fullName || 'Retail Staff'

@@ -34,8 +34,8 @@ export function createActivityLock({ storage, key, minutes, reason, now = Date.n
   }
 }
 
-export function demoUnlockError(password: string, code: string, needsMfa: boolean) {
-  if (password !== 'password123') return 'Use password123 to unlock this frontend demo.'
-  if (needsMfa && !/^\d{6}$/.test(code)) return 'Enter a six-digit demo verification code.'
+export function validateUnlockInput(password: string, code: string, needsMfa: boolean): string | null {
+  if (!password.trim()) return 'Enter your account password to unlock.'
+  if (needsMfa && !/^\d{6}$/.test(code.trim())) return 'Enter your 6-digit verification code.'
   return null
 }

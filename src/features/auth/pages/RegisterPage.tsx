@@ -17,6 +17,7 @@ import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter'
 import { useAuth } from '../context/useAuth'
+import { landingPath } from '../lib/permissions'
 
 const CURRENCY_OPTIONS = [
   { value: 'GHS', label: 'GHS - Ghanaian Cedi (₵)' },
@@ -102,7 +103,7 @@ export function RegisterPage() {
     }
 
     try {
-      await registerBusiness({
+      const result = await registerBusiness({
         ownerName,
         email,
         password,
@@ -111,9 +112,23 @@ export function RegisterPage() {
         currency,
         timezone,
       })
-      navigate('/dashboard')
-    } catch {
-      setError('Failed to create business account. Please try again.')
+      if (!result.success) {
+        setError(result.error || 'Failed to create business account. Please try again.')
+        return
+      }
+      if (result.mfaRequired) {
+        navigate('/auth/mfa')
+      } else if (result.multipleTenants) {
+        navigate('/auth/select-tenant')
+      } else {
+        navigate(landingPath(result.role), { replace: true })
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : 'Failed to create business account. Please try again.',
+      )
     }
   }
 

@@ -183,34 +183,47 @@ test('role access and manager approval journeys', async (t) => {
       assert.equal(state.approvals[0].status, 'Used')
     })
 
-    await t.test('demo session previews restore canonical roles and do not retain an older remembered owner session', async () => {
+    await t.test('AuthProvider persists rememberMe sessions properly and rejects unassigned branch switches', async () => {
       const { AuthProvider } = await load('auth/context/AuthContext.tsx')
       const previousLocal = globalThis.localStorage
       const previousSession = globalThis.sessionStorage
       const memoryStorage = () => { const data = new Map(); return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, String(value)), removeItem: (key) => data.delete(key) } }
       globalThis.localStorage = memoryStorage()
       globalThis.sessionStorage = memoryStorage()
-      globalThis.localStorage.setItem('retail_pos_business_settings:biz_apex_01', JSON.stringify({ security: { enforceMfaForManagers: false } }))
       const storageKey = 'retail_pos_auth_session'
+      const cashierUser = {
+        id: 'usr_cash',
+        email: 'cashier@company.example',
+        fullName: 'Cashier',
+        memberships: [{ businessId: 'biz_1', businessName: 'Store', currency: 'GHS', timezone: 'Africa/Accra', role: 'cashier', branches: [{ id: 'br_osu', name: 'Osu', code: 'OSU-01' }] }],
+      }
+      const managerUser = {
+        id: 'usr_mgr',
+        email: 'manager@company.example',
+        fullName: 'Manager',
+        memberships: [{ businessId: 'biz_1', businessName: 'Store', currency: 'GHS', timezone: 'Africa/Accra', role: 'branch_manager', branches: [{ id: 'br_osu', name: 'Osu', code: 'OSU-01' }] }],
+      }
+      const mockApi = {
+        login: async ({ email }) => {
+          const user = email === managerUser.email ? managerUser : cashierUser
+          return { user, activeBusiness: user.memberships[0], activeBranch: user.memberships[0].branches[0], token: `tok_${user.id}` }
+        },
+        setActiveContext: async (_token, { businessId, branchId }) => ({
+          activeBusiness: cashierUser.memberships[0],
+          activeBranch: cashierUser.memberships[0].branches.find((b) => b.id === branchId) || { id: branchId, name: businessId, code: 'X' },
+        }),
+      }
       let auth
       function Probe() { auth = useContext(AuthContext); return h('span', {}, auth.session?.user.email || 'signed out') }
-      const renderAuth = () => renderToStaticMarkup(h(AuthProvider, {}, h(Probe)))
+      const renderAuth = () => renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
       try {
         renderAuth()
-        auth.previewDemoAccount('owner@retailpos.gh')
-        renderAuth()
-        assert.equal(auth.session.activeBusiness.role, 'business_owner')
-        auth.previewDemoAccount('cashier@retailpos.gh')
+        await auth.login(cashierUser.email, 'Secret123!', true)
         renderAuth()
         assert.equal(auth.session.activeBusiness.role, 'cashier')
         assert.equal(auth.session.activeBusiness.branches.length, 1)
-        assert.throws(() => auth.setActiveTenant('biz_apex_01', 'br_east_legon'), /not assigned/)
-        const altered = JSON.parse(globalThis.localStorage.getItem(storageKey))
-        altered.activeBusiness.role = 'business_owner'
-        globalThis.localStorage.setItem(storageKey, JSON.stringify(altered))
-        renderAuth()
-        assert.equal(auth.session.activeBusiness.role, 'cashier')
-        const result = await auth.login('manager@retailpos.gh', 'password123', false)
+        await assert.rejects(() => auth.setActiveTenant('biz_1', 'br_east_legon'), /not assigned/)
+        const result = await auth.login(managerUser.email, 'Secret123!', false)
         assert.equal(result.success, true)
         assert.equal(globalThis.localStorage.getItem(storageKey), null)
         renderAuth()

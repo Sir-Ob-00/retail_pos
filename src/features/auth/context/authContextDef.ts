@@ -1,14 +1,19 @@
 import { createContext } from 'react'
-import type { AuthSession, LoginResult, User } from '../types'
+import type {
+  AcceptInvitationPayload,
+  ProfileUpdatePayload,
+  RegisterBusinessRequest,
+} from '../api/authApi'
+import type {
+  AuthActionResult,
+  AuthSession,
+  LoginResult,
+  PendingMfaChallenge,
+  User,
+  VerifyMfaResult,
+} from '../types'
 
-export interface ProfileUpdateInput {
-  fullName?: string
-  phone?: string
-  jobTitle?: string
-  bio?: string
-  avatarUrl?: string
-  mfaEnabled?: boolean
-}
+export type ProfileUpdateInput = ProfileUpdatePayload
 
 export interface PasswordChangeInput {
   currentPassword: string
@@ -21,24 +26,17 @@ export interface AuthContextValue {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
-  pendingMfaUser: User | null
+  pendingMfa: PendingMfaChallenge | null
   login: (email: string, password: string, rememberMe?: boolean) => Promise<LoginResult>
-  logout: () => void
-  verifyMfa: (code: string) => Promise<{ success: boolean; error?: string }>
-  setActiveTenant: (businessId: string, branchId?: string) => void
-  previewDemoAccount: (email: string) => void
-  activateStaffSession: (user: User) => void
-  updateProfile: (updates: ProfileUpdateInput) => { ok: boolean; message: string }
-  changePassword: (input: PasswordChangeInput) => { ok: boolean; message: string }
-  registerBusiness: (details: {
-    ownerName: string
-    email: string
-    password?: string
-    businessName: string
-    firstShopName: string
-    currency: string
-    timezone: string
-  }) => Promise<void>
+  logout: () => Promise<void>
+  verifyMfa: (code: string, isBackupCode?: boolean) => Promise<VerifyMfaResult>
+  setActiveTenant: (businessId: string, branchId?: string) => Promise<void>
+  updateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>
+  changePassword: (input: PasswordChangeInput) => Promise<AuthActionResult>
+  registerBusiness: (details: RegisterBusinessRequest) => Promise<LoginResult>
+  acceptInvitation: (token: string, payload: AcceptInvitationPayload) => Promise<LoginResult>
+  unlockSession: (payload: { password: string; code?: string }) => Promise<AuthActionResult>
+  refreshSession: () => Promise<void>
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined)

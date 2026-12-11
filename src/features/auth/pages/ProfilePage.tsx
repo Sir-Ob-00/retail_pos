@@ -15,13 +15,13 @@ import {
 import { useAuth } from '../context/useAuth'
 import type { PasswordChangeInput, ProfileUpdateInput } from '../context/authContextDef'
 import { ROLE_LABELS } from '../lib/permissions'
-import { getPasswordStrength, getUserInitials } from '../lib/profileStorage'
-import type { AuthSession, User } from '../types'
+import { getPasswordStrength, getUserInitials } from '../lib/passwordHelpers'
+import type { AuthActionResult, AuthSession, User } from '../types'
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 function formatPasswordUpdated(raw?: string): string {
-  if (!raw) return 'Default password'
+  if (!raw) return 'Not changed recently'
   const parsed = Date.parse(raw)
   if (!Number.isFinite(parsed)) return 'Recently updated'
   return new Date(parsed).toLocaleDateString('en-GB', {
@@ -34,9 +34,9 @@ function formatPasswordUpdated(raw?: string): string {
 interface ProfileContentProps {
   user: User
   session: AuthSession
-  onUpdateProfile: (updates: ProfileUpdateInput) => { ok: boolean; message: string }
-  onChangePassword: (input: PasswordChangeInput) => { ok: boolean; message: string }
-  onSignOut: () => void
+  onUpdateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>
+  onChangePassword: (input: PasswordChangeInput) => Promise<AuthActionResult>
+  onSignOut: () => Promise<void>
 }
 
 function ProfileContent({
@@ -58,6 +58,7 @@ function ProfileContent({
     variant: 'success' | 'danger'
     message: string
   } | null>(null)
+  const [savingProfile, setSavingProfile] = useState(false)
 
   // Password Change Form State
   const [currentPassword, setCurrentPassword] = useState('')
@@ -70,12 +71,14 @@ function ProfileContent({
     variant: 'success' | 'danger'
     message: string
   } | null>(null)
+  const [savingPassword, setSavingPassword] = useState(false)
 
   // MFA Feedback
   const [securityFeedback, setSecurityFeedback] = useState<{
-    variant: 'success' | 'info'
+    variant: 'success' | 'info' | 'danger'
     message: string
   } | null>(null)
+  const [togglingMfa, setTogglingMfa] = useState(false)
 
   const roleLabel = ROLE_LABELS[session.activeBusiness.role]
   const passwordStrength = getPasswordStrength(newPassword)
@@ -106,51 +109,71 @@ function ProfileContent({
     reader.readAsDataURL(file)
   }
 
-  const handleSaveProfile = (e: FormEvent) => {
+  const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault()
     setProfileFeedback(null)
-    const result = onUpdateProfile({
-      fullName,
-      phone,
-      jobTitle,
-      bio,
-      avatarUrl,
-    })
-    setProfileFeedback({
-      variant: result.ok ? 'success' : 'danger',
-      message: result.message,
-    })
-  }
-
-  const handlePasswordSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    setPasswordFeedback(null)
-    const result = onChangePassword({
-      currentPassword,
-      newPassword,
-      confirmPassword,
-    })
-    setPasswordFeedback({
-      variant: result.ok ? 'success' : 'danger',
-      message: result.message,
-    })
-    if (result.ok) {
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirmPassword('')
+    setSavingProfile(true)
+    try {
+      const result = await onUpdateProfile({
+        fullName,
+        phone,
+        jobTitle,
+        bio,
+        avatarUrl,
+      })
+      setProfileFeedback({
+        variant: result.ok ? 'success' : 'danger',
+        message: result.message,
+      })
+    } finally {
+      setSavingProfile(false)
     }
   }
 
-  const handleToggleMfa = () => {
-    const next = !user.mfaEnabled
-    const result = onUpdateProfile({ mfaEnabled: next })
-    if (result.ok) {
-      setSecurityFeedback({
-        variant: next ? 'success' : 'info',
-        message: next
-          ? 'Two-factor authentication enabled for your account.'
-          : 'Two-factor authentication turned off for your account.',
+  const handlePasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    setPasswordFeedback(null)
+    setSavingPassword(true)
+    try {
+      const result = await onChangePassword({
+        currentPassword,
+        newPassword,
+        confirmPassword,
       })
+      setPasswordFeedback({
+        variant: result.ok ? 'success' : 'danger',
+        message: result.message,
+      })
+      if (result.ok) {
+        setCurrentPassword('')
+        setNewPassword('')
+        setConfirmPassword('')
+      }
+    } finally {
+      setSavingPassword(false)
+    }
+  }
+
+  const handleToggleMfa = async () => {
+    const next = !user.mfaEnabled
+    setTogglingMfa(true)
+    try {
+      const result = await onUpdateProfile({ mfaEnabled: next })
+      if (result.ok) {
+        setSecurityFeedback({
+          variant: next ? 'success' : 'info',
+          message: next
+            ? 'Two-factor authentication enabled for your account.'
+            : 'Two-factor authentication turned off for your account.',
+        })
+      } else {
+        setSecurityFeedback({
+          variant: 'danger',
+          message: result.message,
+        })
+      }
+    } finally {
+      setTogglingMfa(false)
     }
   }
 
@@ -314,10 +337,11 @@ function ProfileContent({
               <div className="flex items-center justify-end pt-2 border-t border-divider/60">
                 <button
                   type="submit"
-                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+                  disabled={savingProfile}
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 transition cursor-pointer"
                 >
                   <CheckCircleIcon className="h-4 w-4" />
-                  <span>Save Profile</span>
+                  <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
                 </button>
               </div>
             </div>
@@ -471,10 +495,11 @@ function ProfileContent({
               <div className="flex items-center justify-end pt-2 border-t border-divider/60">
                 <button
                   type="submit"
-                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+                  disabled={savingPassword}
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 transition cursor-pointer"
                 >
                   <LockIcon className="h-4 w-4" />
-                  <span>Update Password</span>
+                  <span>{savingPassword ? 'Updating...' : 'Update Password'}</span>
                 </button>
               </div>
             </div>
@@ -522,8 +547,9 @@ function ProfileContent({
                   role="switch"
                   aria-checked={Boolean(user.mfaEnabled)}
                   aria-label="Toggle two-factor authentication"
-                  onClick={handleToggleMfa}
-                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                  disabled={togglingMfa}
+                  onClick={() => void handleToggleMfa()}
+                  className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors disabled:opacity-50 cursor-pointer ${
                     user.mfaEnabled ? 'bg-primary' : 'bg-divider'
                   }`}
                 >
@@ -656,7 +682,7 @@ function ProfileContent({
 
                 <button
                   type="button"
-                  onClick={onSignOut}
+                  onClick={() => void onSignOut()}
                   className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200/80 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
                 >
                   <LogOutIcon className="h-3.5 w-3.5" />
@@ -683,9 +709,9 @@ export function ProfilePage() {
     )
   }
 
-  const handleSignOut = () => {
-    logout()
-    navigate('/')
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/', { replace: true })
   }
 
   return (

@@ -11,7 +11,7 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
   const memory = () => { const data = new Map(); return { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) } }
   try {
     const load = (path) => server.ssrLoadModule(`/src/${path}`)
-    const [{ createActivityLock, demoUnlockError }, { completeSaleWithReceipt }, { DEFAULT_SYSTEM_SETTINGS }, { SessionLock }, { AuthContext }, { SettingsContext }, { AuthProvider }, { ProductFormPage }, { WorkspaceDataContext }] = await Promise.all([
+    const [{ createActivityLock, validateUnlockInput }, { completeSaleWithReceipt }, { DEFAULT_SYSTEM_SETTINGS }, { SessionLock }, { AuthContext }, { SettingsContext }, { AuthProvider }, { ProductFormPage }, { WorkspaceDataContext }] = await Promise.all([
       load('features/auth/lib/activityLock.ts'), load('features/sales/lib/completeSale.ts'), load('features/settings/context/settingsUtils.ts'),
       load('features/auth/components/SessionLock.tsx'), load('features/auth/context/authContextDef.ts'), load('features/settings/context/settingsContextDef.ts'),
       load('features/auth/context/AuthContext.tsx'), load('features/catalogue/pages/ProductFormPage.tsx'), load('app/context/workspaceDataDef.ts'),
@@ -50,9 +50,9 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
       assert.equal(lock.getSnapshot(), 'till')
       lock.activity()
       assert.equal(createActivityLock(options).getSnapshot(), 'till')
-      assert.equal(demoUnlockError('wrong', '', false), 'Use password123 to unlock this frontend demo.')
-      assert.ok(demoUnlockError('password123', '      ', true))
-      assert.equal(demoUnlockError('password123', '123456', true), null)
+      assert.ok(validateUnlockInput('', '', false))
+      assert.ok(validateUnlockInput('secret-pass', '      ', true))
+      assert.equal(validateUnlockInput('secret-pass', '123456', true), null)
       lock.unlock()
       assert.equal(lock.getSnapshot(), null)
       assert.equal(createActivityLock(options).getSnapshot(), null)
@@ -80,25 +80,37 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
       assert.match(html, /Till locked/)
       assert.match(html, /inert=""/)
       assert.match(html, /Saved basket/)
-      assert.match(html, /Demo verification code/)
+      assert.match(html, /Verification code/)
+      assert.ok(!/password123|Frontend demo/i.test(html))
       const disabled = render({ ...DEFAULT_SYSTEM_SETTINGS, posCheckout: { ...DEFAULT_SYSTEM_SETTINGS.posCheckout, idleLockMinutes: 0 } }, '/pos')
       assert.ok(!disabled.includes('Till locked'))
       storage.setItem(key, JSON.stringify({ lastActivity: Date.now() - 61 * 60_000, locked: null }))
       assert.match(render(DEFAULT_SYSTEM_SETTINGS, '/reports'), /Session locked/)
     })
-    await t.test('manager MFA policy changes login behavior and product defaults use configured threshold', async () => {
+    await t.test('API MFA login responses and session storage rememberMe work with product threshold defaults', async () => {
       globalThis.localStorage = memory(); globalThis.sessionStorage = memory()
-      globalThis.window = { localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage }
+      globalThis.window = { localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage, addEventListener() {}, removeEventListener() {} }
       let auth
       function Probe() { return h(AuthContext.Consumer, {}, (value) => { auth = value; return null }) }
-      const render = (enforce) => {
-        globalThis.localStorage.setItem('retail_pos_business_settings:biz_apex_01', JSON.stringify({ security: { enforceMfaForManagers: enforce } }))
-        return renderToStaticMarkup(h(AuthProvider, {}, h(Probe)))
+      const managerUser = {
+        id: 'usr_mgr',
+        email: 'manager@company.example',
+        fullName: 'Manager',
+        memberships: [{ businessId: 'biz_01', businessName: 'Store', currency: 'GHS', timezone: 'Africa/Accra', role: 'branch_manager', branches: [{ id: 'br_1', name: 'Main', code: 'M-1' }] }],
+      }
+      const render = (mfaRequired) => {
+        const mockApi = {
+          login: async () =>
+            mfaRequired
+              ? { mfaRequired: true, challengeId: 'chg_1', email: managerUser.email, role: 'branch_manager' }
+              : { user: managerUser, activeBusiness: managerUser.memberships[0], activeBranch: managerUser.memberships[0].branches[0], token: 'tok_mgr' },
+        }
+        return renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
       }
       render(true)
-      assert.equal((await auth.login('manager@retailpos.gh', 'password123')).mfaRequired, true)
+      assert.equal((await auth.login('manager@company.example', 'ValidPass1!')).mfaRequired, true)
       render(false)
-      const result = await auth.login('manager@retailpos.gh', 'password123', false)
+      const result = await auth.login('manager@company.example', 'ValidPass1!', false)
       assert.equal(result.success, true)
       assert.equal(result.mfaRequired, undefined)
       assert.ok(globalThis.sessionStorage.getItem('retail_pos_auth_session'))

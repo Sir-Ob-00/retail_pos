@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { ArrowRightIcon, BuildingIcon, StoreIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
@@ -25,20 +27,30 @@ function TenantWorkspace() {
     }
     return initial
   })
+  const [switchingBusinessId, setSwitchingBusinessId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const handleSelectBranch = (businessId: string, branchId: string) => {
     setSelectedBranches((prev) => ({ ...prev, [businessId]: branchId }))
   }
 
-  const handleLaunch = (membership: BusinessMembership) => {
-    const branchId = selectedBranches[membership.businessId]
-    setActiveTenant(membership.businessId, branchId)
-    navigate(landingPath(membership.role))
+  const handleLaunch = async (membership: BusinessMembership) => {
+    setError(null)
+    setSwitchingBusinessId(membership.businessId)
+    try {
+      const branchId = selectedBranches[membership.businessId]
+      await setActiveTenant(membership.businessId, branchId)
+      navigate(landingPath(membership.role), { replace: true })
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to switch workspace context. Please try again.'))
+    } finally {
+      setSwitchingBusinessId(null)
+    }
   }
 
-  const handleLogout = () => {
-    logout()
-    navigate('/')
+  const handleLogout = async () => {
+    await logout()
+    navigate('/', { replace: true })
   }
 
   return (
@@ -49,8 +61,8 @@ function TenantWorkspace() {
       topAction={
         <button
           type="button"
-          onClick={handleLogout}
-          className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline"
+          onClick={() => void handleLogout()}
+          className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline cursor-pointer"
         >
           Sign out
         </button>
@@ -62,9 +74,16 @@ function TenantWorkspace() {
       }
     >
       <div className="space-y-4">
+        {error && (
+          <Alert variant="danger" onDismiss={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+
         {availableMemberships.map((membership) => {
           const isCurrentActive = session?.activeBusiness.businessId === membership.businessId
           const activeBranchId = selectedBranches[membership.businessId] || membership.branches[0]?.id
+          const isBusy = switchingBusinessId === membership.businessId
 
           return (
             <div
@@ -139,8 +158,10 @@ function TenantWorkspace() {
                   variant={isCurrentActive ? 'primary' : 'secondary'}
                   size="md"
                   fullWidth
+                  isLoading={isBusy}
+                  disabled={switchingBusinessId !== null && !isBusy}
                   rightIcon={<ArrowRightIcon className="h-4 w-4" />}
-                  onClick={() => handleLaunch(membership)}
+                  onClick={() => void handleLaunch(membership)}
                 >
                   Enter {membership.businessName}
                 </Button>
