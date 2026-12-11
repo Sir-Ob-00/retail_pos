@@ -1,6 +1,7 @@
 export type UserRole =
   | 'platform_operator'
   | 'business_owner'
+  | 'sales_person'
   | 'branch_manager'
   | 'stockkeeper'
   | 'cashier'
@@ -26,6 +27,10 @@ export interface User {
   email: string
   fullName: string
   phone?: string
+  jobTitle?: string
+  bio?: string
+  avatarUrl?: string
+  passwordUpdatedAt?: string
   memberships: BusinessMembership[]
   mfaEnabled?: boolean
 }
@@ -35,11 +40,18 @@ export interface AuthSession {
   activeBusiness: BusinessMembership
   activeBranch?: BranchAssignment
   token: string
+  refreshToken?: string
+  expiresAt?: string
 }
 
 export interface LoginResult {
   success: boolean
-  mfaRequired?: boolean
   multipleTenants?: boolean
+  role?: UserRole
   error?: string
+}
+
+export interface AuthActionResult {
+  ok: boolean
+  message: string
 }

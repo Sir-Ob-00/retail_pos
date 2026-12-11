@@ -1,9 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
   AlertTriangleIcon,
   ArrowRightLeftIcon,
   CheckCircleIcon,
+  CheckIcon,
   PrinterIcon,
   ReceiptIcon,
   RefreshCwIcon,
@@ -20,47 +21,101 @@ export interface SaleDetailDrawerProps {
   onChangeView: (view: 'details' | 'receipt') => void
   currency: string
   canRefund: boolean
+  canRequestRefund?: boolean
   onClose: () => void
   onReprint: (sale: SaleRecord) => void
   onOpenRefund: (sale: SaleRecord) => void
   onApproveReview: (sale: SaleRecord) => void
+  onReportDispute?: (sale: SaleRecord, reason: string) => void
 }
 
-export function SaleDetailDrawer({
+function CopySvg({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg
+      fill="none"
+      viewBox="0 0 24 24"
+      strokeWidth={1.75}
+      stroke="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75"
+      />
+    </svg>
+  )
+}
+
+function formatRefundTimestamp(value: string, timezone?: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  try {
+    return parsed.toLocaleString('en-GB', {
+      timeZone: timezone || undefined,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })
+  } catch {
+    return parsed.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+  }
+}
+
+export function SaleDetailDrawer(props: SaleDetailDrawerProps) {
+  if (!props.sale) return null
+  return <SaleDetailDrawerBody key={props.sale.id} {...props} sale={props.sale} />
+}
+
+function SaleDetailDrawerBody({
   sale,
   activeView,
   onChangeView,
   currency,
   canRefund,
+  canRequestRefund = false,
   onClose,
   onReprint,
   onOpenRefund,
   onApproveReview,
-}: SaleDetailDrawerProps) {
+  onReportDispute,
+}: Omit<SaleDetailDrawerProps, 'sale'> & { sale: SaleRecord }) {
+  const [showDisputeForm, setShowDisputeForm] = useState(false)
+  const [disputeReason, setDisputeReason] = useState('')
+  const [copiedId, setCopiedId] = useState(false)
+
   useEffect(() => {
-    if (!sale) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [sale, onClose])
+  }, [onClose])
 
-  if (!sale) return null
+  const handleCopyId = async () => {
+    try {
+      await navigator.clipboard?.writeText(sale.id)
+      setCopiedId(true)
+      window.setTimeout(() => setCopiedId(false), 1800)
+    } catch {
+      // Clipboard unavailable in restricted contexts
+    }
+  }
 
   const totalRemainingQty = sale.lines.reduce(
     (sum, line) => sum + Math.max(0, line.quantity - line.refundedQty),
     0,
   )
   const netCollected = Math.max(0, sale.totalAmount - sale.refundedAmount)
-  const isRefundEligible = canRefund && sale.syncState === 'synced' && totalRemainingQty > 0
+  const isRefundEligible =
+    (canRefund || canRequestRefund) && sale.syncState === 'synced' && totalRemainingQty > 0
 
   const statusStyles: Record<SaleRecord['status'], string> = {
-    Confirmed: 'bg-emerald-100/90 text-emerald-800',
-    'Partially Refunded': 'bg-amber-100/90 text-amber-900',
-    Refunded: 'bg-rose-100/90 text-rose-800',
-    'Pending Sync': 'bg-sky-100/90 text-sky-800',
-    'Review Required': 'bg-orange-100/90 text-orange-900',
+    Confirmed: 'bg-emerald-50 text-emerald-800 border border-emerald-200/80',
+    'Partially Refunded': 'bg-amber-50 text-amber-900 border border-amber-200/80',
+    Refunded: 'bg-rose-50 text-rose-800 border border-rose-200/80',
+    'Pending Sync': 'bg-sky-50 text-sky-800 border border-sky-200/80',
+    'Review Required': 'bg-orange-50 text-orange-900 border border-orange-200/80',
   }
 
   return (
@@ -80,12 +135,28 @@ export function SaleDetailDrawer({
       {/* Slide-over Panel */}
       <div className="relative z-10 flex h-dvh w-full max-w-xl flex-col bg-surface shadow-2xl border-l border-divider">
         {/* Top Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-divider bg-selected/45 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-divider bg-selected/40 px-5 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-base sm:text-lg font-extrabold text-ink">
                 {sale.id}
               </span>
+              <button
+                type="button"
+                onClick={handleCopyId}
+                title={copiedId ? 'Copied receipt ID' : 'Copy receipt ID'}
+                aria-label={`Copy receipt ID ${sale.id}`}
+                className="inline-flex h-6.5 items-center gap-1 rounded-md border border-divider/80 bg-surface px-1.5 text-[11px] font-medium text-ink-muted hover:text-primary hover:border-primary/40 transition cursor-pointer"
+              >
+                {copiedId ? (
+                  <>
+                    <CheckIcon className="h-3 w-3 text-emerald-700" />
+                    <span className="text-emerald-700">Copied</span>
+                  </>
+                ) : (
+                  <CopySvg className="h-3.5 w-3.5" />
+                )}
+              </button>
               <span
                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusStyles[sale.status]}`}
               >
@@ -202,6 +273,16 @@ export function SaleDetailDrawer({
                     </span>
                   </div>
                 </div>
+
+                {(sale.customerName || sale.customerPhone) && (
+                  <div className="col-span-2 flex items-center justify-between gap-2 pb-2 border-b border-divider/50">
+                    <span className="text-ink-muted">Customer</span>
+                    <span className="font-semibold text-ink text-right">
+                      {sale.customerName || 'Walk-in'}
+                      {sale.customerPhone ? ` · ${sale.customerPhone}` : ''}
+                    </span>
+                  </div>
+                )}
 
                 <div>
                   <div className="text-ink-muted">Sync Status</div>
@@ -346,7 +427,8 @@ export function SaleDetailDrawer({
                           </span>
                         </div>
                         <div className="text-ink-muted">
-                          {ref.actorName} &middot; {ref.refundedAt}
+                          {ref.actorName} &middot;{' '}
+                          {formatRefundTimestamp(ref.refundedAt, sale.timezone)}
                         </div>
                         <div className="text-ink">Reason: {ref.reason}</div>
                         <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -389,18 +471,81 @@ export function SaleDetailDrawer({
           )}
         </div>
 
+        {/* Collapsible Dispute Form (only expanded on demand) */}
+        {onReportDispute && showDisputeForm && (
+          <div className="border-t border-amber-200/80 bg-amber-50/40 px-5 py-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="sale-dispute-reason"
+                className="text-xs font-bold text-amber-950"
+              >
+                Report Customer Dispute
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDisputeForm(false)
+                  setDisputeReason('')
+                }}
+                className="text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+            <textarea
+              id="sale-dispute-reason"
+              rows={2}
+              placeholder="Describe the customer dispute or payment claim..."
+              value={disputeReason}
+              onChange={(e) => setDisputeReason(e.target.value)}
+              className="w-full rounded-lg border border-divider bg-surface p-2.5 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={!disputeReason.trim()}
+                onClick={() => {
+                  onReportDispute(sale, disputeReason.trim())
+                  setDisputeReason('')
+                  setShowDisputeForm(false)
+                }}
+                className="h-8 rounded-lg bg-amber-700 px-3 text-xs font-semibold text-white hover:bg-amber-800 transition disabled:opacity-40 cursor-pointer"
+              >
+                Submit Dispute
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Sticky Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-divider bg-surface px-5 py-3.5">
-          <button
-            type="button"
-            onClick={() => onReprint(sale)}
-            className="inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg border border-divider bg-surface px-4 text-xs sm:text-sm font-semibold text-ink hover:bg-app hover:border-primary/40 transition cursor-pointer"
-          >
-            <PrinterIcon className="h-4 w-4 text-primary" />
-            <span>Reprint Receipt</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onReprint(sale)}
+              className="inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg border border-divider bg-surface px-3.5 text-xs sm:text-sm font-semibold text-ink hover:bg-app hover:border-primary/40 transition cursor-pointer"
+            >
+              <PrinterIcon className="h-4 w-4 text-primary" />
+              <span>Print Receipt</span>
+            </button>
 
-          {canRefund && totalRemainingQty > 0 && (
+            {onReportDispute && (
+              <button
+                type="button"
+                onClick={() => setShowDisputeForm((prev) => !prev)}
+                className={`inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg border px-3 text-xs font-semibold transition cursor-pointer ${
+                  showDisputeForm
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                    : 'border-divider bg-surface text-ink-muted hover:text-ink hover:bg-app'
+                }`}
+              >
+                <AlertTriangleIcon className="h-3.5 w-3.5" />
+                <span>Dispute</span>
+              </button>
+            )}
+          </div>
+
+          {(canRefund || canRequestRefund) && totalRemainingQty > 0 && (
             <button
               type="button"
               disabled={!isRefundEligible}
@@ -413,7 +558,9 @@ export function SaleDetailDrawer({
               className="inline-flex items-center justify-center gap-1.5 h-9.5 rounded-lg bg-rose-600 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-rose-700 transition disabled:opacity-45 cursor-pointer"
             >
               <ArrowRightLeftIcon className="h-4 w-4" />
-              <span>Issue Refund</span>
+              <span>
+                {canRequestRefund && !canRefund ? 'Request Refund' : 'Issue Refund'}
+              </span>
             </button>
           )}
         </div>

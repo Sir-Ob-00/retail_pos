@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { Input } from '../../../shared/ui/Input'
@@ -10,6 +11,7 @@ import {
   MailIcon,
   ShieldCheckIcon,
 } from '../../../shared/ui/icons'
+import { authApi, type AuthApi } from '../api/authApi'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter'
@@ -17,19 +19,27 @@ import { TotpInput } from '../components/TotpInput'
 
 type ResetStep = 'email' | 'otp' | 'new-password' | 'success'
 
-export function ForgotPasswordPage() {
+export interface ForgotPasswordPageProps {
+  initialToken?: string
+  api?: Pick<
+    AuthApi,
+    'requestPasswordReset' | 'verifyPasswordResetOtp' | 'confirmPasswordReset'
+  >
+}
+
+export function ForgotPasswordPage({ initialToken, api = authApi }: ForgotPasswordPageProps) {
   const navigate = useNavigate()
 
-  const [step, setStep] = useState<ResetStep>('email')
+  const [step, setStep] = useState<ResetStep>(initialToken ? 'new-password' : 'email')
   const [email, setEmail] = useState('')
   const [otp, setOtp] = useState('')
+  const [resetToken, setResetToken] = useState(initialToken || '')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [countdown, setCountdown] = useState(45)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Countdown timer for OTP resend
   useEffect(() => {
     if (step === 'otp' && countdown > 0) {
       const timer = setTimeout(() => setCountdown((prev) => prev - 1), 1000)
@@ -42,59 +52,70 @@ export function ForgotPasswordPage() {
     (_match, firstChars, middleChars) => `${firstChars}${'*'.repeat(middleChars.length)}`,
   )
 
-  // Step 1: Send OTP to email
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
 
-    if (!email.trim() || !email.includes('@')) {
+    const normalizedEmail = email.trim().toLowerCase()
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError('Please provide a valid work email address.')
       return
     }
 
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    setIsLoading(false)
-    setCountdown(45)
-    setOtp('')
-    setStep('otp')
+    try {
+      await api.requestPasswordReset(normalizedEmail)
+      setCountdown(45)
+      setOtp('')
+      setStep('otp')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to send verification code. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
-  // Step 2: Verify 6-digit OTP
   const handleVerifyOtp = async (codeToVerify?: string) => {
     setError(null)
-    const code = codeToVerify || otp
+    const code = (codeToVerify ?? otp).trim()
 
-    if (code.length !== 6) {
-      setError('Please enter the complete 6-digit one-time passcode.')
+    if (!/^\d{6}$/.test(code)) {
+      setError('Please enter a valid 6-digit verification code.')
       return
     }
 
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    setIsLoading(false)
-
-    // Demo rule: '123456' or any 6 digits in demo mode
-    if (code !== '123456' && isNaN(Number(code))) {
-      setError('Invalid OTP code. For demo testing, use 123456.')
-      return
+    try {
+      const result = await api.verifyPasswordResetOtp({
+        email: email.trim().toLowerCase(),
+        code,
+      })
+      if (result?.resetToken) {
+        setResetToken(result.resetToken)
+      }
+      setStep('new-password')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Invalid or expired verification code. Please try again.'))
+    } finally {
+      setIsLoading(false)
     }
-
-    setStep('new-password')
   }
 
-  // Resend OTP handler
   const handleResendOtp = async () => {
     if (countdown > 0) return
     setError(null)
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    setIsLoading(false)
-    setCountdown(45)
-    setOtp('')
+    try {
+      await api.requestPasswordReset(email.trim().toLowerCase())
+      setCountdown(45)
+      setOtp('')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to resend verification code. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
-  // Step 3: Set new password
   const handleSetNewPassword = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -110,15 +131,19 @@ export function ForgotPasswordPage() {
     }
 
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 650))
-    setIsLoading(false)
-    setStep('success')
-  }
-
-  const fillDemoOtp = () => {
-    setOtp('123456')
-    setError(null)
-    void handleVerifyOtp('123456')
+    try {
+      await api.confirmPasswordReset({
+        ...(email.trim() ? { email: email.trim().toLowerCase() } : {}),
+        ...(otp.trim() ? { code: otp.trim() } : {}),
+        ...(resetToken ? { token: resetToken } : {}),
+        newPassword: password,
+      })
+      setStep('success')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to reset your password. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -143,12 +168,14 @@ export function ForgotPasswordPage() {
       }
       subtitle={
         step === 'email'
-          ? 'Enter your work email address to receive a 6-digit one-time password (OTP).'
+          ? 'Enter your work email address to receive a 6-digit one-time verification code.'
           : step === 'otp'
-            ? `We sent a 6-digit verification code to ${maskedEmail || 'your email'}.`
+            ? `Enter the 6-digit verification code sent to ${maskedEmail || 'your email'}.`
             : step === 'new-password'
-              ? 'Your one-time code was verified. Set a new, strong password for your account.'
-              : 'Your credentials have been securely updated. You can now sign in with your new password.'
+              ? initialToken
+                ? 'Set a new, strong password for your account.'
+                : 'Your code was verified. Set a new, strong password for your account.'
+              : 'Your password has been updated. You can now sign in with your new credentials.'
       }
       topAction={
         <Link
@@ -160,19 +187,17 @@ export function ForgotPasswordPage() {
       }
       footer={
         <p>
-          Need assistance with your account credentials? Contact your business owner or platform administrator.
+          Need assistance with your account? Contact your business owner or workspace administrator.
         </p>
       }
     >
       {/* Step Progress Indicators */}
-      {step !== 'success' && (
+      {step !== 'success' && !initialToken && (
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <span
               className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                step === 'email'
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-emerald-100 text-emerald-800'
+                step === 'email' ? 'bg-primary text-on-primary' : 'bg-emerald-100 text-emerald-800'
               }`}
             >
               1
@@ -199,7 +224,7 @@ export function ForgotPasswordPage() {
                 step === 'otp' || step === 'new-password' ? 'text-ink' : 'text-ink-muted'
               }`}
             >
-              Enter OTP
+              Verify Code
             </span>
           </div>
 
@@ -208,9 +233,7 @@ export function ForgotPasswordPage() {
           <div className="flex items-center gap-1.5">
             <span
               className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-                step === 'new-password'
-                  ? 'bg-primary text-on-primary'
-                  : 'bg-divider text-ink-muted'
+                step === 'new-password' ? 'bg-primary text-on-primary' : 'bg-divider text-ink-muted'
               }`}
             >
               3
@@ -240,11 +263,11 @@ export function ForgotPasswordPage() {
             type="email"
             required
             autoComplete="email"
-            placeholder="e.g. kwame@apexretail.gh"
+            placeholder="name@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             leftIcon={<MailIcon className="h-4 w-4" />}
-            helperText="We will send a 6-digit one-time password (OTP) directly to this address."
+            helperText="We will send a 6-digit verification code to this address."
           />
 
           <Button
@@ -285,23 +308,24 @@ export function ForgotPasswordPage() {
               <button
                 type="button"
                 onClick={() => setStep('email')}
-                className="flex items-center gap-1 font-medium text-ink-muted hover:text-ink"
+                className="flex items-center gap-1 font-medium text-ink-muted hover:text-ink cursor-pointer"
               >
                 <ArrowLeftIcon className="h-3 w-3" />
                 <span>Change email</span>
               </button>
 
               {countdown > 0 ? (
-                <span className="text-ink-muted">
+                <span className="text-ink-muted tabular-nums">
                   Resend code in <strong className="font-semibold text-ink">{countdown}s</strong>
                 </span>
               ) : (
                 <button
                   type="button"
-                  onClick={handleResendOtp}
-                  className="font-semibold text-primary hover:underline focus:outline-none"
+                  onClick={() => void handleResendOtp()}
+                  disabled={isLoading}
+                  className="font-semibold text-primary hover:underline focus:outline-none cursor-pointer disabled:opacity-50"
                 >
-                  Resend OTP Code
+                  Resend Code
                 </button>
               )}
             </div>
@@ -315,22 +339,8 @@ export function ForgotPasswordPage() {
               disabled={otp.length !== 6}
               onClick={() => void handleVerifyOtp()}
             >
-              Verify OTP Code
+              Verify Code
             </Button>
-          </div>
-
-          {/* Development / Demo Testing Helper */}
-          <div className="rounded-xl border border-divider/80 bg-app/60 p-3 text-center">
-            <p className="text-xs text-ink-muted">
-              Testing in development mode?
-            </p>
-            <button
-              type="button"
-              onClick={fillDemoOtp}
-              className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-surface border border-divider px-3 py-1 text-xs font-semibold text-primary hover:border-primary hover:bg-selected/40 transition shadow-xs"
-            >
-              Fill Demo OTP (123456)
-            </button>
           </div>
         </div>
       )}
@@ -342,6 +352,7 @@ export function ForgotPasswordPage() {
             <PasswordField
               label="New Password"
               required
+              autoComplete="new-password"
               placeholder="Create a strong password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -352,6 +363,7 @@ export function ForgotPasswordPage() {
           <PasswordField
             label="Confirm New Password"
             required
+            autoComplete="new-password"
             placeholder="Re-enter your new password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
@@ -381,15 +393,11 @@ export function ForgotPasswordPage() {
           </div>
 
           <p className="text-sm text-ink-muted">
-            All active sessions on other browsers have been safely invalidated. You can now access your account with your new password.
+            Your password has been updated securely. Sign in using your new password to access your
+            workspace.
           </p>
 
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            onClick={() => navigate('/')}
-          >
+          <Button variant="primary" size="lg" fullWidth onClick={() => navigate('/')}>
             Sign In to Workspace
           </Button>
         </div>

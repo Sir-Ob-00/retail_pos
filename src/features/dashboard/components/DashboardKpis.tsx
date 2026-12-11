@@ -1,232 +1,264 @@
-import {
-  ArrowRightLeftIcon,
-  CheckCircleIcon,
-  PackageIcon,
-  ReceiptIcon,
-  StoreIcon,
-  TrendingDownIcon,
-  TrendingUpIcon,
-} from '../../../shared/ui/icons'
+import { Link } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
+import { inRange, safeBusinessDate } from '../../demo/lib/reporting'
+import { formatMoney } from '../../sales/data/mockSales'
+import { matchesCanonicalBranch } from '../lib/dashboardHelpers'
 import type { DatePreset } from './DashboardFilterBar'
 
 export interface DashboardKpisProps {
   currency: string
   selectedBranchId: string
   datePreset: DatePreset
+  customStartDate?: string
+  customEndDate?: string
+  report?: DemoReportResult
 }
 
-export function DashboardKpis({
+function formatPctDelta(
+  current: number,
+  previous: number,
+): { label: string; positive: boolean } | null {
+  if (previous <= 0 && current <= 0) return null
+  if (previous <= 0) return { label: 'New vs prev', positive: true }
+  const pct = ((current - previous) / previous) * 100
+  if (Math.abs(pct) < 0.1) return { label: '0% vs prev', positive: true }
+  const sign = pct > 0 ? '+' : ''
+  return { label: `${sign}${pct.toFixed(1)}% vs prev`, positive: pct >= 0 }
+}
+
+function DashboardKpisContent({
   currency,
   selectedBranchId,
-  datePreset,
-}: DashboardKpisProps) {
-  // Multipliers based on date preset
-  const dateMultiplier = {
-    today: 1,
-    yesterday: 0.88,
-    '7days': 4.25,
-    mtd: 12.8,
-    '30days': 16.5,
-    custom: 3.5,
-  }[datePreset]
+  report,
+}: {
+  currency: string
+  selectedBranchId: string
+  report: DemoReportResult
+}) {
+  const { totals, sales, refunds, state, range, timezone, previous } = report
+  const { deliveries = [], expenses = [] } = useWorkspaceData()
 
-  // Branch multipliers
-  const branchMultiplier =
-    selectedBranchId === 'all'
-      ? 1
-      : selectedBranchId === 'br_osu'
-        ? 0.65
-        : 0.35
+  // Map latest known unit cost per product from posted deliveries (fallback to 76% of selling price)
+  const unitCostByProduct = new Map<string, number>()
+  for (const delivery of deliveries) {
+    for (const line of delivery.lines) {
+      if (!unitCostByProduct.has(line.productId)) {
+        unitCostByProduct.set(line.productId, line.unitCost)
+      }
+    }
+  }
 
-  // 1. Revenue & Turnover
-  const grossRevenue = 14850 * dateMultiplier * branchMultiplier
-  const baseTransactions = Math.round(148 * dateMultiplier * branchMultiplier)
-  const returnsDiscounts = grossRevenue * 0.028 // 2.8% refund & promo discount rate
-  const netRevenue = grossRevenue - returnsDiscounts
+  // Compute COGS for net units sold (sold minus refunded qty)
+  let totalItemsSold = 0
+  let totalCogs = 0
+  for (const sale of sales) {
+    for (const line of sale.lines) {
+      const netQty = Math.max(0, line.quantity - line.refundedQty)
+      totalItemsSold += netQty
+      const unitCost = unitCostByProduct.get(line.productId) ?? line.unitPrice * 0.76
+      totalCogs += netQty * unitCost
+    }
+  }
 
-  // 2. Cost of Goods Sold (COGS)
-  const cogs = netRevenue * 0.614 // 61.4% procurement cost
-  const grossProfit = netRevenue - cogs
+  // Damaged refund write-offs are direct inventory loss
+  const damagedLoss = refunds.reduce(
+    (sum, r) => (r.refund.disposition === 'damaged' ? sum + r.refund.totalRefunded : sum),
+    0,
+  )
 
-  // 3. Operating Expenses (OPEX)
-  const utilitiesExpense = 450 * dateMultiplier * branchMultiplier
-  const staffWagesExpense = 650 * dateMultiplier * branchMultiplier
-  const suppliesExpense = 150 * dateMultiplier * branchMultiplier
-  const totalOpex = utilitiesExpense + staffWagesExpense + suppliesExpense
+  // Filter expenses accurately by canonical branch AND active report date range
+  const matchingExpenses = expenses.filter((e) => {
+    if (!matchesCanonicalBranch(e.branchId, selectedBranchId)) return false
+    const expenseDay = safeBusinessDate(e.date, timezone)
+    return expenseDay ? inRange(expenseDay, range) : false
+  })
+  const operatingExpenses = matchingExpenses.reduce((sum, e) => sum + e.amount, 0)
 
-  // 4. Operating Losses & Shrinkage (Damages, Spoilage, Count Variance)
-  const damageWriteOffs = 95 * dateMultiplier * branchMultiplier
-  const spoilageLoss = 60 * dateMultiplier * branchMultiplier
-  const countVariance = 30 * dateMultiplier * branchMultiplier
-  const totalLosses = damageWriteOffs + spoilageLoss + countVariance
+  const grossProfit = totals.net - totalCogs - damagedLoss
+  const netProfit = grossProfit - operatingExpenses
+  const profitMargin = totals.net > 0 ? (netProfit / totals.net) * 100 : 0
+  const avgSale = sales.length > 0 ? totals.net / sales.length : 0
 
-  // 5. Net Profit
-  const netProfit = grossProfit - totalOpex - totalLosses
+  // Period-over-period comparisons
+  const netSalesDelta = formatPctDelta(totals.net, previous.totals.net)
+  const txDiff = sales.length - previous.sales.length
+  const txDelta =
+    sales.length === 0 && previous.sales.length === 0
+      ? null
+      : {
+          label: `${txDiff >= 0 ? '+' : ''}${txDiff} vs prev`,
+          positive: txDiff >= 0,
+        }
 
-  const formatMoney = (val: number) =>
-    val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  // Inventory metrics using canonical branch matching
+  const balances = state.balances.filter((b) => matchesCanonicalBranch(b.branchId, selectedBranchId))
+  const priceByProduct = new Map(state.products.map((p) => [p.id, p.price]))
+  const totalUnits = balances.reduce((sum, b) => sum + Math.max(0, b.onHand), 0)
+  const stockRetailValue = balances.reduce((sum, b) => {
+    const unitPrice = (b.productId ? priceByProduct.get(b.productId) : undefined) ?? 0
+    return sum + Math.max(0, b.onHand) * unitPrice
+  }, 0)
+  const lowStockCount = balances.filter(
+    (b) => b.initialized && b.onHand >= 0 && b.onHand <= b.reorder,
+  ).length
+  const negativeCount = balances.filter((b) => b.onHand < 0).length
+  const totalAlerts = lowStockCount + negativeCount
+
+  const metrics: {
+    label: string
+    value: string
+    sub: string
+    href: string
+    valueClass: string
+    delta?: { label: string; positive: boolean } | null
+  }[] = [
+    {
+      label: 'Gross Sales',
+      value: `${currency} ${formatMoney(totals.gross)}`,
+      sub:
+        totals.discount > 0
+          ? `Discounts ${currency} ${formatMoney(totals.discount)}`
+          : 'Before deductions',
+      href: '/sales',
+      valueClass: 'text-ink',
+    },
+    {
+      label: 'Net Sales',
+      value: `${currency} ${formatMoney(totals.net)}`,
+      sub: `Avg ${currency} ${formatMoney(avgSale)} / sale`,
+      href: '/sales',
+      valueClass: 'text-primary',
+      delta: netSalesDelta,
+    },
+    {
+      label: 'Net Profit',
+      value: `${currency} ${formatMoney(netProfit)}`,
+      sub: `Gross ${currency} ${formatMoney(grossProfit)} · ${profitMargin.toFixed(1)}%`,
+      href: '/reports',
+      valueClass:
+        netProfit > 0 ? 'text-emerald-700' : netProfit < 0 ? 'text-rose-700' : 'text-ink',
+    },
+    {
+      label: 'Expenses',
+      value: `${currency} ${formatMoney(operatingExpenses)}`,
+      sub:
+        matchingExpenses.length === 0
+          ? 'No bills in this period'
+          : `${matchingExpenses.length} ${matchingExpenses.length === 1 ? 'bill' : 'bills'} in period`,
+      href: '/expenses',
+      valueClass: operatingExpenses > 0 ? 'text-amber-800' : 'text-ink',
+    },
+    {
+      label: 'Refunds',
+      value: `${currency} ${formatMoney(totals.refunds)}`,
+      sub:
+        refunds.length === 0
+          ? 'No refunds issued'
+          : `${refunds.length} refund${refunds.length > 1 ? 's' : ''}${
+              damagedLoss > 0 ? ` · ${currency} ${formatMoney(damagedLoss)} damaged` : ''
+            }`,
+      href: '/sales',
+      valueClass: totals.refunds > 0 ? 'text-rose-700' : 'text-ink',
+    },
+    {
+      label: 'Transactions',
+      value: String(sales.length),
+      sub: `${totalItemsSold} ${totalItemsSold === 1 ? 'unit' : 'units'} · Tax ${currency} ${formatMoney(totals.tax)}`,
+      href: '/sales',
+      valueClass: 'text-ink',
+      delta: txDelta,
+    },
+    {
+      label: 'Stock Value',
+      value: `${currency} ${formatMoney(stockRetailValue)}`,
+      sub: `${totalUnits.toLocaleString()} units on hand`,
+      href: '/inventory',
+      valueClass: 'text-ink',
+    },
+    {
+      label: 'Stock Alerts',
+      value: String(totalAlerts),
+      sub:
+        totalAlerts === 0
+          ? 'All stock healthy'
+          : [
+              lowStockCount > 0 ? `${lowStockCount} low` : null,
+              negativeCount > 0 ? `${negativeCount} negative` : null,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+      href: '/inventory',
+      valueClass:
+        negativeCount > 0
+          ? 'text-rose-700'
+          : lowStockCount > 0
+            ? 'text-amber-800'
+            : 'text-emerald-700',
+    },
+  ]
 
   return (
-    <div className="space-y-2.5">
-      {/* ROW 1: Gross Sales, Returns, Cost of Goods & Gross Profit */}
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        {/* Card 1: Gross Revenue */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-emerald-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Gross Revenue
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50/90 border border-emerald-200/80 text-emerald-700">
-              <ReceiptIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
+    <section aria-label="Key performance metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {metrics.map((metric) => (
+        <Link
+          key={metric.label}
+          to={metric.href}
+          className="group rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0 hover:border-primary/40 transition-colors"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs sm:text-sm font-bold text-black truncate">{metric.label}</p>
+            {metric.delta && (
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                  metric.delta.positive
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200/80'
+                }`}
+              >
+                {metric.delta.label}
+              </span>
+            )}
           </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(grossRevenue)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 2: Returns & Refunds */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-amber-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Refunds
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50/90 border border-amber-200/80 text-amber-700">
-              <ArrowRightLeftIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">-{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(returnsDiscounts)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Cost of Goods (COGS) */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-blue-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Cost of Goods
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50/90 border border-blue-200/80 text-blue-700">
-              <PackageIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(cogs)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: Gross Profit */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-teal-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Gross Profit
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50/90 border border-teal-200/80 text-teal-700">
-              <TrendingUpIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(grossProfit)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ROW 2: Operating Expenses, Losses, Net Profit & Total Sales */}
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        {/* Card 5: Operating Expenses (OPEX) */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-violet-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Expenses
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50/90 border border-violet-200/80 text-violet-700">
-              <StoreIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">-{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(totalOpex)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 6: Shrinkage & Losses */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-rose-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Losses
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-rose-50/90 border border-rose-200/80 text-rose-700">
-              <TrendingDownIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">-{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(totalLosses)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 7: Net Profit (Bottom-Line Takeaway) */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-primary bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] ring-1 ring-primary/20 min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug text-ink">
-              Net Profit
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-selected border border-primary/30 text-primary">
-              <CheckCircleIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(netProfit)}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 8: Total Sales */}
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-indigo-500 bg-surface p-3 sm:p-4 xl:p-5 shadow-2xs hover:shadow-xs transition flex flex-col justify-between min-h-[96px] sm:min-h-[110px] xl:min-h-[115px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm leading-snug">
-              Total Sales
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50/90 border border-indigo-200/80 text-indigo-700">
-              <ReceiptIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums">
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {baseTransactions.toLocaleString()}
-            </span>
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">Sales</span>
-          </div>
-        </div>
-      </div>
-    </div>
+          <p
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold tracking-tight leading-tight tabular-nums truncate ${metric.valueClass}`}
+          >
+            {metric.value}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted tabular-nums truncate">{metric.sub}</p>
+        </Link>
+      ))}
+    </section>
   )
+}
+
+function DashboardKpisAuto(props: DashboardKpisProps) {
+  const report = useDemoReport(
+    props.selectedBranchId,
+    props.datePreset,
+    props.customStartDate,
+    props.customEndDate,
+  )
+  return (
+    <DashboardKpisContent
+      currency={props.currency}
+      selectedBranchId={props.selectedBranchId}
+      report={report}
+    />
+  )
+}
+
+export function DashboardKpis(props: DashboardKpisProps) {
+  if (props.report) {
+    return (
+      <DashboardKpisContent
+        currency={props.currency}
+        selectedBranchId={props.selectedBranchId}
+        report={props.report}
+      />
+    )
+  }
+  return <DashboardKpisAuto {...props} />
 }
 
 export default DashboardKpis

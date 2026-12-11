@@ -1,845 +1,938 @@
-import { useMemo, useState } from 'react'
-import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import type { CatalogueItem, CategoryType } from '../../../app/context/workspaceDataDef'
+import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
-  AlertTriangleIcon,
-  CheckCircleIcon,
   DownloadIcon,
-  PackageIcon,
+  EyeIcon,
   PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
   SlidersIcon,
+  TagIcon,
+  TrashIcon,
   XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { INITIAL_POS_PRODUCTS } from '../../sales/data/posCatalog'
+import { can } from '../../auth/lib/permissions'
 import { formatMoney } from '../../sales/data/mockSales'
 
-type CategoryType = 'Laptops' | 'Desktops' | 'Monitors' | 'Accessories'
 type CatalogueTab = 'all' | 'active' | 'low' | 'retired'
+type CatalogueSortBy = 'recent' | 'name' | 'price_desc' | 'price_asc' | 'stock_asc'
+type CatalogueViewMode = 'cards' | 'list'
 
-interface CatalogueItem {
-  id: string
-  name: string
-  sku: string
-  barcode: string
-  category: CategoryType
-  price: number
-  branchOverridePrice?: number
-  stock: number
-  reorderThreshold: number
-  trackStock: boolean
-  status: 'Active' | 'Retired'
-  image: string
+function GridSvg({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" aria-hidden="true" className={className}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" />
+    </svg>
+  )
 }
 
-const INITIAL_CATALOGUE: CatalogueItem[] = INITIAL_POS_PRODUCTS.map((p, idx) => ({
-  id: p.id,
-  name: p.name,
-  sku: p.sku,
-  barcode: p.barcode,
-  category: p.category,
-  price: p.price,
-  branchOverridePrice: idx === 0 ? 18900 : idx === 4 ? 10100 : undefined,
-  stock: p.stock,
-  reorderThreshold: p.category === 'Accessories' ? 10 : 5,
-  trackStock: true,
-  status: 'Active',
-  image: p.image,
-}))
+function ListSvg({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" aria-hidden="true" className={className}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM3.75 12h.007v.008H3.75V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm-.375 5.25h.007v.008H3.75v-.008Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
+    </svg>
+  )
+}
 
-const IMAGE_CHOICES: { label: string; src: string }[] = [
-  { label: 'MacBook Pro', src: PRODUCT_IMAGES.macbook },
-  { label: 'Dell XPS', src: PRODUCT_IMAGES.dellXps },
-  { label: 'ThinkPad', src: PRODUCT_IMAGES.thinkpad },
-  { label: 'HP EliteBook', src: PRODUCT_IMAGES.hpElitebook },
-  { label: 'Desktop Tower', src: PRODUCT_IMAGES.dellOptiplex },
-  { label: 'Gaming PC', src: PRODUCT_IMAGES.gamingPc },
-  { label: 'iMac 24"', src: PRODUCT_IMAGES.imac },
-  { label: 'Mini PC', src: PRODUCT_IMAGES.miniPc },
-  { label: '4K Monitor', src: PRODUCT_IMAGES.monitor4k },
-  { label: 'UltraWide', src: PRODUCT_IMAGES.monitorUltrawide },
-  { label: 'NVMe SSD', src: PRODUCT_IMAGES.nvmeSsd },
-  { label: 'Keyboard', src: PRODUCT_IMAGES.keyboard },
-  { label: 'Wireless Mouse', src: PRODUCT_IMAGES.mouse },
-  { label: 'Wi-Fi Router', src: PRODUCT_IMAGES.wifiRouter },
-]
+function PencilSvg({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" aria-hidden="true" className={className}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />
+    </svg>
+  )
+}
 
-const SAMPLE_CSV_PREVIEW = [
-  { sku: 'SKU-LPT-MBP14', barcode: '8901001001', name: 'MacBook Pro 14" M3', price: 18500, action: 'Update' as const, error: null },
-  { sku: 'SKU-LPT-ASUSG14', barcode: '8901001009', name: 'ASUS ROG Zephyrus G14', price: 16800, action: 'Create' as const, error: null },
-  { sku: 'SKU-MON-SAM32', barcode: '8901003001', name: 'Samsung 32" Smart Monitor', price: 4200, action: 'Error' as const, error: 'Duplicate barcode (8901003001)' },
-]
-
-let prodSeq = 100
+function ArchiveSvg({ className = 'h-4 w-4' }: { className?: string }) {
+  return (
+    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.75} stroke="currentColor" aria-hidden="true" className={className}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5m8.25 3v6.75m0 0-3-3m3 3 3-3M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z" />
+    </svg>
+  )
+}
 
 export function CataloguePage() {
-  const { session } = useAuth()
-  const currency = session?.activeBusiness.currency || 'GHS'
+  const location = useLocation()
+  const navigate = useNavigate()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
-  const [items, setItems] = useState<CatalogueItem[]>(INITIAL_CATALOGUE)
-  const [categoryFilter, setCategoryFilter] = useState<'all' | CategoryType>('all')
+  const { session } = useAuth()
+  const {
+    catalogue,
+    catalogueCategories,
+    toggleProductStatus,
+    deleteProduct,
+  } = useWorkspaceData()
+
+  const currency = session?.activeBusiness.currency || 'GHS'
+  const canWrite = can(session?.activeBusiness.role, 'catalogue.write')
+  const canExport = can(session?.activeBusiness.role, 'export')
+
+  const [viewMode, setViewMode] = useState<CatalogueViewMode>('cards')
+  const urlCategory = new URLSearchParams(location.search).get('category')
+  const [categorySelection, setCategoryFilter] = useState<'all' | CategoryType>(
+    () => urlCategory || 'all',
+  )
+  const categoryFilter =
+    categorySelection === 'all' ||
+    catalogue.some((p) => p.category === categorySelection) ||
+    catalogueCategories.some((c) => c.name === categorySelection)
+      ? categorySelection
+      : 'all'
   const [activeTab, setActiveTab] = useState<CatalogueTab>('all')
+  const [sortBy, setSortBy] = useState<CatalogueSortBy>('recent')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize, setPageSize] = useState(5)
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'info'; message: string } | null>(
-    null,
-  )
+  const [pageSize, setPageSize] = useState(9)
+  const [deleteTarget, setDeleteTarget] = useState<CatalogueItem | null>(null)
+  const [feedback, setFeedback] = useState<{
+    variant: 'success' | 'info' | 'warning'
+    message: string
+  } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
-  // Add/Edit Product Modal
-  const [modalOpen, setModalOpen] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [formName, setFormName] = useState('')
-  const [formSku, setFormSku] = useState('')
-  const [formBarcode, setFormBarcode] = useState('')
-  const [formCategory, setFormCategory] = useState<CategoryType>('Laptops')
-  const [formPrice, setFormPrice] = useState('')
-  const [formReorder, setFormReorder] = useState('5')
-  const [formStock, setFormStock] = useState('10')
-  const [formImage, setFormImage] = useState<string>(PRODUCT_IMAGES.macbook)
-  const [formError, setFormError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!deleteTarget) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDeleteTarget(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [deleteTarget])
 
-  // CSV Import Preview Modal
-  const [showCsvModal, setShowCsvModal] = useState(false)
+  const isLowStock = (item: CatalogueItem) =>
+    item.status === 'Active' && item.trackStock && item.stock <= item.reorderThreshold
 
   const baseFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    return items.filter((item) => {
+    return catalogue.filter((item) => {
       if (categoryFilter !== 'all' && item.category !== categoryFilter) return false
       if (!q) return true
       return (
         item.name.toLowerCase().includes(q) ||
         item.sku.toLowerCase().includes(q) ||
-        item.barcode.toLowerCase().includes(q)
+        item.barcode.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
       )
     })
-  }, [items, categoryFilter, searchQuery])
+  }, [catalogue, categoryFilter, searchQuery])
 
   const counts = useMemo(() => {
     const active = baseFiltered.filter((i) => i.status === 'Active').length
-    const low = baseFiltered.filter(
-      (i) => i.status === 'Active' && i.stock <= i.reorderThreshold,
-    ).length
+    const low = baseFiltered.filter((i) => isLowStock(i)).length
     const retired = baseFiltered.filter((i) => i.status === 'Retired').length
     return { all: baseFiltered.length, active, low, retired }
   }, [baseFiltered])
 
   const visibleItems = useMemo(() => {
-    if (activeTab === 'active') return baseFiltered.filter((i) => i.status === 'Active')
-    if (activeTab === 'low') {
-      return baseFiltered.filter((i) => i.status === 'Active' && i.stock <= i.reorderThreshold)
-    }
-    if (activeTab === 'retired') return baseFiltered.filter((i) => i.status === 'Retired')
-    return baseFiltered
-  }, [baseFiltered, activeTab])
+    const tabbed =
+      activeTab === 'active'
+        ? baseFiltered.filter((i) => i.status === 'Active')
+        : activeTab === 'low'
+          ? baseFiltered.filter((i) => isLowStock(i))
+          : activeTab === 'retired'
+            ? baseFiltered.filter((i) => i.status === 'Retired')
+            : baseFiltered
+
+    if (sortBy === 'recent') return tabbed
+
+    return [...tabbed].sort((a, b) => {
+      if (sortBy === 'price_desc') return b.price - a.price
+      if (sortBy === 'price_asc') return a.price - b.price
+      if (sortBy === 'stock_asc') {
+        const aStock = a.trackStock ? a.stock : Number.POSITIVE_INFINITY
+        const bStock = b.trackStock ? b.stock : Number.POSITIVE_INFINITY
+        return aStock - bStock
+      }
+      return a.name.localeCompare(b.name)
+    })
+  }, [baseFiltered, activeTab, sortBy])
+
+  const hasFilters =
+    categoryFilter !== 'all' ||
+    activeTab !== 'all' ||
+    sortBy !== 'recent' ||
+    searchQuery.trim() !== ''
+
+  const resetFilters = () => {
+    setCategoryFilter('all')
+    setActiveTab('all')
+    setSortBy('recent')
+    setSearchQuery('')
+    setCurrentPage(1)
+  }
 
   const totalPages = Math.max(1, Math.ceil(visibleItems.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
   const paginatedItems = visibleItems.slice((safePage - 1) * pageSize, safePage * pageSize)
 
+  // Active tracked stock retail value
   const totalValue = useMemo(
-    () => items.reduce((sum, i) => sum + i.price * i.stock, 0),
-    [items],
+    () =>
+      catalogue
+        .filter((i) => i.status === 'Active' && i.trackStock)
+        .reduce((sum, i) => sum + i.price * Math.max(0, i.stock), 0),
+    [catalogue],
   )
-
-  const openCreateModal = () => {
-    setEditingId(null)
-    setFormName('')
-    setFormSku('')
-    setFormBarcode('')
-    setFormCategory('Laptops')
-    setFormPrice('')
-    setFormReorder('5')
-    setFormStock('10')
-    setFormImage(PRODUCT_IMAGES.macbook)
-    setFormError(null)
-    setModalOpen(true)
-  }
-
-  const openEditModal = (item: CatalogueItem) => {
-    setEditingId(item.id)
-    setFormName(item.name)
-    setFormSku(item.sku)
-    setFormBarcode(item.barcode)
-    setFormCategory(item.category)
-    setFormPrice(String(item.price))
-    setFormReorder(String(item.reorderThreshold))
-    setFormStock(String(item.stock))
-    setFormImage(item.image)
-    setFormError(null)
-    setModalOpen(true)
-  }
-
-  const handleSaveProduct = (e: React.FormEvent) => {
-    e.preventDefault()
-    const trimmedBarcode = formBarcode.trim()
-    const duplicate = items.find(
-      (i) => i.barcode === trimmedBarcode && i.id !== editingId,
-    )
-    if (duplicate) {
-      setFormError(`Barcode ${trimmedBarcode} is already assigned to ${duplicate.name}.`)
-      return
-    }
-
-    const priceNum = Number.parseFloat(formPrice) || 0
-    const reorderNum = Number.parseInt(formReorder, 10) || 5
-    const stockNum = Number.parseInt(formStock, 10) || 0
-
-    if (editingId) {
-      setItems((prev) =>
-        prev.map((i) =>
-          i.id === editingId
-            ? {
-                ...i,
-                name: formName.trim(),
-                sku: formSku.trim().toUpperCase(),
-                barcode: trimmedBarcode,
-                category: formCategory,
-                price: priceNum,
-                reorderThreshold: reorderNum,
-                stock: stockNum,
-                image: formImage,
-              }
-            : i,
-        ),
-      )
-      setFeedback({ variant: 'success', message: `Updated ${formName.trim()}.` })
-    } else {
-      prodSeq += 1
-      const created: CatalogueItem = {
-        id: `prod_custom_${prodSeq}`,
-        name: formName.trim(),
-        sku: formSku.trim().toUpperCase() || `SKU-HW-${prodSeq}`,
-        barcode: trimmedBarcode || `8901009${prodSeq}`,
-        category: formCategory,
-        price: priceNum,
-        stock: stockNum,
-        reorderThreshold: reorderNum,
-        trackStock: true,
-        status: 'Active',
-        image: formImage,
-      }
-      setItems((prev) => [created, ...prev])
-      setFeedback({ variant: 'success', message: `Added ${created.name} to catalogue.` })
-    }
-    setModalOpen(false)
-  }
+  const globalLowCount = useMemo(
+    () => catalogue.filter((i) => isLowStock(i)).length,
+    [catalogue],
+  )
+  const activeCategoriesCount = catalogueCategories.filter((o) => o.status === 'Active').length
 
   const handleToggleStatus = (item: CatalogueItem) => {
-    const next = item.status === 'Active' ? 'Retired' : 'Active'
-    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: next } : i)))
-    setFeedback({
-      variant: 'info',
-      message: `${item.name} marked as ${next}.`,
-    })
+    try {
+      const next = toggleProductStatus(item.id)
+      setFeedback({ variant: 'info', message: `${item.name} marked as ${next}.` })
+    } catch (cause) {
+      setFeedback({
+        variant: 'warning',
+        message: cause instanceof Error ? cause.message : 'Unable to change product status.',
+      })
+    }
   }
 
-  const handleApplyCsvImport = () => {
-    prodSeq += 1
-    const imported: CatalogueItem = {
-      id: `prod_csv_${prodSeq}`,
-      name: 'ASUS ROG Zephyrus G14',
-      sku: 'SKU-LPT-ASUSG14',
-      barcode: '8901001009',
-      category: 'Laptops',
-      price: 16800,
-      stock: 4,
-      reorderThreshold: 5,
-      trackStock: true,
-      status: 'Active',
-      image: PRODUCT_IMAGES.dellXps,
+  const handleConfirmDelete = () => {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    try {
+      deleteProduct(target.id)
+      setDeleteTarget(null)
+      setFeedback({
+        variant: 'success',
+        message: `Deleted "${target.name}" (${target.sku}) from catalogue.`,
+      })
+    } catch (cause) {
+      setDeleteTarget(null)
+      setFeedback({
+        variant: 'warning',
+        message: cause instanceof Error ? cause.message : 'Unable to delete product.',
+      })
     }
-    setItems((prev) => {
-      if (prev.some((p) => p.sku === imported.sku)) return prev
-      return [imported, ...prev]
-    })
-    setShowCsvModal(false)
+  }
+
+  const handleExportCsv = () => {
+    if (!canExport) return
+    downloadCsvFile(`catalogue_${new Date().toISOString().slice(0, 10)}.csv`, [
+      [
+        'Name',
+        'SKU',
+        'Barcode',
+        'Category',
+        'Unit',
+        `Price (${currency})`,
+        'Stock',
+        'Reorder Threshold',
+        'Track Stock',
+        'Status',
+      ],
+      ...visibleItems.map((i) => [
+        i.name,
+        i.sku,
+        i.barcode,
+        i.category,
+        i.unit || 'Each',
+        i.price,
+        i.trackStock ? i.stock : 'Service',
+        i.reorderThreshold,
+        i.trackStock ? 'Yes' : 'No',
+        i.status,
+      ]),
+    ])
     setFeedback({
       variant: 'success',
-      message: 'CSV import completed: 1 created, 1 updated, 1 duplicate barcode skipped.',
+      message: `Exported ${visibleItems.length} product${visibleItems.length === 1 ? '' : 's'} to CSV.`,
     })
   }
 
-  const tabTheme: Record<
-    CatalogueTab,
-    { card: string; headerBar: string; thead: string; row: string; activeTab: string; badge: string }
-  > = {
-    all: {
-      card: 'border-primary/20 bg-surface',
-      headerBar: 'bg-selected/55 border-primary/15',
-      thead: 'bg-selected/85 text-primary border-primary/15',
-      row: 'even:bg-selected/25 hover:bg-selected/55',
-      activeTab: 'bg-primary text-on-primary shadow-xs',
-      badge: 'bg-white/20 text-on-primary',
-    },
-    active: {
-      card: 'border-emerald-200/80 bg-surface',
-      headerBar: 'bg-emerald-50/75 border-emerald-200/60',
-      thead: 'bg-emerald-50 text-emerald-900 border-emerald-200/60',
-      row: 'even:bg-emerald-50/35 hover:bg-emerald-50/70',
-      activeTab: 'bg-emerald-600 text-white shadow-xs',
-      badge: 'bg-white/20 text-white',
-    },
-    low: {
-      card: 'border-amber-200/80 bg-surface',
-      headerBar: 'bg-amber-50/75 border-amber-200/60',
-      thead: 'bg-amber-50 text-amber-900 border-amber-200/60',
-      row: 'even:bg-amber-50/35 hover:bg-amber-50/70',
-      activeTab: 'bg-amber-600 text-white shadow-xs',
-      badge: 'bg-white/20 text-white',
-    },
-    retired: {
-      card: 'border-slate-200 bg-surface',
-      headerBar: 'bg-slate-100/75 border-slate-200/80',
-      thead: 'bg-slate-100 text-slate-700 border-slate-200/80',
-      row: 'even:bg-slate-50/70 hover:bg-slate-100/60',
-      activeTab: 'bg-slate-700 text-white shadow-xs',
-      badge: 'bg-white/20 text-white',
-    },
+  const statusPill = (status: CatalogueItem['status']) =>
+    status === 'Active'
+      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+      : 'bg-app text-ink-muted border border-divider'
+
+  const stockBadge = (item: CatalogueItem) => {
+    if (!item.trackStock) {
+      return {
+        label: 'Service',
+        cls: 'bg-sky-50 text-sky-800 border border-sky-200/80',
+      }
+    }
+    if (item.stock <= 0) {
+      return {
+        label: 'Out of stock',
+        cls: 'bg-rose-50 text-rose-800 border border-rose-200/80',
+      }
+    }
+    if (item.stock <= item.reorderThreshold) {
+      return {
+        label: `Low (${item.stock})`,
+        cls: 'bg-amber-50 text-amber-900 border border-amber-200/80',
+      }
+    }
+    return {
+      label: `${item.stock} in stock`,
+      cls: 'bg-emerald-50 text-emerald-800 border border-emerald-200/80',
+    }
   }
 
-  const theme = tabTheme[activeTab]
-
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-5 pb-10">
+      {/* Page Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
+            Product Catalogue
+          </h1>
+          <p className="text-xs text-ink-muted mt-0.5">
+            Manage retail products, branch prices, stock tracking, and selling categories
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            to="/catalogue/categories"
+            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:border-primary/40 hover:text-primary transition whitespace-nowrap"
+          >
+            <TagIcon className="h-3.5 w-3.5 text-ink-muted" />
+            <span>Categories</span>
+          </Link>
+          {canWrite && (
+            <Link
+              to="/catalogue/options"
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:border-primary/40 hover:text-primary transition whitespace-nowrap"
+            >
+              <SlidersIcon className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Units</span>
+            </Link>
+          )}
+          {canExport && (
+            <button
+              type="button"
+              disabled={visibleItems.length === 0}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:bg-app disabled:opacity-45 transition cursor-pointer whitespace-nowrap"
+            >
+              <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
+              <span>Export CSV</span>
+            </button>
+          )}
+          {canWrite && (
+            <>
+              <Link
+                to="/catalogue/import"
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs sm:text-sm font-medium text-ink hover:bg-app transition whitespace-nowrap"
+              >
+                <DownloadIcon className="h-3.5 w-3.5 text-ink-muted rotate-180" />
+                <span>Import CSV</span>
+              </Link>
+              <Link
+                to="/catalogue/new"
+                className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-3.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition whitespace-nowrap"
+              >
+                <PlusIcon className="h-4 w-4" />
+                <span>Add Product</span>
+              </Link>
+            </>
+          )}
+        </div>
+      </div>
+
       {feedback && (
-        <Alert
-          variant={feedback.variant}
-          onDismiss={() => setFeedback(null)}
-          className="shadow-2xs py-2.5 text-sm"
-        >
+        <Alert variant={feedback.variant} onDismiss={() => setFeedback(null)} className="text-sm">
           {feedback.message}
         </Alert>
       )}
 
-      {/* Simple Toolbar */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="relative flex items-center flex-1 sm:flex-none sm:w-44">
-            <select
-              aria-label="Filter by category"
-              value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value as 'all' | CategoryType)
-                setCurrentPage(1)
-              }}
-              className="h-9.5 sm:h-9 w-full appearance-none rounded-lg border border-divider/90 bg-surface pl-3 pr-7 text-xs sm:text-sm font-medium text-ink shadow-2xs focus:border-primary focus:outline-none cursor-pointer"
-            >
-              <option value="all">All Categories</option>
-              <option value="Laptops">Laptops</option>
-              <option value="Desktops">Desktops</option>
-              <option value="Monitors">Monitors</option>
-              <option value="Accessories">Accessories</option>
-            </select>
-            <svg
-              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-ink-muted"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowCsvModal(true)}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg border border-divider/90 bg-surface px-3.5 text-xs sm:text-sm font-medium text-ink shadow-2xs hover:border-primary/40 transition cursor-pointer whitespace-nowrap"
-          >
-            <DownloadIcon className="h-4 w-4 text-ink-muted rotate-180" />
-            <span>Import CSV</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-9.5 sm:h-9 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary shadow-2xs hover:bg-primary-hover transition cursor-pointer whitespace-nowrap"
-          >
-            <PlusIcon className="h-4 w-4" />
-            <span>Add Product</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-primary bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Products
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-selected border border-primary/25 text-primary">
-              <PackageIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink tabular-nums">
-            {items.length}
-          </span>
-        </div>
-
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-emerald-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Stock Value
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700">
-              <CheckCircleIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-            <span className="text-[11px] sm:text-xs text-ink-muted font-medium">{currency}</span>
-            <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink">
-              {formatMoney(totalValue)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-amber-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Low Stock
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 border border-amber-200/80 text-amber-700">
-              <AlertTriangleIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink tabular-nums">
-            {counts.low}
-          </span>
-        </div>
-
-        <div className="rounded-xl border border-divider/90 border-l-4 border-l-indigo-500 bg-surface p-3.5 sm:p-4 xl:p-5 shadow-2xs flex flex-col justify-between min-h-[92px] sm:min-h-[104px] min-w-0">
-          <div className="flex items-start justify-between gap-2 text-ink-muted mb-2">
-            <span className="font-bold uppercase tracking-wide text-[11px] sm:text-xs xl:text-sm">
-              Categories
-            </span>
-            <span className="flex h-7 w-7 xl:h-8 xl:w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 border border-indigo-200/80 text-indigo-700">
-              <SlidersIcon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
-            </span>
-          </div>
-          <span className="font-heading text-base sm:text-lg xl:text-xl font-bold text-ink tabular-nums">
-            4
-          </span>
-        </div>
-      </div>
-
-      {/* Dynamic-Tinted Catalogue Table */}
-      <div className={`rounded-xl border shadow-2xs overflow-hidden transition-colors ${theme.card}`}>
-        <div
-          className={`flex flex-col gap-2.5 border-b px-3 sm:px-4 py-3 xl:flex-row xl:items-center xl:justify-between transition-colors ${theme.headerBar}`}
+      {/* 4 Compact Uniform White Clickable KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {([
-              ['all', 'All', counts.all],
-              ['active', 'Active', counts.active],
-              ['low', 'Low Stock', counts.low],
-              ['retired', 'Retired', counts.retired],
-            ] as const).map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setActiveTab(key)
-                  setCurrentPage(1)
-                }}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  activeTab === key
-                    ? tabTheme[key].activeTab
-                    : 'bg-surface/80 text-ink-muted hover:bg-surface hover:text-ink border border-divider/60'
-                }`}
-              >
-                <span>{label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-                    activeTab === key ? tabTheme[key].badge : 'bg-app text-ink-muted'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            ))}
-          </div>
+          <p className="text-xs sm:text-sm font-bold text-black">Products</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
+            {catalogue.length}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Total catalogue items</p>
+        </button>
 
-          <div className="relative flex items-center w-full xl:w-60 shrink-0">
-            <SearchIcon className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-ink-muted" />
-            <input
-              type="text"
-              placeholder="Search products..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 sm:h-8.5 w-full rounded-lg border border-divider/80 bg-surface pl-8.5 pr-3 text-xs sm:text-sm text-ink placeholder:text-xs placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Mobile Cards */}
-        <div className="divide-y divide-divider/50 md:hidden">
-          {paginatedItems.map((item) => (
-            <div key={item.id} className={`p-3.5 space-y-2 ${theme.row}`}>
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <ThumbnailImage src={item.image} alt={item.name} className="h-10 w-10 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="font-semibold text-ink text-sm truncate">{item.name}</div>
-                    <div className="font-mono text-xs text-ink-muted mt-0.5">{item.sku}</div>
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="font-bold text-ink text-sm tabular-nums">
-                    {currency} {formatMoney(item.price)}
-                  </div>
-                  <div className="text-xs text-ink-muted">{item.stock} in stock</div>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-2 border-t border-divider/40 text-xs">
-                <span className="rounded bg-surface border border-divider/70 px-2 py-0.5 font-medium text-ink">
-                  {item.category}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(item)}
-                    className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink cursor-pointer"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(item)}
-                    className="rounded-lg border border-divider bg-surface px-2.5 py-1 font-semibold text-ink-muted cursor-pointer"
-                  >
-                    {item.status === 'Active' ? 'Retire' : 'Activate'}
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead>
-              <tr className={`border-b uppercase tracking-wider text-[11px] font-bold ${theme.thead}`}>
-                <th className="py-3 px-4 font-bold">Product</th>
-                <th className="py-3 px-3 font-bold">Category</th>
-                <th className="py-3 px-3 font-bold">Barcode</th>
-                <th className="py-3 px-3 font-bold text-right">Price ({currency})</th>
-                <th className="py-3 px-3 font-bold text-center">Stock</th>
-                <th className="py-3 px-3 font-bold text-right">Status</th>
-                <th className="py-3 px-4 font-bold text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/40">
-              {paginatedItems.map((item) => {
-                const isLow = item.stock <= item.reorderThreshold
-                return (
-                  <tr key={item.id} className={`transition-colors ${theme.row}`}>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <ThumbnailImage src={item.image} alt={item.name} className="h-9 w-9 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-ink text-sm truncate max-w-[200px]">
-                            {item.name}
-                          </div>
-                          <div className="font-mono text-xs text-ink-muted mt-0.5">{item.sku}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span className="rounded-md bg-surface border border-divider/70 px-2 py-0.5 text-xs font-medium text-ink">
-                        {item.category}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-xs text-ink-muted whitespace-nowrap">
-                      {item.barcode}
-                    </td>
-                    <td className="py-3 px-3 text-right tabular-nums whitespace-nowrap">
-                      <div className="font-bold text-ink text-sm">{formatMoney(item.price)}</div>
-                      {item.branchOverridePrice && (
-                        <div className="text-[11px] text-primary font-medium">
-                          Override: {formatMoney(item.branchOverridePrice)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${
-                          isLow
-                            ? 'bg-rose-100/90 text-rose-800'
-                            : 'bg-emerald-100/80 text-emerald-800'
-                        }`}
-                      >
-                        {item.stock}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          item.status === 'Active'
-                            ? 'bg-emerald-100/90 text-emerald-800'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            item.status === 'Active' ? 'bg-emerald-600' : 'bg-slate-500'
-                          }`}
-                        />
-                        {item.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(item)}
-                          className="h-8 rounded-lg border border-divider/80 bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-rose-700 transition cursor-pointer"
-                        >
-                          {item.status === 'Active' ? 'Retire' : 'Restore'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <TablePagination
-          currentPage={safePage}
-          totalItems={visibleItems.length}
-          pageSize={pageSize}
-          onPageChange={setCurrentPage}
-          onPageSizeChange={(s) => {
-            setPageSize(s)
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('active')
+            setSortBy('price_desc')
             setCurrentPage(1)
           }}
-          itemLabel="products"
-        />
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
+        >
+          <p className="text-xs sm:text-sm font-bold text-black">Stock Value</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
+            {currency} {formatMoney(totalValue)}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Active tracked inventory</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab((cur) => (cur === 'low' ? 'all' : 'low'))
+            setCurrentPage(1)
+          }}
+          className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
+        >
+          <p className="text-xs sm:text-sm font-bold text-black">Low Stock</p>
+          <p
+            className={`mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight tabular-nums ${
+              globalLowCount > 0 ? 'text-amber-800' : 'text-emerald-700'
+            }`}
+          >
+            {globalLowCount}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">At or below reorder point</p>
+        </button>
+
+        <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5">
+          <p className="text-xs sm:text-sm font-bold text-black">Categories</p>
+          <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
+            {activeCategoriesCount}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Active retail groups</p>
+        </div>
       </div>
 
-      {/* Add / Edit Product Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setModalOpen(false)} />
-          <form
-            onSubmit={handleSaveProduct}
-            className="relative z-10 flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-divider bg-surface shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">
-                {editingId ? 'Edit Product' : 'Add Product'}
-              </h2>
+      {/* Main Catalogue Container */}
+      <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+        {/* Underline Tabs + View Switcher + Filters */}
+        <div className="border-b border-divider px-4 pt-2 space-y-2.5">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  ['all', 'All', counts.all],
+                  ['active', 'Active', counts.active],
+                  ['low', 'Low Stock', counts.low],
+                  ['retired', 'Retired', counts.retired],
+                ] as const
+              ).map(([key, label, count]) => {
+                const active = activeTab === key
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(key)
+                      setCurrentPage(1)
+                    }}
+                    className={`relative flex items-center gap-1.5 pb-3 pt-1 text-xs sm:text-sm font-medium whitespace-nowrap transition cursor-pointer ${
+                      active ? 'text-ink font-semibold' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span
+                      className={`text-[11px] tabular-nums ${
+                        key === 'low' && count > 0
+                          ? 'font-semibold text-amber-800'
+                          : 'text-ink-muted'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                    {active && (
+                      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary rounded-full" />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Filter, Sort, Search & Card/List Toggle */}
+            <div className="flex flex-wrap items-center gap-2 pb-2.5 lg:pb-2">
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value as 'all' | CategoryType)
+                  setCurrentPage(1)
+                }}
+                className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
+              >
+                <option value="all">All Categories</option>
+                {[
+                  ...new Set([
+                    ...catalogueCategories.map((c) => c.name),
+                    ...catalogue.map((p) => p.category),
+                  ]),
+                ]
+                  .sort()
+                  .map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+              </select>
+
+              <select
+                aria-label="Sort products"
+                value={sortBy}
+                onChange={(e) => {
+                  setSortBy(e.target.value as CatalogueSortBy)
+                  setCurrentPage(1)
+                }}
+                className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
+              >
+                <option value="recent">Sort: Newest First</option>
+                <option value="name">Sort: Name A–Z</option>
+                <option value="price_desc">Sort: Price High–Low</option>
+                <option value="price_asc">Sort: Price Low–High</option>
+                <option value="stock_asc">Sort: Stock Low–High</option>
+              </select>
+
+              <div className="relative flex-1 sm:w-52 min-w-[160px]">
+                <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
+                <input
+                  type="text"
+                  placeholder="Search name, SKU, barcode..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value)
+                    setCurrentPage(1)
+                  }}
+                  className="h-8.5 w-full rounded-lg border border-divider bg-surface pl-8 pr-7 text-xs text-ink placeholder:text-ink-muted/70 focus:border-primary focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('')
+                      setCurrentPage(1)
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center rounded text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    <XIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="h-8.5 rounded-lg px-2 text-xs font-semibold text-primary hover:bg-selected/40 transition cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+
+              {/* Card / List Switcher */}
+              <div
+                role="group"
+                aria-label="Catalogue view mode"
+                className="inline-flex items-center rounded-lg border border-divider bg-app/50 p-0.5 h-8.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  title="Card view"
+                  aria-label="Card view"
+                  aria-pressed={viewMode === 'cards'}
+                  className={`flex h-7 w-7 items-center justify-center rounded-md transition cursor-pointer ${
+                    viewMode === 'cards'
+                      ? 'bg-primary text-on-primary shadow-2xs'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <GridSvg className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  title="List view"
+                  aria-label="List view"
+                  aria-pressed={viewMode === 'list'}
+                  className={`flex h-7 w-7 items-center justify-center rounded-md transition cursor-pointer ${
+                    viewMode === 'list'
+                      ? 'bg-primary text-on-primary shadow-2xs'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <ListSvg className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Empty State */}
+        {paginatedItems.length === 0 ? (
+          <div className="px-4 py-12 text-center space-y-2">
+            <p className="text-sm font-semibold text-ink">No products found</p>
+            <p className="text-xs text-ink-muted">
+              {hasFilters
+                ? 'Adjust your filters or search query to see matching products.'
+                : 'Add your first product or import a CSV to populate your catalogue.'}
+            </p>
+            {hasFilters ? (
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
+                onClick={resetFilters}
+                className="mt-1 inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-primary hover:bg-app cursor-pointer"
               >
-                <XIcon className="h-4.5 w-4.5" />
+                Reset Filters
+              </button>
+            ) : (
+              canWrite && (
+                <Link
+                  to="/catalogue/new"
+                  className="mt-1 inline-flex items-center gap-1.5 h-8.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  <span>Add Product</span>
+                </Link>
+              )
+            )}
+          </div>
+        ) : viewMode === 'cards' ? (
+          /* COMPACT 3-PER-ROW CARD VIEW */
+          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {paginatedItems.map((item) => {
+              const badge = stockBadge(item)
+              return (
+                <article
+                  key={item.id}
+                  className="group flex flex-col justify-between gap-2.5 rounded-xl border border-divider bg-surface p-3 hover:border-primary/40 transition-colors"
+                >
+                  {/* Essential Info Only: Photo + Name + Category/Unit + Price + Stock */}
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Link
+                      to={`/catalogue/${item.id}`}
+                      className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-divider/70 bg-app"
+                    >
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                      />
+                    </Link>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <Link
+                          to={`/catalogue/${item.id}`}
+                          className="min-w-0 font-heading text-sm font-bold text-ink hover:text-primary hover:underline truncate"
+                        >
+                          {item.name}
+                        </Link>
+                        <span
+                          className={`shrink-0 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums whitespace-nowrap ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-ink-muted truncate">
+                        {item.category} / {item.unit || 'Each'}
+                      </p>
+                      <p className="font-heading text-sm font-extrabold text-primary tabular-nums pt-0.5">
+                        {currency} {formatMoney(item.price)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Footer: Status + Actions */}
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider/60">
+                    <span
+                      className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusPill(
+                        item.status,
+                      )}`}
+                    >
+                      {item.status}
+                    </span>
+
+                    <div className="inline-flex items-center gap-1 shrink-0">
+                      <Link
+                        to={`/catalogue/${item.id}`}
+                        title={`View ${item.name}`}
+                        aria-label={`View ${item.name}`}
+                        className="flex h-7.5 w-7.5 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
+                      >
+                        <EyeIcon className="h-3.5 w-3.5" />
+                      </Link>
+
+                      {canWrite && (
+                        <>
+                          <Link
+                            to={`/catalogue/${item.id}/edit`}
+                            title={`Edit ${item.name}`}
+                            aria-label={`Edit ${item.name}`}
+                            className="flex h-7.5 w-7.5 items-center justify-center rounded-lg border border-indigo-200/80 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 transition"
+                          >
+                            <PencilSvg className="h-3.5 w-3.5" />
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(item)}
+                            title={item.status === 'Active' ? 'Retire product' : 'Restore product'}
+                            aria-label={
+                              item.status === 'Active'
+                                ? `Retire ${item.name}`
+                                : `Restore ${item.name}`
+                            }
+                            className={`flex h-7.5 w-7.5 items-center justify-center rounded-lg border transition cursor-pointer ${
+                              item.status === 'Active'
+                                ? 'border-amber-200/80 bg-amber-50 text-amber-800 hover:bg-amber-100 hover:border-amber-300'
+                                : 'border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300'
+                            }`}
+                          >
+                            {item.status === 'Active' ? (
+                              <ArchiveSvg className="h-3.5 w-3.5" />
+                            ) : (
+                              <RefreshCwIcon className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(item)}
+                            title={`Delete ${item.name}`}
+                            aria-label={`Delete ${item.name}`}
+                            className="flex h-7.5 w-7.5 items-center justify-center rounded-lg border border-rose-200/80 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition cursor-pointer"
+                          >
+                            <TrashIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              )
+            })}
+          </div>
+        ) : (
+          /* SIMPLIFIED LIST (TABLE) VIEW */
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[600px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  <th className="py-2.5 px-4">Product</th>
+                  <th className="py-2.5 px-3 text-right">Price ({currency})</th>
+                  <th className="py-2.5 px-3 text-center">Stock</th>
+                  <th className="py-2.5 px-3 text-center">Status</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-divider/60">
+                {paginatedItems.map((item) => {
+                  const badge = stockBadge(item)
+                  return (
+                    <tr
+                      key={item.id}
+                      onClick={() => navigate(`/catalogue/${item.id}`)}
+                      className="hover:bg-app/40 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3">
+                          <ThumbnailImage
+                            src={item.image}
+                            alt={item.name}
+                            className="h-9 w-9 shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-ink text-sm truncate max-w-[260px]">
+                              {item.name}
+                            </div>
+                            <div className="text-[11px] text-ink-muted mt-0.5">
+                              {item.category} / {item.unit || 'Each'}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-bold text-ink tabular-nums whitespace-nowrap">
+                        {formatMoney(item.price)}
+                      </td>
+
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${badge.cls}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(
+                            item.status,
+                          )}`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div
+                          className="inline-flex items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <Link
+                            to={`/catalogue/${item.id}`}
+                            title={`View ${item.name}`}
+                            aria-label={`View ${item.name}`}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
+                          >
+                            <EyeIcon className="h-4 w-4" />
+                          </Link>
+
+                          {canWrite && (
+                            <>
+                              <Link
+                                to={`/catalogue/${item.id}/edit`}
+                                title={`Edit ${item.name}`}
+                                aria-label={`Edit ${item.name}`}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border border-indigo-200/80 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 hover:border-indigo-300 transition"
+                              >
+                                <PencilSvg className="h-4 w-4" />
+                              </Link>
+
+                              <button
+                                type="button"
+                                onClick={() => handleToggleStatus(item)}
+                                title={
+                                  item.status === 'Active' ? 'Retire product' : 'Restore product'
+                                }
+                                aria-label={
+                                  item.status === 'Active'
+                                    ? `Retire ${item.name}`
+                                    : `Restore ${item.name}`
+                                }
+                                className={`flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                                  item.status === 'Active'
+                                    ? 'border-amber-200/80 bg-amber-50 text-amber-800 hover:bg-amber-100 hover:border-amber-300'
+                                    : 'border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300'
+                                }`}
+                              >
+                                {item.status === 'Active' ? (
+                                  <ArchiveSvg className="h-4 w-4" />
+                                ) : (
+                                  <RefreshCwIcon className="h-4 w-4" />
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(item)}
+                                title={`Delete ${item.name}`}
+                                aria-label={`Delete ${item.name}`}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200/80 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition cursor-pointer"
+                              >
+                                <TrashIcon className="h-4 w-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {visibleItems.length > pageSize && (
+          <TablePagination
+            currentPage={safePage}
+            totalItems={visibleItems.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(s) => {
+              setPageSize(s)
+              setCurrentPage(1)
+            }}
+            itemLabel="products"
+          />
+        )}
+      </section>
+
+      {/* Delete Confirmation Alert Dialog */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="delete-product-title"
+        >
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            onClick={() => setDeleteTarget(null)}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 w-full max-w-md rounded-2xl border border-divider bg-surface p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3
+                  id="delete-product-title"
+                  className="font-heading text-base font-bold text-black"
+                >
+                  Delete Product
+                </h3>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  This removes the item from Catalogue, Inventory, and POS.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Cancel delete"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted hover:bg-app cursor-pointer"
+              >
+                <XIcon className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {formError && <Alert variant="danger" className="py-2 text-xs">{formError}</Alert>}
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Product Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. MacBook Air 15 M3"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">SKU</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="SKU-LPT-MBA15"
-                    value={formSku}
-                    onChange={(e) => setFormSku(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 font-mono text-xs text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Barcode</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="8901001015"
-                    value={formBarcode}
-                    onChange={(e) => setFormBarcode(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 font-mono text-xs text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Category</label>
-                  <select
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value as CategoryType)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  >
-                    <option value="Laptops">Laptops</option>
-                    <option value="Desktops">Desktops</option>
-                    <option value="Monitors">Monitors</option>
-                    <option value="Accessories">Accessories</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">
-                    Selling Price ({currency})
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    step="1"
-                    value={formPrice}
-                    onChange={(e) => setFormPrice(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Opening Stock</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formStock}
-                    onChange={(e) => setFormStock(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Low-Stock Alert</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={formReorder}
-                    onChange={(e) => setFormReorder(e.target.value)}
-                    className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-ink mb-1.5">Product Photo</label>
-                <div className="grid grid-cols-7 gap-1.5">
-                  {IMAGE_CHOICES.map((img) => (
-                    <button
-                      key={img.src}
-                      type="button"
-                      onClick={() => setFormImage(img.src)}
-                      title={img.label}
-                      className={`overflow-hidden rounded-lg border-2 transition cursor-pointer ${
-                        formImage === img.src ? 'border-primary ring-2 ring-primary/25' : 'border-transparent'
-                      }`}
-                    >
-                      <img src={img.src} alt={img.label} className="h-10 w-full object-cover" />
-                    </button>
-                  ))}
-                </div>
+            <div className="rounded-xl border border-divider/80 bg-app/45 p-3.5 flex items-center gap-3">
+              <ThumbnailImage
+                src={deleteTarget.image}
+                alt={deleteTarget.name}
+                className="h-10 w-10 rounded-lg shrink-0"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-ink truncate">{deleteTarget.name}</p>
+                <p className="font-mono text-xs text-ink-muted">
+                  {deleteTarget.sku} &middot; {currency} {formatMoney(deleteTarget.price)}
+                </p>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-divider bg-app/30 px-5 py-3.5">
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Historical sales receipts that already include this product remain intact and
+              unaffected.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
-                className="h-9.5 rounded-lg border border-divider bg-surface px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
+                onClick={() => setDeleteTarget(null)}
+                className="h-9 rounded-lg border border-divider bg-surface px-4 text-xs sm:text-sm font-semibold text-ink hover:bg-app transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
-                type="submit"
-                className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-              >
-                {editingId ? 'Save Changes' : 'Add Product'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* CSV Import Preview Modal */}
-      {showCsvModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true">
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" onClick={() => setShowCsvModal(false)} />
-          <div className="relative z-10 w-full max-w-lg rounded-2xl border border-divider bg-surface shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-divider bg-selected/50 px-5 py-4">
-              <h2 className="font-heading text-base font-bold text-ink">CSV Import Preview</h2>
-              <button
                 type="button"
-                onClick={() => setShowCsvModal(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-black/5 cursor-pointer"
+                onClick={handleConfirmDelete}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-rose-700 transition cursor-pointer"
               >
-                <XIcon className="h-4.5 w-4.5" />
+                <TrashIcon className="h-3.5 w-3.5" />
+                <span>Delete Product</span>
               </button>
-            </div>
-
-            <div className="p-5 space-y-3">
-              <div className="divide-y divide-divider/60 rounded-xl border border-divider overflow-hidden text-xs">
-                {SAMPLE_CSV_PREVIEW.map((row) => (
-                  <div key={row.sku} className="flex items-center justify-between gap-2 p-3">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-ink truncate">{row.name}</div>
-                      <div className="font-mono text-ink-muted">{row.sku} &middot; {row.barcode}</div>
-                      {row.error && <div className="text-rose-700 font-medium mt-0.5">{row.error}</div>}
-                    </div>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 font-bold shrink-0 ${
-                        row.action === 'Create'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : row.action === 'Update'
-                            ? 'bg-indigo-100 text-indigo-800'
-                            : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {row.action}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCsvModal(false)}
-                  className="h-9.5 rounded-lg border border-divider px-4 text-sm font-semibold text-ink hover:bg-app cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleApplyCsvImport}
-                  className="h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover cursor-pointer"
-                >
-                  Import Valid Rows (2)
-                </button>
-              </div>
             </div>
           </div>
         </div>

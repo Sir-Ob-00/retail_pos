@@ -45,10 +45,14 @@ export function BranchSwitcher() {
     return null
   }
 
-  const handleSelectBranch = (branchId: string) => {
+  const handleSelectBranch = async (branchId: string) => {
     if (!activeBusiness) return
-    setActiveTenant(activeBusiness.businessId, branchId)
     setIsOpen(false)
+    try {
+      await setActiveTenant(activeBusiness.businessId, branchId)
+    } catch {
+      // Context switch error handled by caller/API boundary.
+    }
   }
 
   const hasMultipleBranches = branches.length > 1

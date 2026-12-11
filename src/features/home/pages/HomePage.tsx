@@ -1,233 +1,244 @@
-import { useState } from 'react'
-import { Link } from 'react-router'
-import { PRODUCT_IMAGES } from '../../../shared/lib/productImages'
+import { useMemo, useState } from 'react'
+import { Link, Navigate } from 'react-router'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
-import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
-import {
-  BoxesIcon,
-  CheckCircleIcon,
-  RefreshCwIcon,
-  StoreIcon,
-} from '../../../shared/ui/icons'
+import { AlertTriangleIcon, ShieldCheckIcon } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
+import type { BranchAssignment } from '../../auth/types'
+import { canonicalBranchId } from '../../branches/lib/archive'
 import {
   DashboardActivityTables,
   DashboardCharts,
+  DashboardCustomerSection,
   DashboardFilterBar,
   DashboardKpis,
   type DatePreset,
 } from '../../dashboard'
+import {
+  buildDashboardExportRows,
+  formatDateRangeSummary,
+  matchesCanonicalBranch,
+} from '../../dashboard/lib/dashboardHelpers'
+import { useDemoReport } from '../../demo/context/useDemoReport'
+import { dateRange, downloadCsv } from '../../demo/lib/reporting'
+import { RoleWorkspace } from '../../demo/pages/RoleWorkspace'
+
+const DEFAULT_DASHBOARD_PRESET: DatePreset = '7days'
 
 export default function HomePage() {
   const { session } = useAuth()
+  if (session?.activeBusiness.role === 'cashier') return <Navigate to="/pos" replace />
+  if (session && !can(session.activeBusiness.role, 'reports')) return <RoleWorkspace />
+  return <DashboardWorkspace key={session?.activeBusiness.businessId} />
+}
 
+function DashboardWorkspace() {
+  const { session } = useAuth()
+  const { branches: wsBranches = [], expenses = [], exceptions = [] } = useWorkspaceData()
   const activeBusiness = session?.activeBusiness
-  const branches = activeBusiness?.branches || []
+  const sessionBranches = activeBusiness?.branches
+  const role = activeBusiness?.role
   const currency = activeBusiness?.currency || 'GHS'
 
-  // Dashboard Filters State
+  // Live active shops for the filter dropdown (owners see all active workspace shops; managers see assigned active shops)
+  const branches: BranchAssignment[] = useMemo(() => {
+    const activeWs = wsBranches.filter((b) => b.status === 'Active')
+    if (activeWs.length === 0) return sessionBranches ?? []
+    const assigned = sessionBranches ?? []
+    const assignedCanonicals = new Set(assigned.map((b) => canonicalBranchId(b.id)))
+    const scoped =
+      role === 'business_owner' || role === 'platform_operator' || assigned.length === 0
+        ? activeWs
+        : activeWs.filter((b) => assignedCanonicals.has(canonicalBranchId(b.id)))
+    return scoped.map((b) => ({
+      id: canonicalBranchId(b.id),
+      name: b.name,
+      code: b.code,
+      isHeadquarters: b.isHeadquarters,
+    }))
+  }, [wsBranches, sessionBranches, role])
+
   const [selectedBranchId, setSelectedBranchId] = useState<string>('all')
-  const [datePreset, setDatePreset] = useState<DatePreset>('today')
-  const [isExporting, setIsExporting] = useState(false)
+  const [datePreset, setDatePreset] = useState<DatePreset>(DEFAULT_DASHBOARD_PRESET)
   const [exportNotice, setExportNotice] = useState<string | null>(null)
+  const initialRange = dateRange(DEFAULT_DASHBOARD_PRESET, activeBusiness?.timezone)
+  const [customStartDate, setCustomStartDate] = useState(initialRange.start)
+  const [customEndDate, setCustomEndDate] = useState(initialRange.end)
+  const [rangeError, setRangeError] = useState('')
 
-  // Handle Export CSV (R09 from spec)
-  const handleExportCsv = async () => {
-    setIsExporting(true)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    setIsExporting(false)
+  // Single report computation shared across every dashboard section
+  const report = useDemoReport(selectedBranchId, datePreset, customStartDate, customEndDate)
 
-    const branchLabel =
-      selectedBranchId === 'all'
-        ? 'Consolidated_All_Shops'
-        : branches.find((b) => b.id === selectedBranchId)?.code || 'Branch'
+  const exportRows = useMemo(
+    () => buildDashboardExportRows(report, expenses, selectedBranchId),
+    [report, expenses, selectedBranchId],
+  )
 
-    setExportNotice(
-      `Report exported: ${activeBusiness?.businessName.replace(/\s+/g, '_')}_${branchLabel}_${datePreset}.csv generated successfully.`,
+  const openExceptionsCount = useMemo(
+    () =>
+      exceptions.filter(
+        (e) =>
+          (e.status === 'Open' || e.status === 'Under Review') &&
+          (!e.branchId || matchesCanonicalBranch(e.branchId, selectedBranchId)),
+      ).length,
+    [exceptions, selectedBranchId],
+  )
+
+  const lowStockAlertCount = useMemo(
+    () =>
+      report.state.balances.filter(
+        (b) =>
+          b.initialized &&
+          b.onHand <= b.reorder &&
+          matchesCanonicalBranch(b.branchId, selectedBranchId),
+      ).length,
+    [report.state.balances, selectedBranchId],
+  )
+
+  const selectedShopName =
+    selectedBranchId === 'all'
+      ? 'All Shops'
+      : branches.find((b) => b.id === selectedBranchId)?.name || 'Selected Shop'
+  const periodLabel = formatDateRangeSummary(report.range.start, report.range.end)
+
+  const handleExportCsv = () => {
+    if (exportRows.length === 0) return
+    downloadCsv(
+      `dashboard_${selectedBranchId}_${report.range.start}_${report.range.end}.csv`,
+      exportRows,
     )
+    setExportNotice('Dashboard sales & expense summary exported to CSV.')
   }
 
-  // Low stock items summary
-  const lowStockItems = [
-    {
-      name: 'Dell OptiPlex 7010 PC',
-      sku: 'SKU-PC-OPT7010',
-      branch: 'Osu Flagship',
-      stock: 3,
-      reorder: 8,
-      image: PRODUCT_IMAGES.dellOptiplex,
-    },
-    {
-      name: 'MacBook Pro 14" M3',
-      sku: 'SKU-LPT-MBP14',
-      branch: 'East Legon',
-      stock: 2,
-      reorder: 6,
-      image: PRODUCT_IMAGES.macbook,
-    },
-    {
-      name: 'RTX 4070 Gaming PC',
-      sku: 'SKU-PC-RTX4070',
-      branch: 'Osu Flagship',
-      stock: 2,
-      reorder: 5,
-      image: PRODUCT_IMAGES.gamingPc,
-    },
-    {
-      name: 'Dell 27" 4K Monitor',
-      sku: 'SKU-MON-U2723',
-      branch: 'East Legon',
-      stock: 4,
-      reorder: 10,
-      image: PRODUCT_IMAGES.monitor4k,
-    },
-  ]
-
-  // Tills summary
-  const tillsList = [
-    { name: 'Osu Main Counter', code: 'OSU-TILL-01', branch: 'Osu Flagship', status: 'Online', lastSync: '30s ago', queue: 0 },
-    { name: 'Osu Express Desk', code: 'OSU-TILL-02', branch: 'Osu Flagship', status: 'Online', lastSync: '1m ago', queue: 0 },
-    { name: 'East Legon Checkout 1', code: 'EL-TILL-01', branch: 'East Legon', status: 'Online', lastSync: '45s ago', queue: 0 },
-    { name: 'East Legon Checkout 2', code: 'EL-TILL-02', branch: 'East Legon', status: 'Online', lastSync: '2m ago', queue: 0 },
-  ]
-
   return (
-    <div className="space-y-3.5 pb-8">
-      {/* CSV Export Notification Banner */}
-      {exportNotice && (
-        <Alert
-          variant="success"
-          onDismiss={() => setExportNotice(null)}
-          className="shadow-2xs py-2.5 text-sm"
-        >
-          {exportNotice}
-        </Alert>
-      )}
+    <div className="space-y-5 pb-10">
+      {/* Page Header */}
+      <div className="flex flex-col gap-1">
+        <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
+          Sales Dashboard
+        </h1>
+        <p className="text-xs text-ink-muted">
+          {selectedShopName}
+          {periodLabel ? ` · ${periodLabel}` : ''}
+        </p>
+      </div>
 
-      {/* Compact Interactive Date & Branch Filter Bar */}
+      {/* Filter & Action Toolbar */}
       <DashboardFilterBar
         branches={branches}
         selectedBranchId={selectedBranchId}
         onSelectBranch={setSelectedBranchId}
         datePreset={datePreset}
+        defaultDatePreset={DEFAULT_DASHBOARD_PRESET}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
         onSelectDatePreset={setDatePreset}
+        onResetFilters={() => setRangeError('')}
         onExportCsv={handleExportCsv}
-        isExporting={isExporting}
+        canExport={exportRows.length > 0}
+        onCustomDateChange={(start, end) => {
+          if (!start || !end || start > end) {
+            setRangeError('Select a valid start and end date.')
+            return
+          }
+          setRangeError('')
+          setCustomStartDate(start)
+          setCustomEndDate(end)
+        }}
       />
 
-      {/* Compact Real-Time KPIs & Trend Statistics */}
+      {rangeError && (
+        <Alert variant="danger" onDismiss={() => setRangeError('')} className="text-sm">
+          {rangeError}
+        </Alert>
+      )}
+      {exportNotice && (
+        <Alert variant="success" onDismiss={() => setExportNotice(null)} className="text-sm">
+          {exportNotice}
+        </Alert>
+      )}
+
+      {/* Compact Attention Strip (only when action is needed) */}
+      {(openExceptionsCount > 0 || lowStockAlertCount > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-amber-900 font-medium">
+            <span className="inline-flex items-center gap-1.5 font-bold">
+              <AlertTriangleIcon className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+              <span>Needs Attention:</span>
+            </span>
+            {lowStockAlertCount > 0 && (
+              <span>
+                {lowStockAlertCount} low-stock {lowStockAlertCount === 1 ? 'item' : 'items'}
+              </span>
+            )}
+            {openExceptionsCount > 0 && (
+              <span>
+                {openExceptionsCount} open {openExceptionsCount === 1 ? 'exception' : 'exceptions'}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {lowStockAlertCount > 0 && (
+              <Link
+                to="/inventory"
+                className="font-semibold text-amber-900 hover:text-primary hover:underline"
+              >
+                Restock Inventory &rarr;
+              </Link>
+            )}
+            {openExceptionsCount > 0 && (
+              <Link
+                to="/audit"
+                className="inline-flex items-center gap-1 font-semibold text-amber-900 hover:text-primary hover:underline"
+              >
+                <ShieldCheckIcon className="h-3.5 w-3.5" />
+                <span>Review Exceptions &rarr;</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Unified 4-Column Uniform White KPI Cards */}
       <DashboardKpis
         currency={currency}
         selectedBranchId={selectedBranchId}
         datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
+        report={report}
       />
 
-      {/* Recharts Data Visualizations (Sales Trends & Tender Distribution) */}
+      {/* Sales Trend, Payment Methods, Categories, Top Products, Branches Performance & Expenses vs Sales */}
       <DashboardCharts
         currency={currency}
         selectedBranchId={selectedBranchId}
         datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
+        report={report}
       />
 
-      {/* Compact Multi-Tab Interactive Tables (Sales, Movements, Reconciliation) */}
+      {/* Customer Insights Charts (Top Customers & Revenue Mix) */}
+      <DashboardCustomerSection
+        currency={currency}
+        selectedBranchId={selectedBranchId}
+        datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
+        report={report}
+      />
+
+      {/* Consolidated Tabbed Operations Ledger */}
       <DashboardActivityTables
         currency={currency}
         selectedBranchId={selectedBranchId}
+        datePreset={datePreset}
+        customStartDate={customStartDate}
+        customEndDate={customEndDate}
+        report={report}
       />
-
-      {/* Compact Operational Tables: Low Stock & Tills */}
-      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        {/* Table Widget 1: Low Stock Alerts */}
-        <div className="rounded-xl border border-amber-200/80 bg-surface shadow-2xs overflow-hidden min-w-0">
-          <div className="flex items-center justify-between gap-2 px-4 py-3 bg-amber-50/75 border-b border-amber-200/60">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-amber-100/90 text-amber-800">
-                <BoxesIcon className="h-4 w-4" />
-              </div>
-              <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
-                Low Stock
-              </h3>
-            </div>
-            <Link
-              to="/inventory"
-              className="text-xs font-semibold text-amber-800 hover:underline shrink-0 whitespace-nowrap"
-            >
-              Manage &rarr;
-            </Link>
-          </div>
-
-          <div className="divide-y divide-amber-100/80">
-            {lowStockItems.map((item) => (
-              <div
-                key={item.sku}
-                className="px-4 py-2.5 flex items-center justify-between text-sm gap-3 even:bg-amber-50/30 hover:bg-amber-50/60 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <ThumbnailImage
-                    src={item.image}
-                    alt={item.name}
-                    className="h-9 w-9 shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="font-semibold text-ink text-sm truncate">{item.name}</div>
-                    <div className="text-xs text-ink-muted truncate">{item.branch}</div>
-                  </div>
-                </div>
-
-                <span className="inline-flex items-center rounded-full bg-rose-100/90 px-2.5 py-0.5 text-xs font-bold text-rose-800 whitespace-nowrap tabular-nums shrink-0">
-                  {item.stock} left
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Table Widget 2: Till Sync */}
-        <div className="rounded-xl border border-emerald-200/80 bg-surface shadow-2xs overflow-hidden min-w-0">
-          <div className="flex items-center justify-between gap-2 px-4 py-3 bg-emerald-50/75 border-b border-emerald-200/60">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-lg bg-emerald-100/90 text-emerald-800">
-                <RefreshCwIcon className="h-4 w-4" />
-              </div>
-              <h3 className="font-heading text-sm sm:text-base font-bold text-ink truncate">
-                Tills &amp; Sync
-              </h3>
-            </div>
-            <Link
-              to="/tills"
-              className="text-xs font-semibold text-emerald-800 hover:underline shrink-0 whitespace-nowrap"
-            >
-              All Tills &rarr;
-            </Link>
-          </div>
-
-          <div className="divide-y divide-emerald-100/80">
-            {tillsList.map((till) => (
-              <div
-                key={till.code}
-                className="px-4 py-2.5 flex items-center justify-between text-sm gap-3 even:bg-emerald-50/30 hover:bg-emerald-50/60 transition-colors"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 border border-emerald-200/70 text-emerald-700 shrink-0">
-                    <StoreIcon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-ink text-sm truncate">{till.name}</div>
-                    <div className="text-xs text-ink-muted truncate">
-                      {till.branch} &middot; {till.lastSync}
-                    </div>
-                  </div>
-                </div>
-
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 whitespace-nowrap shrink-0">
-                  <CheckCircleIcon className="h-3 w-3 shrink-0" />
-                  <span>{till.status}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
     </div>
   )
 }

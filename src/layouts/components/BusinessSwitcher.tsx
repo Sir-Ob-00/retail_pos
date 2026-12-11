@@ -29,9 +29,13 @@ export function BusinessSwitcher() {
 
   if (!activeBusiness) return null
 
-  const handleSelectBusiness = (businessId: string) => {
-    setActiveTenant(businessId)
+  const handleSelectBusiness = async (businessId: string) => {
     setIsOpen(false)
+    try {
+      await setActiveTenant(businessId)
+    } catch {
+      // Context switch error handled by caller/API boundary.
+    }
   }
 
   return (

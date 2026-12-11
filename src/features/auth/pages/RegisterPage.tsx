@@ -5,11 +5,19 @@ import { Button } from '../../../shared/ui/Button'
 import { Checkbox } from '../../../shared/ui/Checkbox'
 import { Input } from '../../../shared/ui/Input'
 import { Select } from '../../../shared/ui/Select'
-import { ArrowLeftIcon, ArrowRightIcon, BuildingIcon, MailIcon, StoreIcon, UserIcon } from '../../../shared/ui/icons'
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  BuildingIcon,
+  MailIcon,
+  StoreIcon,
+  UserIcon,
+} from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter'
 import { useAuth } from '../context/useAuth'
+import { landingPath } from '../lib/permissions'
 
 const CURRENCY_OPTIONS = [
   { value: 'GHS', label: 'GHS - Ghanaian Cedi (₵)' },
@@ -25,6 +33,7 @@ const TIMEZONE_OPTIONS = [
   { value: 'UTC', label: 'UTC (Coordinated Universal Time)' },
   { value: 'Africa/Lagos', label: 'Africa/Lagos (GMT+1)' },
   { value: 'Africa/Nairobi', label: 'Africa/Nairobi (GMT+3)' },
+  { value: 'Europe/London', label: 'Europe/London (GMT+0 / BST)' },
 ]
 
 export function RegisterPage() {
@@ -42,7 +51,7 @@ export function RegisterPage() {
 
   // Step 2: Business & First Shop
   const [businessName, setBusinessName] = useState('')
-  const [firstShopName, setFirstShopName] = useState('Central Flagship')
+  const [firstShopName, setFirstShopName] = useState('')
   const [currency, setCurrency] = useState('GHS')
   const [timezone, setTimezone] = useState('Africa/Accra')
   const [agreedToTerms, setAgreedToTerms] = useState(false)
@@ -52,12 +61,12 @@ export function RegisterPage() {
     setError(null)
 
     if (!ownerName.trim()) {
-      setError('Please provide your full legal name.')
+      setError('Please provide your full name.')
       return
     }
 
-    if (!email.trim() || !email.includes('@')) {
-      setError('Please provide a valid business email address.')
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please provide a valid work email address.')
       return
     }
 
@@ -79,43 +88,56 @@ export function RegisterPage() {
     setError(null)
 
     if (!businessName.trim()) {
-      setError('Please provide your registered business name.')
+      setError('Please provide your business name.')
       return
     }
 
     if (!firstShopName.trim()) {
-      setError('Please provide a name for your initial shop or branch.')
+      setError('Please provide a name for your primary shop or branch.')
       return
     }
 
     if (!agreedToTerms) {
-      setError('You must accept the terms of service and tenant data policy to proceed.')
+      setError('Please accept the Terms of Service and Data Policy to continue.')
       return
     }
 
     try {
-      await registerBusiness({
+      const result = await registerBusiness({
         ownerName,
         email,
+        password,
         businessName,
         firstShopName,
         currency,
         timezone,
       })
-      navigate('/dashboard')
-    } catch {
-      setError('Failed to create business account. Please check your network connection.')
+      if (!result.success) {
+        setError(result.error || 'Failed to create business account. Please try again.')
+        return
+      }
+      if (result.multipleTenants) {
+        navigate('/auth/select-tenant')
+      } else {
+        navigate(landingPath(result.role), { replace: true })
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : 'Failed to create business account. Please try again.',
+      )
     }
   }
 
   return (
     <AuthCard
       badge="Business Onboarding"
-      title={step === 1 ? 'Create owner account' : 'Setup your retail business'}
+      title={step === 1 ? 'Create owner account' : 'Set up your retail business'}
       subtitle={
         step === 1
           ? 'Step 1 of 2: Create your credentials as the primary account owner.'
-          : 'Step 2 of 2: Configure your business identity and primary branch.'
+          : 'Step 2 of 2: Configure your business identity and primary shop.'
       }
       topAction={
         <Link
@@ -127,7 +149,10 @@ export function RegisterPage() {
       }
       footer={
         <p>
-          By creating an account, you will establish a tenant partition with 1 active branch under our standard pilot plan.
+          Already have an account?{' '}
+          <Link to="/" className="text-primary hover:underline font-medium">
+            Sign in to your workspace
+          </Link>
         </p>
       }
     >
@@ -136,9 +161,7 @@ export function RegisterPage() {
         <div className="flex items-center gap-2">
           <span
             className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-              step === 1
-                ? 'bg-primary text-on-primary'
-                : 'bg-selected text-primary'
+              step === 1 ? 'bg-primary text-on-primary' : 'bg-selected text-primary'
             }`}
           >
             1
@@ -149,18 +172,12 @@ export function RegisterPage() {
         <div className="flex items-center gap-2">
           <span
             className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
-              step === 2
-                ? 'bg-primary text-on-primary'
-                : 'bg-divider text-ink-muted'
+              step === 2 ? 'bg-primary text-on-primary' : 'bg-divider text-ink-muted'
             }`}
           >
             2
           </span>
-          <span
-            className={`text-xs font-semibold ${
-              step === 2 ? 'text-ink' : 'text-ink-muted'
-            }`}
-          >
+          <span className={`text-xs font-semibold ${step === 2 ? 'text-ink' : 'text-ink-muted'}`}>
             Shop &amp; Currency
           </span>
         </div>
@@ -177,7 +194,7 @@ export function RegisterPage() {
           <Input
             label="Owner Full Name"
             required
-            placeholder="e.g. Kwame Mensah"
+            placeholder="Enter your full name"
             value={ownerName}
             onChange={(e) => setOwnerName(e.target.value)}
             leftIcon={<UserIcon className="h-4 w-4" />}
@@ -187,7 +204,7 @@ export function RegisterPage() {
             label="Work Email Address"
             type="email"
             required
-            placeholder="e.g. kwame@apexretail.gh"
+            placeholder="name@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             leftIcon={<MailIcon className="h-4 w-4" />}
@@ -229,21 +246,21 @@ export function RegisterPage() {
           <Input
             label="Business Trading Name"
             required
-            placeholder="e.g. Apex Retailers Ghana Ltd."
+            placeholder="Enter your business name"
             value={businessName}
             onChange={(e) => setBusinessName(e.target.value)}
             leftIcon={<BuildingIcon className="h-4 w-4" />}
-            helperText="The legal or commercial name appearing on sales receipts."
+            helperText="Displayed on customer receipts, invoices, and reports."
           />
 
           <Input
-            label="First Shop / Branch Name"
+            label="Primary Shop / Branch Name"
             required
-            placeholder="e.g. Accra Central Flagship"
+            placeholder="Enter your primary shop name"
             value={firstShopName}
             onChange={(e) => setFirstShopName(e.target.value)}
             leftIcon={<StoreIcon className="h-4 w-4" />}
-            helperText="Your first active branch (included in your base subscription entitlement)."
+            helperText="Your main operating location; additional shops can be added anytime."
           />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -253,7 +270,7 @@ export function RegisterPage() {
               options={CURRENCY_OPTIONS}
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              helperText="Prices and cash shifts default to this currency."
+              helperText="Default currency for prices and shifts."
             />
 
             <Select
@@ -271,19 +288,7 @@ export function RegisterPage() {
               required
               checked={agreedToTerms}
               onChange={(e) => setAgreedToTerms(e.target.checked)}
-              label={
-                <span>
-                  I agree to the{' '}
-                  <a href="#terms" className="text-primary underline">
-                    Terms of Service
-                  </a>{' '}
-                  and acknowledge the{' '}
-                  <a href="#privacy" className="text-primary underline">
-                    Tenant Isolation Policy
-                  </a>
-                  .
-                </span>
-              }
+              label="I agree to the Terms of Service and Tenant Data Privacy Policy."
             />
           </div>
 
@@ -306,7 +311,7 @@ export function RegisterPage() {
               isLoading={isLoading}
               rightIcon={<ArrowRightIcon className="h-4 w-4" />}
             >
-              Launch Retail Workspace
+              Create Workspace
             </Button>
           </div>
         </form>

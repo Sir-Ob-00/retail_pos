@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { refundableLineAmount } from '../../demo/lib/operations'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import { AlertTriangleIcon, ArrowRightLeftIcon, XIcon } from '../../../shared/ui/icons'
 import { formatMoney } from '../data/mockSales'
@@ -75,7 +76,7 @@ export function RefundModal({
         name: l.name,
         sku: l.sku,
         quantity: qty,
-        amount: qty * l.unitPrice,
+        amount: refundableLineAmount(sale, l.id, qty),
       }
     })
 

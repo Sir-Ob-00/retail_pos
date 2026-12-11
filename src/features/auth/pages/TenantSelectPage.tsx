@@ -1,42 +1,24 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Navigate, useNavigate } from 'react-router'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { ArrowRightIcon, BuildingIcon, StoreIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { useAuth } from '../context/useAuth'
+import { landingPath, ROLE_LABELS } from '../lib/permissions'
 import type { BusinessMembership } from '../types'
 
 export function TenantSelectPage() {
+  const { session } = useAuth()
+  return session ? <TenantWorkspace /> : <Navigate to="/" replace />
+}
+
+function TenantWorkspace() {
   const navigate = useNavigate()
   const { user, session, setActiveTenant, logout } = useAuth()
 
-  // Fallback demo memberships for direct previewing if no user is logged in
-  const availableMemberships: BusinessMembership[] =
-    user?.memberships && user.memberships.length > 0
-      ? user.memberships
-      : [
-          {
-            businessId: 'biz_apex_01',
-            businessName: 'Apex Retailers Ghana',
-            currency: 'GHS',
-            timezone: 'Africa/Accra',
-            role: 'business_owner',
-            branches: [
-              { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
-              { id: 'br_east_legon', name: 'East Legon Branch', code: 'EL-02' },
-            ],
-          },
-          {
-            businessId: 'biz_coast_02',
-            businessName: 'Coastal Supermarkets',
-            currency: 'GHS',
-            timezone: 'Africa/Accra',
-            role: 'branch_manager',
-            branches: [
-              { id: 'br_takoradi', name: 'Takoradi Harbour Branch', code: 'TKD-01' },
-            ],
-          },
-        ]
+  const availableMemberships: BusinessMembership[] = user?.memberships ?? []
 
   const [selectedBranches, setSelectedBranches] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {}
@@ -45,20 +27,30 @@ export function TenantSelectPage() {
     }
     return initial
   })
+  const [switchingBusinessId, setSwitchingBusinessId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const handleSelectBranch = (businessId: string, branchId: string) => {
     setSelectedBranches((prev) => ({ ...prev, [businessId]: branchId }))
   }
 
-  const handleLaunch = (businessId: string) => {
-    const branchId = selectedBranches[businessId]
-    setActiveTenant(businessId, branchId)
-    navigate('/dashboard')
+  const handleLaunch = async (membership: BusinessMembership) => {
+    setError(null)
+    setSwitchingBusinessId(membership.businessId)
+    try {
+      const branchId = selectedBranches[membership.businessId]
+      await setActiveTenant(membership.businessId, branchId)
+      navigate(landingPath(membership.role), { replace: true })
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Unable to switch workspace context. Please try again.'))
+    } finally {
+      setSwitchingBusinessId(null)
+    }
   }
 
-  const handleLogout = () => {
-    logout()
-    navigate('/')
+  const handleLogout = async () => {
+    await logout()
+    navigate('/', { replace: true })
   }
 
   return (
@@ -69,8 +61,8 @@ export function TenantSelectPage() {
       topAction={
         <button
           type="button"
-          onClick={handleLogout}
-          className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline"
+          onClick={() => void handleLogout()}
+          className="text-xs font-semibold text-primary hover:text-primary-hover hover:underline cursor-pointer"
         >
           Sign out
         </button>
@@ -82,9 +74,16 @@ export function TenantSelectPage() {
       }
     >
       <div className="space-y-4">
+        {error && (
+          <Alert variant="danger" onDismiss={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
+
         {availableMemberships.map((membership) => {
           const isCurrentActive = session?.activeBusiness.businessId === membership.businessId
           const activeBranchId = selectedBranches[membership.businessId] || membership.branches[0]?.id
+          const isBusy = switchingBusinessId === membership.businessId
 
           return (
             <div
@@ -97,7 +96,7 @@ export function TenantSelectPage() {
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-white shadow-xs">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-on-primary shadow-xs">
                     <BuildingIcon className="h-5 w-5" />
                   </div>
                   <div>
@@ -105,13 +104,16 @@ export function TenantSelectPage() {
                       {membership.businessName}
                     </h3>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                      <span className="capitalize font-medium text-primary">
-                        {membership.role.replace('_', ' ')}
+                      <span className="font-medium text-primary">
+                        {ROLE_LABELS[membership.role]}
                       </span>
                       <span>&middot;</span>
                       <span>{membership.currency}</span>
                       <span>&middot;</span>
-                      <span>{membership.branches.length} branch(es)</span>
+                      <span>
+                        {membership.branches.length}{' '}
+                        {membership.branches.length === 1 ? 'shop' : 'shops'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -156,8 +158,10 @@ export function TenantSelectPage() {
                   variant={isCurrentActive ? 'primary' : 'secondary'}
                   size="md"
                   fullWidth
+                  isLoading={isBusy}
+                  disabled={switchingBusinessId !== null && !isBusy}
                   rightIcon={<ArrowRightIcon className="h-4 w-4" />}
-                  onClick={() => handleLaunch(membership.businessId)}
+                  onClick={() => void handleLaunch(membership)}
                 >
                   Enter {membership.businessName}
                 </Button>

@@ -1,266 +1,543 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
+import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useAuth } from '../../auth/context/useAuth'
+import { useDemoReport, type DemoReportResult } from '../../demo/context/useDemoReport'
+import { BranchAndExpenseCharts } from '../../reports/components/BranchAndExpenseCharts'
+import { buildExpenseVsSalesSeries, summarizeByBranch } from '../../reports/lib/reportHelpers'
+import { formatMoney } from '../../sales/data/mockSales'
+import { buildSalesTrendSeries } from '../lib/dashboardHelpers'
 import type { DatePreset } from './DashboardFilterBar'
+
+const BAR_PALETTE = [
+  'var(--color-primary, #6B336F)',
+  '#2563EB', // Royal Blue
+  '#0D9488', // Teal
+  '#D97706', // Amber
+  '#E11D48', // Rose
+  '#7C3AED', // Violet
+]
 
 export interface DashboardChartsProps {
   currency: string
   selectedBranchId: string
   datePreset: DatePreset
+  customStartDate?: string
+  customEndDate?: string
+  report?: DemoReportResult
 }
 
-export function DashboardCharts({
+function DashboardChartsContent({
   currency,
   selectedBranchId,
   datePreset,
-}: DashboardChartsProps) {
+  report,
+}: {
+  currency: string
+  selectedBranchId: string
+  datePreset: DatePreset
+  report: DemoReportResult
+}) {
   const [metricView, setMetricView] = useState<'revenue' | 'orders'>('revenue')
+  const [productMetric, setProductMetric] = useState<'revenue' | 'units'>('revenue')
 
-  // Sample trend data based on date preset
-  const hourlyData = [
-    { time: '08:00', revenue: 650, orders: 8, osu: 420, eastLegon: 230 },
-    { time: '09:00', revenue: 1420, orders: 16, osu: 950, eastLegon: 470 },
-    { time: '10:00', revenue: 2850, orders: 28, osu: 1800, eastLegon: 1050 },
-    { time: '11:00', revenue: 3900, orders: 36, osu: 2400, eastLegon: 1500 },
-    { time: '12:00', revenue: 4650, orders: 42, osu: 3100, eastLegon: 1550 },
-    { time: '13:00', revenue: 3400, orders: 31, osu: 2200, eastLegon: 1200 },
-    { time: '14:00', revenue: 2950, orders: 27, osu: 1900, eastLegon: 1050 },
-    { time: '15:00', revenue: 3800, orders: 35, osu: 2500, eastLegon: 1300 },
-    { time: '16:00', revenue: 4900, orders: 44, osu: 3200, eastLegon: 1700 },
-    { time: '17:00', revenue: 5600, orders: 52, osu: 3600, eastLegon: 2000 },
-    { time: '18:00', revenue: 4100, orders: 38, osu: 2700, eastLegon: 1400 },
-  ]
+  const { session } = useAuth()
+  const { expenses = [], branches: wsBranches = [] } = useWorkspaceData()
+  const sessionBranches = session?.activeBusiness.branches
 
-  const dailyData = [
-    { time: 'Mon 24', revenue: 12400, orders: 118, osu: 7800, eastLegon: 4600 },
-    { time: 'Tue 25', revenue: 14100, orders: 135, osu: 8900, eastLegon: 5200 },
-    { time: 'Wed 26', revenue: 13800, orders: 128, osu: 8600, eastLegon: 5200 },
-    { time: 'Thu 27', revenue: 16200, orders: 154, osu: 10200, eastLegon: 6000 },
-    { time: 'Fri 28', revenue: 19800, orders: 186, osu: 12500, eastLegon: 7300 },
-    { time: 'Sat 29', revenue: 22400, orders: 210, osu: 14200, eastLegon: 8200 },
-    { time: 'Sun 30', revenue: 14850, orders: 148, osu: 9600, eastLegon: 5250 },
-  ]
+  const branchChartData = useMemo(() => {
+    const activeBranches =
+      wsBranches.length > 0
+        ? wsBranches.map((b) => ({ id: b.id, name: b.name }))
+        : (sessionBranches || []).map((b) => ({ id: b.id, name: b.name }))
+    return summarizeByBranch(
+      report.sales,
+      report.refunds,
+      expenses,
+      activeBranches,
+      report.range,
+      selectedBranchId,
+    )
+  }, [
+    wsBranches,
+    sessionBranches,
+    report.sales,
+    report.refunds,
+    expenses,
+    report.range,
+    selectedBranchId,
+  ])
 
-  const activeTrendData =
-    datePreset === 'today' || datePreset === 'yesterday' ? hourlyData : dailyData
+  const expenseVsSalesData = useMemo(
+    () => buildExpenseVsSalesSeries(report.days, expenses, report.range, selectedBranchId),
+    [report.days, expenses, report.range, selectedBranchId],
+  )
 
-  // Tender split data
-  const tenderData = [
-    { name: 'Cash', value: 68, amount: '10,100', color: '#6B336F' },
-    { name: 'MTN Mobile Money', value: 24, amount: '3,560', color: '#0D9488' },
-    { name: 'Telecel Cash', value: 5, amount: '740', color: '#D97706' },
-    { name: 'Bank Card', value: 3, amount: '450', color: '#2563EB' },
-  ]
+  const hourly = datePreset === 'today' || datePreset === 'yesterday'
+  const chartData = useMemo(() => buildSalesTrendSeries(report, hourly), [report, hourly])
 
-  // Filter multiplier if single branch selected
-  const chartData = activeTrendData.map((d) => ({
-    ...d,
-    revenue:
-      selectedBranchId === 'all'
-        ? d.revenue
-        : selectedBranchId === 'br_osu'
-          ? d.osu
-          : d.eastLegon,
-    orders:
-      selectedBranchId === 'all'
-        ? d.orders
-        : selectedBranchId === 'br_osu'
-          ? Math.round(d.orders * 0.65)
-          : Math.round(d.orders * 0.35),
-  }))
+  // Payment Methods data
+  const collected = report.sales.reduce((sum, sale) => sum + sale.totalAmount, 0)
+  const tenderRows = [
+    { name: 'Cash', barClass: 'bg-primary' },
+    { name: 'Mobile Money', barClass: 'bg-sky-600' },
+    { name: 'Card', barClass: 'bg-emerald-600' },
+  ].map((tender) => {
+    const matching = report.sales.filter((sale) => sale.tender === tender.name)
+    const rawAmount = matching.reduce((sum, sale) => sum + sale.totalAmount, 0)
+    const pct = collected > 0 ? Number(((rawAmount / collected) * 100).toFixed(1)) : 0
+    return {
+      ...tender,
+      count: matching.length,
+      rawAmount,
+      amount: formatMoney(rawAmount),
+      pct,
+    }
+  })
+
+  // Chart 3: Revenue by Category (Dynamic — includes custom categories automatically)
+  const knownCategories = new Set<string>(report.categories.map((c) => c.category))
+  for (const product of report.state.products) {
+    if (product.category) knownCategories.add(product.category)
+  }
+  const categoryData = [...knownCategories]
+    .map((cat) => {
+      const found = report.categories.find((c) => c.category === cat)
+      return {
+        category: cat,
+        revenue: found ? Math.max(0, found.revenue) : 0,
+        units: found ? found.units : 0,
+      }
+    })
+    .sort((a, b) => b.revenue - a.revenue || a.category.localeCompare(b.category))
+    .slice(0, 6)
+
+  // Chart 4: Top Products (Revenue | Units)
+  const topProductsData = useMemo(() => {
+    const productTotals = new Map<
+      string,
+      { label: string; fullName: string; revenue: number; units: number }
+    >()
+    for (const sale of report.sales) {
+      for (const line of sale.lines) {
+        const netQty = Math.max(0, line.quantity - line.refundedQty)
+        if (netQty <= 0) continue
+        const lineRev = netQty * line.unitPrice
+        const existing = productTotals.get(line.productId)
+        const shortLabel = line.name.length > 20 ? `${line.name.slice(0, 19)}…` : line.name
+        if (existing) {
+          existing.revenue += lineRev
+          existing.units += netQty
+        } else {
+          productTotals.set(line.productId, {
+            label: shortLabel,
+            fullName: line.name,
+            revenue: lineRev,
+            units: netQty,
+          })
+        }
+      }
+    }
+    return [...productTotals.values()]
+      .sort((a, b) =>
+        productMetric === 'revenue'
+          ? b.revenue - a.revenue || b.units - a.units
+          : b.units - a.units || b.revenue - a.revenue,
+      )
+      .slice(0, 5)
+  }, [report.sales, productMetric])
 
   return (
-    <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-      {/* Chart 1: Revenue & Order Velocity (2 cols on xl) */}
-      <div className="rounded-xl border border-divider bg-surface p-3.5 sm:p-5 shadow-2xs xl:col-span-2 min-w-0">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between mb-3.5">
-          <div className="min-w-0">
-            <h3 className="font-heading text-sm sm:text-base font-bold text-ink">
-              Sales Revenue &amp; Checkout Velocity
-            </h3>
-            <p className="text-xs text-ink-muted mt-0.5">
-              {datePreset === 'today' || datePreset === 'yesterday'
-                ? 'Hourly checkout progression (GMT+0)'
-                : 'Daily turnover progression'}
-            </p>
-          </div>
+    <div className="space-y-4">
+      {/* Row 1: Sales Trend (Area Chart) & Payment Methods */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        {/* Chart 1: Sales Trend (2/3 width) */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 xl:col-span-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">Sales Trend</h2>
 
-          <div className="grid grid-cols-2 sm:flex items-center gap-1 rounded-xl bg-app p-1 border border-divider/70 w-full sm:w-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => setMetricView('revenue')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer text-center whitespace-nowrap ${
-                metricView === 'revenue'
-                  ? 'bg-surface text-ink font-bold shadow-xs border border-divider/60'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface/50'
-              }`}
-            >
-              Revenue ({currency})
-            </button>
-            <button
-              type="button"
-              onClick={() => setMetricView('orders')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer text-center whitespace-nowrap ${
-                metricView === 'orders'
-                  ? 'bg-surface text-ink font-bold shadow-xs border border-divider/60'
-                  : 'text-ink-muted hover:text-ink hover:bg-surface/50'
-              }`}
-            >
-              Sales Volume
-            </button>
-          </div>
-        </div>
-
-        {/* Recharts Area Container */}
-        <div className="h-52 sm:h-60 w-full min-w-0">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-              <defs>
-                <linearGradient id="primaryGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--color-primary, #6B336F)" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="var(--color-primary, #6B336F)" stopOpacity={0.0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E3DCE0" opacity={0.6} />
-              <XAxis
-                dataKey="time"
-                tickLine={false}
-                axisLine={false}
-                interval="preserveStartEnd"
-                minTickGap={24}
-                tick={{ fill: '#655A63', fontSize: 11 }}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                width={46}
-                tick={{ fill: '#655A63', fontSize: 11 }}
-                tickFormatter={(val: number) =>
+            <div className="inline-flex items-center rounded-lg bg-app p-0.5 border border-divider">
+              <button
+                type="button"
+                onClick={() => setMetricView('revenue')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                   metricView === 'revenue'
-                    ? val >= 1000
-                      ? `${(val / 1000).toFixed(0)}k`
-                      : `${val}`
-                    : `${val}`
-                }
-              />
-              <Tooltip
-                content={({ active, payload, label }) => {
-                  if (active && payload && payload.length) {
-                    const data = payload[0].payload as { revenue: number; orders: number }
-                    return (
-                      <div className="rounded-lg border border-divider bg-surface p-2.5 shadow-md text-xs sm:text-sm">
-                        <p className="font-bold text-ink mb-1">{label}</p>
-                        <p className="text-xs text-primary font-semibold">
-                          Revenue: {currency} {data.revenue.toLocaleString()}
-                        </p>
-                        <p className="text-xs text-ink-muted">
-                          Transactions: {data.orders} sales
-                        </p>
-                      </div>
-                    )
-                  }
-                  return null
-                }}
-              />
-              <Area
-                type="monotone"
-                dataKey={metricView === 'revenue' ? 'revenue' : 'orders'}
-                stroke="var(--color-primary, #6B336F)"
-                strokeWidth={2}
-                fillOpacity={1}
-                fill="url(#primaryGradient)"
-              />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Chart 2: Payment Tender Breakdown (1 col on xl, horizontal split on tablet sm-lg) */}
-      <div className="rounded-xl border border-divider bg-surface p-3.5 sm:p-5 shadow-2xs flex flex-col justify-between min-w-0">
-        <div>
-          <h3 className="font-heading text-sm sm:text-base font-bold text-ink">
-            Tender Split &amp; Collection
-          </h3>
-          <p className="text-xs text-ink-muted mt-0.5">Cash vs. Mobile Money vs. Card</p>
-        </div>
-
-        {/* Adaptive Body: Vertical on Mobile & Desktop XL, Horizontal Side-by-Side on Tablet */}
-        <div className="flex flex-col sm:flex-row xl:flex-col sm:items-center sm:gap-6 xl:gap-0 mt-2 flex-1 justify-between">
-          {/* Donut Chart */}
-          <div className="relative h-40 w-full sm:w-44 xl:w-full shrink-0 flex items-center justify-center my-1.5 sm:my-0 xl:my-1.5">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={tenderData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={42}
-                  outerRadius={62}
-                  paddingAngle={3}
-                  dataKey="value"
-                >
-                  {tenderData.map((entry) => (
-                    <Cell key={entry.name} fill={entry.color} stroke="none" />
-                  ))}
-                </Pie>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload as { name: string; value: number; amount: string }
-                      return (
-                        <div className="rounded-lg border border-divider bg-surface p-2.5 shadow-md text-xs sm:text-sm">
-                          <p className="font-bold text-ink">{data.name}</p>
-                          <p className="text-xs text-ink-muted">
-                            {data.value}% &middot; {currency} {data.amount}
-                          </p>
-                        </div>
-                      )
-                    }
-                    return null
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-
-            {/* Donut Center Label */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <span className="font-heading text-sm sm:text-base font-extrabold text-ink">68%</span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Cash</span>
+                    ? 'bg-surface text-ink shadow-2xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Revenue
+              </button>
+              <button
+                type="button"
+                onClick={() => setMetricView('orders')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                  metricView === 'orders'
+                    ? 'bg-surface text-ink shadow-2xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Orders
+              </button>
             </div>
           </div>
 
-          {/* Legend List */}
-          <div className="w-full sm:flex-1 xl:w-full space-y-2 pt-2.5 border-t border-divider/50 sm:border-t-0 sm:pt-0 sm:border-l sm:pl-6 xl:border-l-0 xl:pl-0 xl:border-t xl:pt-2.5 min-w-0">
-            {tenderData.map((item) => (
-              <div key={item.name} className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: item.color }}
+          {chartData.length === 0 ? (
+            <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
+              No sales recorded for the selected period.
+            </div>
+          ) : (
+            <div className="h-52 sm:h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="ownerSalesGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0%"
+                        stopColor="var(--color-primary, #6B336F)"
+                        stopOpacity={0.18}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor="var(--color-primary, #6B336F)"
+                        stopOpacity={0.0}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#E5E7EB"
+                    opacity={0.7}
                   />
-                  <span className="text-ink-muted truncate">{item.name}</span>
+                  <XAxis
+                    dataKey="time"
+                    tickLine={false}
+                    axisLine={false}
+                    interval="preserveStartEnd"
+                    minTickGap={28}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={46}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                    tickFormatter={(val: number) =>
+                      metricView === 'revenue'
+                        ? val >= 1000
+                          ? `${(val / 1000).toFixed(0)}k`
+                          : `${val}`
+                        : `${val}`
+                    }
+                  />
+                  <Tooltip
+                    content={({ active, payload, label }) => {
+                      if (active && payload && payload.length) {
+                        const data = payload[0].payload as { revenue: number; orders: number }
+                        return (
+                          <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
+                            <p className="font-semibold text-ink">{label}</p>
+                            <p className="mt-1 text-ink tabular-nums">
+                              {currency} {formatMoney(data.revenue)}
+                            </p>
+                            <p className="text-ink-muted tabular-nums">
+                              {data.orders} {data.orders === 1 ? 'sale' : 'sales'}
+                            </p>
+                          </div>
+                        )
+                      }
+                      return null
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={metricView === 'revenue' ? 'revenue' : 'orders'}
+                    stroke="var(--color-primary, #6B336F)"
+                    strokeWidth={2}
+                    fillOpacity={1}
+                    fill="url(#ownerSalesGrad)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Chart 2: Payment Methods Breakdown (1/3 width) */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 flex flex-col justify-between min-w-0">
+          <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-divider/70">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Payment Methods
+            </h2>
+            <span className="text-xs font-medium text-ink-muted tabular-nums">
+              {currency} {formatMoney(collected)}
+            </span>
+          </div>
+
+          <div className="space-y-4 py-4 flex-1 flex flex-col justify-center">
+            {tenderRows.map((row) => (
+              <div key={row.name} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2 text-xs sm:text-sm">
+                  <span className="font-medium text-ink">{row.name}</span>
+                  <span className="font-semibold text-ink tabular-nums">
+                    {currency} {row.amount}
+                  </span>
                 </div>
-                <div className="flex items-center gap-1.5 font-semibold text-ink shrink-0 tabular-nums">
-                  <span>{item.value}%</span>
-                  <span className="text-ink-muted font-normal text-xs whitespace-nowrap">({currency} {item.amount})</span>
+                <div className="h-2 w-full rounded-full bg-app overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${row.barClass}`}
+                    style={{ width: `${Math.min(100, row.pct)}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
+                  <span>
+                    {row.count} {row.count === 1 ? 'receipt' : 'receipts'}
+                  </span>
+                  <span>{row.pct}%</span>
                 </div>
               </div>
             ))}
           </div>
         </div>
       </div>
+
+      {/* Row 2: Sales by Category (Vertical Bar) & Top Products (Revenue | Units) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Chart 3: Sales by Category */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+          <div className="flex items-baseline justify-between gap-2 mb-4">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Sales by Category
+            </h2>
+            <span className="text-xs text-ink-muted">Net revenue ({currency})</span>
+          </div>
+
+          {categoryData.length === 0 ? (
+            <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
+              No category sales recorded for this period.
+            </div>
+          ) : (
+            <div className="h-52 sm:h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={categoryData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#E5E7EB"
+                    opacity={0.7}
+                  />
+                  <XAxis
+                    dataKey="category"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: '#4B5563', fontSize: 11 }}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    width={48}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                    tickFormatter={(val: number) =>
+                      val >= 1000 ? `${(val / 1000).toFixed(0)}k` : `${val}`
+                    }
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(107, 51, 111, 0.05)' }}
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const d = payload[0].payload as {
+                          category: string
+                          revenue: number
+                          units: number
+                        }
+                        return (
+                          <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
+                            <p className="font-semibold text-ink">{d.category}</p>
+                            <p className="mt-1 text-ink tabular-nums">
+                              {currency} {formatMoney(d.revenue)}
+                            </p>
+                            <p className="text-ink-muted tabular-nums">
+                              {d.units} {d.units === 1 ? 'unit' : 'units'} sold
+                            </p>
+                          </div>
+                        )
+                      }
+                      return null
+                    }}
+                  />
+                  <Bar dataKey="revenue" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                    {categoryData.map((entry, idx) => (
+                      <Cell key={entry.category} fill={BAR_PALETTE[idx % BAR_PALETTE.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        {/* Chart 4: Top Products (Revenue | Units) */}
+        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+              Top Products
+            </h2>
+
+            <div className="inline-flex items-center rounded-lg bg-app p-0.5 border border-divider">
+              <button
+                type="button"
+                onClick={() => setProductMetric('revenue')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                  productMetric === 'revenue'
+                    ? 'bg-surface text-ink shadow-2xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Revenue
+              </button>
+              <button
+                type="button"
+                onClick={() => setProductMetric('units')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                  productMetric === 'units'
+                    ? 'bg-surface text-ink shadow-2xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Units
+              </button>
+            </div>
+          </div>
+
+          {topProductsData.length === 0 ? (
+            <div className="h-52 sm:h-56 flex items-center justify-center text-sm text-ink-muted">
+              No product sales recorded for this period.
+            </div>
+          ) : (
+            <div className="h-52 sm:h-56 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={topProductsData}
+                  layout="vertical"
+                  margin={{ top: 4, right: 16, left: 4, bottom: 0 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    horizontal={false}
+                    stroke="#E5E7EB"
+                    opacity={0.7}
+                  />
+                  <XAxis
+                    type="number"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fill: '#6B7280', fontSize: 11 }}
+                    tickFormatter={(val: number) =>
+                      productMetric === 'revenue' && val >= 1000
+                        ? `${(val / 1000).toFixed(0)}k`
+                        : `${val}`
+                    }
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    tickLine={false}
+                    axisLine={false}
+                    width={136}
+                    tick={{ fill: '#374151', fontSize: 11 }}
+                  />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(107, 51, 111, 0.05)' }}
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const d = payload[0].payload as {
+                          fullName: string
+                          revenue: number
+                          units: number
+                        }
+                        return (
+                          <div className="rounded-lg border border-divider bg-surface px-3 py-2 shadow-sm text-xs">
+                            <p className="font-semibold text-ink">{d.fullName}</p>
+                            <p className="mt-1 font-semibold text-ink tabular-nums">
+                              {currency} {formatMoney(d.revenue)}
+                            </p>
+                            <p className="text-ink-muted tabular-nums">
+                              {d.units} {d.units === 1 ? 'unit sold' : 'units sold'}
+                            </p>
+                          </div>
+                        )
+                      }
+                      return null
+                    }}
+                  />
+                  <Bar
+                    dataKey={productMetric === 'revenue' ? 'revenue' : 'units'}
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={26}
+                  >
+                    {topProductsData.map((entry, idx) => (
+                      <Cell key={entry.fullName} fill={BAR_PALETTE[idx % BAR_PALETTE.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Row 3: Branches Performance & Expenses vs. Sales */}
+      <BranchAndExpenseCharts
+        currency={currency}
+        branchData={branchChartData}
+        expenseVsSalesData={expenseVsSalesData}
+        headerStyle="clean"
+      />
     </div>
   )
+}
+
+function DashboardChartsAuto(props: DashboardChartsProps) {
+  const report = useDemoReport(
+    props.selectedBranchId,
+    props.datePreset,
+    props.customStartDate,
+    props.customEndDate,
+  )
+  return (
+    <DashboardChartsContent
+      currency={props.currency}
+      selectedBranchId={props.selectedBranchId}
+      datePreset={props.datePreset}
+      report={report}
+    />
+  )
+}
+
+export function DashboardCharts(props: DashboardChartsProps) {
+  if (props.report) {
+    return (
+      <DashboardChartsContent
+        currency={props.currency}
+        selectedBranchId={props.selectedBranchId}
+        datePreset={props.datePreset}
+        report={props.report}
+      />
+    )
+  }
+  return <DashboardChartsAuto {...props} />
 }
 
 export default DashboardCharts

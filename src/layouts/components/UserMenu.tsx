@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useAuth } from '../../features/auth/context/useAuth'
+import { can, ROLE_LABELS } from '../../features/auth/lib/permissions'
 import {
   BuildingIcon,
   ChevronDownIcon,
   LogOutIcon,
   SettingsIcon,
-  ShieldCheckIcon,
   UserIcon,
 } from '../../shared/ui/icons'
 
@@ -30,9 +30,9 @@ export function UserMenu() {
     }
   }, [isOpen])
 
-  const handleSignOut = () => {
-    logout()
-    navigate('/')
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/', { replace: true })
   }
 
   const displayName = user?.fullName || 'Retail Staff'
@@ -43,7 +43,7 @@ export function UserMenu() {
     .slice(0, 2)
     .toUpperCase()
 
-  const roleLabel = session?.activeBusiness.role.replace('_', ' ') || 'Staff'
+  const roleLabel = session ? ROLE_LABELS[session.activeBusiness.role] : 'Staff'
 
   return (
     <div className="relative" ref={menuRef}>
@@ -53,8 +53,16 @@ export function UserMenu() {
         className="flex items-center gap-2.5 rounded-full p-1 transition hover:bg-selected/30 focus:outline-none focus:ring-2 focus:ring-primary/20"
         aria-expanded={isOpen}
       >
-        <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-primary font-heading text-xs font-bold text-white shadow-xs">
-          {initials}
+        <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-primary font-heading text-xs font-bold text-on-primary shadow-xs">
+          {user?.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={displayName}
+              className="h-9 w-9 rounded-full object-cover"
+            />
+          ) : (
+            initials
+          )}
           <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-surface bg-emerald-500" />
         </div>
 
@@ -105,7 +113,7 @@ export function UserMenu() {
             </Link>
 
             <Link
-              to="/dashboard"
+              to="/profile"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app transition font-medium"
             >
@@ -113,21 +121,16 @@ export function UserMenu() {
               <span>Profile &amp; Account</span>
             </Link>
 
-            <Link
+            {can(session?.activeBusiness.role, 'business.admin') && <Link
               to="/settings"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-ink hover:bg-app transition font-medium"
             >
               <SettingsIcon className="h-4 w-4 text-primary" />
               <span>Business Settings</span>
-            </Link>
+            </Link>}
 
             <div className="border-t border-divider/60 my-1" />
-
-            <div className="px-3 py-1 flex items-center gap-1.5 text-[10px] text-ink-muted">
-              <ShieldCheckIcon className="h-3 w-3 text-emerald-600" />
-              <span>Session verified &middot; Encrypted</span>
-            </div>
 
             <button
               type="button"

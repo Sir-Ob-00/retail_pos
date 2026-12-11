@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { Checkbox } from '../../../shared/ui/Checkbox'
@@ -8,15 +8,22 @@ import { MailIcon } from '../../../shared/ui/icons'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { useAuth } from '../context/useAuth'
+import { canVisit, landingPath } from '../lib/permissions'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { login, isLoading } = useAuth()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  const redirectFrom =
+    typeof (location.state as { from?: unknown } | null)?.from === 'string'
+      ? (location.state as { from: string }).from
+      : null
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -39,22 +46,16 @@ export function LoginPage() {
         return
       }
 
-      if (result.mfaRequired) {
-        navigate('/auth/mfa')
-      } else if (result.multipleTenants) {
+      if (result.multipleTenants) {
         navigate('/auth/select-tenant')
+      } else if (redirectFrom && canVisit(result.role, redirectFrom)) {
+        navigate(redirectFrom, { replace: true })
       } else {
-        navigate('/dashboard')
+        navigate(landingPath(result.role), { replace: true })
       }
     } catch {
       setError('An unexpected connection error occurred. Please try again.')
     }
-  }
-
-  const fillDemoAccount = (demoEmail: string) => {
-    setEmail(demoEmail)
-    setPassword('password123')
-    setError(null)
   }
 
   return (
@@ -72,10 +73,10 @@ export function LoginPage() {
       }
       footer={
         <p>
-          Protected by role-based access control and tenant isolation. Need help?{' '}
-          <a href="#support" className="text-primary hover:underline font-medium">
-            Contact Support
-          </a>
+          New to Retail POS?{' '}
+          <Link to="/auth/register" className="text-primary hover:underline font-medium">
+            Create your business account
+          </Link>
         </p>
       }
     >
@@ -92,7 +93,7 @@ export function LoginPage() {
             type="email"
             autoComplete="email"
             required
-            placeholder="e.g. name@company.com"
+            placeholder="name@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             leftIcon={<MailIcon className="h-4 w-4" />}
@@ -134,43 +135,9 @@ export function LoginPage() {
           fullWidth
           isLoading={isLoading}
         >
-          Sign In to Workspace
+          Login
         </Button>
       </form>
-
-      {/* Demo Credentials Helper Pill Bar */}
-      <div className="mt-8 rounded-xl border border-divider/80 bg-app/60 p-4">
-        <div className="flex items-center justify-between mb-2.5">
-          <p className="text-xs font-semibold text-ink">Demo Accounts (Pre-configured):</p>
-          <span className="text-[10px] uppercase font-bold tracking-wider text-ink-muted">1-Click Fill</span>
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('owner@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-1.5 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none"
-          >
-            <span className="text-xs font-medium text-ink">Business Owner</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Kwame (MFA prompt)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('manager@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-1.5 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none"
-          >
-            <span className="text-xs font-medium text-ink">Branch Manager</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Abena (Direct login)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fillDemoAccount('multi@retailpos.gh')}
-            className="flex flex-col items-start rounded-lg border border-divider bg-surface px-2.5 py-1.5 text-left transition hover:border-primary hover:bg-selected/30 focus:outline-none"
-          >
-            <span className="text-xs font-medium text-ink">Multi-Tenant</span>
-            <span className="text-[10px] text-ink-muted truncate w-full">Kofi (Branch switch)</span>
-          </button>
-        </div>
-      </div>
     </AuthCard>
   )
 }

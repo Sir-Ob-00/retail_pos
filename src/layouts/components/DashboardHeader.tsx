@@ -1,8 +1,11 @@
 import {
   BellIcon,
   MenuIcon,
-  RefreshCwIcon,
 } from '../../shared/ui/icons'
+import { Link, useLocation } from 'react-router'
+import { useWorkspaceData } from '../../app/context/useWorkspaceData'
+import { useAuth } from '../../features/auth/context/useAuth'
+import { getVisibleUnreadCount } from '../../features/notifications/data/initialNotifications'
 import BranchSwitcher from './BranchSwitcher'
 import BusinessSwitcher from './BusinessSwitcher'
 import UserMenu from './UserMenu'
@@ -12,6 +15,20 @@ export interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps) {
+  const { session } = useAuth()
+  const location = useLocation()
+  const { notifications = [], notificationSettings } = useWorkspaceData()
+  const role = session?.activeBusiness.role
+  const isSuperAdmin = role === 'platform_operator'
+  const notificationScope = isSuperAdmin ? 'platform' : 'merchant'
+  const notificationsHref = isSuperAdmin ? '/platform/notifications' : '/notifications'
+  const isNotificationsActive = location.pathname.replace(/\/$/, '') === notificationsHref
+  const unreadNotificationsCount = getVisibleUnreadCount(
+    notifications,
+    notificationScope,
+    role,
+    notificationSettings?.preferences ?? [],
+  )
   return (
     <header className="sticky top-0 z-30 flex h-14 sm:h-16 w-full items-center justify-between gap-2 border-b border-divider bg-surface px-3 sm:px-6 shadow-2xs">
       {/* Left: Mobile/Tablet Navigation Trigger & Active Store Context */}
@@ -26,38 +43,53 @@ export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps)
           <MenuIcon className="h-5 w-5" />
         </button>
 
-        {/* Active Organization & Branch Switchers */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <BusinessSwitcher />
-          <span className="text-divider font-light select-none hidden md:inline shrink-0">/</span>
-          <BranchSwitcher />
-        </div>
+        {/* Active Organization & Branch Switchers (or Platform Control Center header for Super Admin) */}
+        {isSuperAdmin ? (
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="inline-flex items-center rounded-lg bg-selected/60 border border-primary/20 px-2.5 py-1 text-xs font-bold text-primary">
+              POS Control Center
+            </span>
+            <span className="hidden sm:inline text-xs text-ink-muted truncate">
+              Super Admin Console
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <BusinessSwitcher />
+            <span className="text-divider font-light select-none hidden md:inline shrink-0">/</span>
+            <BranchSwitcher />
+          </div>
+        )}
       </div>
 
-      {/* Right: Sync Status, Notifications & User Menu */}
+      {/* Right: Notifications & User Menu */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-        {/* Till Sync Health Indicator */}
-        <div
-          title="Till Synchronisation Status: Online and healthy"
-          className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-1.5 sm:px-2.5 text-[11px] font-semibold text-emerald-800"
-        >
-          <span className="relative flex h-2 w-2 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-          </span>
-          <RefreshCwIcon className="h-3 w-3 text-emerald-700 hidden sm:block shrink-0" />
-          <span className="hidden md:inline whitespace-nowrap">Tills Synced</span>
-        </div>
-
         {/* Notifications Bell */}
-        <button
-          type="button"
-          className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-divider/80 text-ink-muted hover:bg-app hover:text-ink transition focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer"
-          aria-label="Notifications"
+        <Link
+          to={notificationsHref}
+          title={
+            unreadNotificationsCount > 0
+              ? `${unreadNotificationsCount} unread notification${unreadNotificationsCount === 1 ? '' : 's'}`
+              : 'Notifications'
+          }
+          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-primary/20 ${
+            isNotificationsActive
+              ? 'border-primary/40 bg-selected/60 text-primary'
+              : 'border-divider/80 text-ink-muted hover:bg-app hover:text-ink'
+          }`}
+          aria-label={
+            unreadNotificationsCount > 0
+              ? `Notifications (${unreadNotificationsCount} unread)`
+              : 'Notifications'
+          }
         >
           <BellIcon className="h-4 w-4" />
-          <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-primary" />
-        </button>
+          {unreadNotificationsCount > 0 && (
+            <span className="absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-white shadow-xs tabular-nums">
+              {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+            </span>
+          )}
+        </Link>
 
         {/* Divider */}
         <div className="h-6 w-px bg-divider/80 mx-0.5 hidden sm:block" />

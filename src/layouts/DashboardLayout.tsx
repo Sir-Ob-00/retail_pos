@@ -1,4 +1,6 @@
+import { SessionLock } from '../features/auth/components/SessionLock'
 import { useState } from 'react'
+import { RequireAccess } from '../features/auth/components/RequireAccess'
 import DashboardHeader from './components/DashboardHeader'
 import DashboardSidebar from './components/DashboardSidebar'
 
@@ -11,7 +13,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [isCollapsed, setIsCollapsed] = useState(false)
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-app">
+    <SessionLock><div className="flex h-dvh w-full overflow-hidden bg-app">
       {/* Sidebar (Persistent on desktop, Drawer on mobile/tablet) */}
       <DashboardSidebar
         isMobileOpen={isMobileSidebarOpen}
@@ -30,11 +32,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         {/* Scrollable Page Body */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
           <div className="mx-auto max-w-7xl min-w-0">
-            {children}
+            <RequireAccess>{children}</RequireAccess>
           </div>
         </main>
       </div>
-    </div>
+    </div></SessionLock>
   )
 }
 

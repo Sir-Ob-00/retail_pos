@@ -1,297 +1,414 @@
-import React, { useState } from 'react'
-import type { AuthSession, BusinessMembership, BranchAssignment, LoginResult, User } from '../types'
-import { AuthContext } from './authContextDef'
-
-const DEMO_USERS: Record<string, User> = {
-  'owner@retailpos.gh': {
-    id: 'usr_owner_01',
-    email: 'owner@retailpos.gh',
-    fullName: 'Kwame Mensah',
-    phone: '+233 24 123 4567',
-    mfaEnabled: true,
-    memberships: [
-      {
-        businessId: 'biz_apex_01',
-        businessName: 'Apex Retailers Ghana',
-        currency: 'GHS',
-        timezone: 'Africa/Accra',
-        role: 'business_owner',
-        branches: [
-          { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
-          { id: 'br_east_legon', name: 'East Legon Branch', code: 'EL-02' },
-        ],
-      },
-    ],
-  },
-  'manager@retailpos.gh': {
-    id: 'usr_mgr_01',
-    email: 'manager@retailpos.gh',
-    fullName: 'Abena Osei',
-    phone: '+233 20 987 6543',
-    mfaEnabled: false,
-    memberships: [
-      {
-        businessId: 'biz_apex_01',
-        businessName: 'Apex Retailers Ghana',
-        currency: 'GHS',
-        timezone: 'Africa/Accra',
-        role: 'branch_manager',
-        branches: [
-          { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
-        ],
-      },
-    ],
-  },
-  'multi@retailpos.gh': {
-    id: 'usr_multi_01',
-    email: 'multi@retailpos.gh',
-    fullName: 'Kofi Addo',
-    phone: '+233 55 444 8888',
-    mfaEnabled: false,
-    memberships: [
-      {
-        businessId: 'biz_apex_01',
-        businessName: 'Apex Retailers Ghana',
-        currency: 'GHS',
-        timezone: 'Africa/Accra',
-        role: 'business_owner',
-        branches: [
-          { id: 'br_osu', name: 'Osu Flagship Shop', code: 'OSU-01', isHeadquarters: true },
-        ],
-      },
-      {
-        businessId: 'biz_coast_02',
-        businessName: 'Coastal Supermarkets',
-        currency: 'GHS',
-        timezone: 'Africa/Accra',
-        role: 'branch_manager',
-        branches: [
-          { id: 'br_takoradi', name: 'Takoradi Harbour Branch', code: 'TKD-01' },
-        ],
-      },
-    ],
-  },
-}
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
+import {
+  businessSettingsKey,
+  getInitialSystemSettings,
+  migrateLegacySettings,
+  SETTINGS_CHANGED,
+} from '../../settings/context/settingsUtils'
+import type { SystemSettings } from '../../settings/types'
+import {
+  authApi,
+  normalizeSessionResponse,
+  type AuthApi,
+  type RegisterBusinessRequest,
+} from '../api/authApi'
+import { validatePasswordChange } from '../lib/passwordHelpers'
+import type {
+  AuthActionResult,
+  AuthSession,
+  BranchAssignment,
+  LoginResult,
+  User,
+} from '../types'
+import { AuthContext, type PasswordChangeInput, type ProfileUpdateInput } from './authContextDef'
 
 const STORAGE_KEY = 'retail_pos_auth_session'
 
-function getInitialSession(): AuthSession | null {
+function readStoredSession(): AuthSession | null {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY)
-    if (stored) {
-      return JSON.parse(stored) as AuthSession
+    const raw =
+      (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY)) ||
+      (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STORAGE_KEY))
+    if (!raw) {
+      if (typeof localStorage !== 'undefined') {
+        try {
+          migrateLegacySettings(localStorage)
+        } catch {
+          // Preserve unreadable legacy data.
+        }
+      }
+      return null
     }
-  } catch (e) {
-    console.error('Failed to parse initial auth session:', e)
+    const parsed = JSON.parse(raw) as AuthSession
+    if (!parsed?.token || !parsed?.user || !parsed?.activeBusiness) return null
+    if (typeof localStorage !== 'undefined') {
+      try {
+        migrateLegacySettings(localStorage, parsed.activeBusiness.businessId)
+      } catch {
+        // Preserve legacy data without blocking sign-in.
+      }
+    }
+    return parsed
+  } catch {
+    return null
   }
-  return null
 }
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<AuthSession | null>(getInitialSession)
-  const [pendingMfaUser, setPendingMfaUser] = useState<User | null>(null)
+function clearStoredSession(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY)
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Ignore storage removal errors.
+  }
+}
+
+function isRememberedSession(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY)) return true
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STORAGE_KEY)) return false
+  } catch {
+    // Default to remember when storage cannot be probed.
+  }
+  return true
+}
+
+export interface AuthProviderProps {
+  children: React.ReactNode
+  api?: AuthApi
+}
+
+export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
+  const [rawSession, setRawSession] = useState<AuthSession | null>(readStoredSession)
+  const sessionRef = useRef<AuthSession | null>(rawSession)
+  const [settingsSnapshot, setSettingsSnapshot] = useState<{
+    session: AuthSession
+    settings: SystemSettings
+  } | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
-  const persistSession = (newSession: AuthSession, rememberMe = true) => {
-    setSession(newSession)
-    const serialized = JSON.stringify(newSession)
-    if (rememberMe) {
-      localStorage.setItem(STORAGE_KEY, serialized)
-    } else {
-      sessionStorage.setItem(STORAGE_KEY, serialized)
-    }
-  }
-
-  const login = async (
-    email: string,
-    password: string,
-    rememberMe = true,
-  ): Promise<LoginResult> => {
-    setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 600))
-
-    const normalizedEmail = email.trim().toLowerCase()
-    const foundUser = DEMO_USERS[normalizedEmail]
-
-    if (!foundUser) {
-      if (password.length < 6) {
-        setIsLoading(false)
-        return { success: false, error: 'Password must be at least 6 characters.' }
-      }
-
-      const fallbackUser: User = {
-        id: `usr_${Date.now()}`,
-        email: normalizedEmail,
-        fullName: normalizedEmail.split('@')[0].toUpperCase(),
-        mfaEnabled: false,
-        memberships: [
-          {
-            businessId: 'biz_custom_01',
-            businessName: 'My Retail Enterprise',
-            currency: 'GHS',
-            timezone: 'Africa/Accra',
-            role: 'business_owner',
-            branches: [
-              { id: 'br_main', name: 'Main Shop', code: 'MAIN-01', isHeadquarters: true },
-            ],
-          },
-        ],
-      }
-
-      persistSession(
-        {
-          user: fallbackUser,
-          activeBusiness: fallbackUser.memberships[0],
-          activeBranch: fallbackUser.memberships[0].branches[0],
-          token: `jwt_mock_${Date.now()}`,
-        },
-        rememberMe,
-      )
-      setIsLoading(false)
-      return { success: true }
-    }
-
-    if (password !== 'password123' && password.length < 6) {
-      setIsLoading(false)
-      return { success: false, error: 'Invalid password. Try "password123" for demo.' }
-    }
-
-    if (foundUser.mfaEnabled) {
-      setPendingMfaUser(foundUser)
-      setIsLoading(false)
-      return { success: true, mfaRequired: true }
-    }
-
-    if (foundUser.memberships.length > 1) {
-      const activeBiz = foundUser.memberships[0]
-      persistSession(
-        {
-          user: foundUser,
-          activeBusiness: activeBiz,
-          activeBranch: activeBiz.branches[0],
-          token: `jwt_mock_${Date.now()}`,
-        },
-        rememberMe,
-      )
-      setIsLoading(false)
-      return { success: true, multipleTenants: true }
-    }
-
-    const defaultBiz = foundUser.memberships[0]
-    persistSession(
-      {
-        user: foundUser,
-        activeBusiness: defaultBiz,
-        activeBranch: defaultBiz.branches[0],
-        token: `jwt_mock_${Date.now()}`,
+  const session = useMemo(() => {
+    if (!rawSession) return null
+    const configured = (
+      settingsSnapshot?.session === rawSession
+        ? settingsSnapshot.settings
+        : getInitialSystemSettings(rawSession.activeBusiness)
+    ).business
+    return {
+      ...rawSession,
+      activeBusiness: {
+        ...rawSession.activeBusiness,
+        currency: configured.currency,
+        timezone: configured.timezone,
+        businessName: configured.tradingName,
       },
-      rememberMe,
-    )
-
-    setIsLoading(false)
-    return { success: true }
-  }
-
-  const verifyMfa = async (code: string): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-
-    if (!pendingMfaUser) {
-      setIsLoading(false)
-      return { success: false, error: 'No MFA challenge pending.' }
     }
+  }, [rawSession, settingsSnapshot])
 
-    if (code.length !== 6 || isNaN(Number(code))) {
-      setIsLoading(false)
-      return { success: false, error: 'Please enter a valid 6-digit verification code.' }
+  useEffect(() => {
+    const refreshSettings = () => {
+      if (rawSession) {
+        setSettingsSnapshot({
+          session: rawSession,
+          settings: getInitialSystemSettings(rawSession.activeBusiness),
+        })
+      }
     }
-
-    const defaultBiz = pendingMfaUser.memberships[0]
-    persistSession({
-      user: pendingMfaUser,
-      activeBusiness: defaultBiz,
-      activeBranch: defaultBiz.branches[0],
-      token: `jwt_mock_${Date.now()}`,
-    })
-
-    setPendingMfaUser(null)
-    setIsLoading(false)
-    return { success: true }
-  }
-
-  const logout = () => {
-    localStorage.removeItem(STORAGE_KEY)
-    sessionStorage.removeItem(STORAGE_KEY)
-    setSession(null)
-    setPendingMfaUser(null)
-  }
-
-  const setActiveTenant = (businessId: string, branchId?: string) => {
-    if (!session) return
-
-    const membership = session.user.memberships.find((m) => m.businessId === businessId)
-    if (!membership) return
-
-    let selectedBranch: BranchAssignment | undefined
-    if (branchId) {
-      selectedBranch = membership.branches.find((b) => b.id === branchId)
-    } else {
-      selectedBranch = membership.branches[0]
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key === businessSettingsKey(rawSession?.activeBusiness.businessId || '')
+      ) {
+        refreshSettings()
+      }
     }
-
-    const updatedSession: AuthSession = {
-      ...session,
-      activeBusiness: membership,
-      activeBranch: selectedBranch,
+    window.addEventListener(SETTINGS_CHANGED, refreshSettings)
+    window.addEventListener('storage', handleStorage)
+    return () => {
+      window.removeEventListener(SETTINGS_CHANGED, refreshSettings)
+      window.removeEventListener('storage', handleStorage)
     }
+  }, [rawSession])
 
-    persistSession(updatedSession)
-  }
-
-  const registerBusiness = async (details: {
-    ownerName: string
-    email: string
-    businessName: string
-    firstShopName: string
-    currency: string
-    timezone: string
-  }) => {
-    setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 750))
-
-    const newBranch: BranchAssignment = {
-      id: `br_${Date.now()}`,
-      name: details.firstShopName,
-      code: 'SHOP-01',
-      isHeadquarters: true,
+  const persistSession = useCallback((newSession: AuthSession, rememberMe = true) => {
+    sessionRef.current = newSession
+    setRawSession(newSession)
+    try {
+      const serialized = JSON.stringify(newSession)
+      clearStoredSession()
+      if (rememberMe && typeof localStorage !== 'undefined') {
+        localStorage.setItem(STORAGE_KEY, serialized)
+      } else if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(STORAGE_KEY, serialized)
+      }
+    } catch {
+      // Keep in-memory session when browser storage is unavailable.
     }
+  }, [])
 
-    const newMembership: BusinessMembership = {
-      businessId: `biz_${Date.now()}`,
-      businessName: details.businessName,
-      currency: details.currency,
-      timezone: details.timezone,
-      role: 'business_owner',
-      branches: [newBranch],
+  const clearSessionState = useCallback(() => {
+    sessionRef.current = null
+    clearStoredSession()
+    setRawSession(null)
+  }, [])
+
+  const refreshSession = useCallback(async () => {
+    const current = sessionRef.current
+    if (!current?.token) return
+    try {
+      const data = await api.getCurrentUser(current.token)
+      const latest = sessionRef.current ?? current
+      const activeBusiness =
+        data.activeBusiness ??
+        data.user.memberships.find((m) => m.businessId === latest.activeBusiness.businessId) ??
+        data.user.memberships[0]
+      if (!activeBusiness) {
+        clearSessionState()
+        return
+      }
+      const activeBranch =
+        data.activeBranch ??
+        activeBusiness.branches.find((b) => b.id === latest.activeBranch?.id) ??
+        activeBusiness.branches[0]
+
+      persistSession(
+        {
+          ...latest,
+          user: data.user,
+          activeBusiness,
+          activeBranch,
+        },
+        isRememberedSession(),
+      )
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        clearSessionState()
+      }
     }
+  }, [api, clearSessionState, persistSession])
 
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
-      email: details.email.trim().toLowerCase(),
-      fullName: details.ownerName,
-      memberships: [newMembership],
-      mfaEnabled: false,
+  const login = useCallback(
+    async (email: string, password: string, rememberMe = true): Promise<LoginResult> => {
+      setIsLoading(true)
+      try {
+        const normalizedEmail = email.trim().toLowerCase()
+        const response = await api.login({
+          email: normalizedEmail,
+          password,
+          rememberMe,
+        })
+
+        const nextSession = normalizeSessionResponse(response)
+        if (!nextSession) {
+          return {
+            success: false,
+            error: 'Authentication response was incomplete. Please try again.',
+          }
+        }
+
+        persistSession(nextSession, rememberMe)
+        return {
+          success: true,
+          multipleTenants: response.multipleTenants ?? nextSession.user.memberships.length > 1,
+          role: nextSession.activeBusiness.role,
+        }
+      } catch (cause) {
+        return {
+          success: false,
+          error: extractErrorMessage(cause, 'Invalid email or password. Please try again.'),
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [api, persistSession],
+  )
+
+  const logout = useCallback(async () => {
+    const token = sessionRef.current?.token
+    clearSessionState()
+    if (!token) return
+    try {
+      await api.logout(token)
+    } catch {
+      // Local session is already cleared; ignore transport errors during sign-out.
     }
+  }, [api, clearSessionState])
 
-    persistSession({
-      user: newUser,
-      activeBusiness: newMembership,
-      activeBranch: newBranch,
-      token: `jwt_mock_${Date.now()}`,
-    })
+  const setActiveTenant = useCallback(
+    async (businessId: string, branchId?: string) => {
+      const current = sessionRef.current
+      if (!current) return
 
-    setIsLoading(false)
-  }
+      const membership = current.user.memberships.find((m) => m.businessId === businessId)
+      if (!membership) {
+        throw new Error('Access denied: you do not belong to this business.')
+      }
+
+      let selectedBranch: BranchAssignment | undefined
+      if (branchId) {
+        selectedBranch = membership.branches.find((b) => b.id === branchId)
+        if (!selectedBranch) {
+          throw new Error('Access denied: you are not assigned to this shop.')
+        }
+      } else {
+        selectedBranch = membership.branches[0]
+      }
+
+      const response = await api.setActiveContext(current.token, {
+        businessId,
+        branchId: selectedBranch?.id,
+      })
+
+      const latest = sessionRef.current ?? current
+      const updatedSession: AuthSession = {
+        ...latest,
+        activeBusiness: response.activeBusiness ?? membership,
+        activeBranch: response.activeBranch ?? selectedBranch,
+        token: response.token ?? latest.token,
+      }
+
+      persistSession(updatedSession, isRememberedSession())
+    },
+    [api, persistSession],
+  )
+
+  const updateProfile = useCallback(
+    async (updates: ProfileUpdateInput): Promise<AuthActionResult> => {
+      const current = sessionRef.current
+      if (!current) {
+        return { ok: false, message: 'Sign in before updating your profile.' }
+      }
+
+      const cleanPatch: ProfileUpdateInput = {}
+      if (updates.fullName !== undefined) {
+        const trimmed = updates.fullName.trim()
+        if (!trimmed) return { ok: false, message: 'Full name is required.' }
+        cleanPatch.fullName = trimmed
+      }
+      if (updates.phone !== undefined) cleanPatch.phone = updates.phone.trim()
+      if (updates.jobTitle !== undefined) cleanPatch.jobTitle = updates.jobTitle.trim()
+      if (updates.bio !== undefined) cleanPatch.bio = updates.bio.trim()
+      if (updates.avatarUrl !== undefined) cleanPatch.avatarUrl = updates.avatarUrl
+      if (updates.mfaEnabled !== undefined) cleanPatch.mfaEnabled = updates.mfaEnabled
+
+      setIsLoading(true)
+      try {
+        const response = await api.updateProfile(current.token, cleanPatch)
+        const latest = sessionRef.current ?? current
+        const updatedUser: User = response.user ?? { ...latest.user, ...cleanPatch }
+        persistSession({ ...latest, user: updatedUser }, isRememberedSession())
+        return { ok: true, message: response.message || 'Your profile has been updated.' }
+      } catch (cause) {
+        return {
+          ok: false,
+          message: extractErrorMessage(cause, 'Unable to update your profile. Please try again.'),
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [api, persistSession],
+  )
+
+  const changePassword = useCallback(
+    async (input: PasswordChangeInput): Promise<AuthActionResult> => {
+      const current = sessionRef.current
+      if (!current) {
+        return { ok: false, message: 'Sign in before changing your password.' }
+      }
+
+      const validationError = validatePasswordChange(input)
+      if (validationError) return { ok: false, message: validationError }
+
+      setIsLoading(true)
+      try {
+        const response = await api.changePassword(current.token, {
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+        })
+        const latest = sessionRef.current ?? current
+        const updatedUser: User = {
+          ...latest.user,
+          passwordUpdatedAt: response.passwordUpdatedAt ?? new Date().toISOString(),
+        }
+        persistSession({ ...latest, user: updatedUser }, isRememberedSession())
+        return {
+          ok: true,
+          message:
+            response.message ||
+            'Password updated successfully. Use your new password on next sign-in.',
+        }
+      } catch (cause) {
+        return {
+          ok: false,
+          message: extractErrorMessage(cause, 'Unable to update password. Please try again.'),
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [api, persistSession],
+  )
+
+  const registerBusiness = useCallback(
+    async (details: RegisterBusinessRequest): Promise<LoginResult> => {
+      setIsLoading(true)
+      try {
+        const normalizedEmail = details.email.trim().toLowerCase()
+        const response = await api.registerBusiness({
+          ...details,
+          ownerName: details.ownerName.trim(),
+          email: normalizedEmail,
+          businessName: details.businessName.trim(),
+          firstShopName: details.firstShopName.trim(),
+        })
+
+        const nextSession = normalizeSessionResponse(response)
+        if (!nextSession) {
+          return {
+            success: false,
+            error: 'Registration completed, but no session was returned. Please sign in.',
+          }
+        }
+
+        persistSession(nextSession, true)
+        return {
+          success: true,
+          multipleTenants: response.multipleTenants ?? nextSession.user.memberships.length > 1,
+          role: nextSession.activeBusiness.role,
+        }
+      } catch (cause) {
+        return {
+          success: false,
+          error: extractErrorMessage(cause, 'Failed to create business account. Please try again.'),
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [api, persistSession],
+  )
+
+  const unlockSession = useCallback(
+    async (payload: { password: string }): Promise<AuthActionResult> => {
+      const current = sessionRef.current
+      if (!current) {
+        return { ok: false, message: 'Your session has ended. Please sign in again.' }
+      }
+      try {
+        await api.unlockSession(current.token, payload)
+        return { ok: true, message: 'Session unlocked.' }
+      } catch (cause) {
+        return {
+          ok: false,
+          message: extractErrorMessage(cause, 'Invalid credentials. Please try again.'),
+        }
+      }
+    },
+    [api],
+  )
 
   return (
     <AuthContext.Provider
@@ -300,12 +417,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user: session?.user ?? null,
         isAuthenticated: Boolean(session),
         isLoading,
-        pendingMfaUser,
         login,
         logout,
-        verifyMfa,
         setActiveTenant,
+        updateProfile,
+        changePassword,
         registerBusiness,
+        unlockSession,
+        refreshSession,
       }}
     >
       {children}
