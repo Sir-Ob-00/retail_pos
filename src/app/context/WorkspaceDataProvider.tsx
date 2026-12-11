@@ -3286,8 +3286,8 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       role: input.role,
       department: input.department.trim() || 'Platform Operations',
       mfaEnabled: input.mfaEnabled,
-      status: input.status || 'Invited',
-      lastLoginAt: input.status === 'Active' ? 'Just now' : 'Pending invite',
+      status: input.status || 'Active',
+      lastLoginAt: 'Just now',
       createdAt: new Date().toISOString().slice(0, 10),
     }
     setWs((prev) => ({ ...prev, platformAdmins: [created, ...prev.platformAdmins] }))
@@ -3343,18 +3343,6 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
       category: 'Platform',
       action: nextStatus === 'Suspended' ? 'Platform Staff Suspended' : 'Platform Staff Activated',
       summary: `${nextStatus === 'Suspended' ? 'Suspended' : 'Activated'} ${target.name} (${target.role})`,
-      branchName: 'Platform Console',
-      entityRef: target.id,
-    })
-  }
-
-  const resendPlatformAdminInvite: WorkspaceDataContextValue['resendPlatformAdminInvite'] = (id) => {
-    const target = ws.platformAdmins.find((a) => a.id === id)
-    if (!target) return
-    logAudit({
-      category: 'Platform',
-      action: 'Platform Invite Resent',
-      summary: `Resent platform staff invite to ${target.email} (${target.role})`,
       branchName: 'Platform Console',
       entityRef: target.id,
     })
@@ -4017,7 +4005,6 @@ export function WorkspaceDataProvider({ children }: { children: ReactNode }) {
         addPlatformAdmin,
         updatePlatformAdmin,
         togglePlatformAdminStatus,
-        resendPlatformAdminInvite,
         syncPlatformTerminal,
         togglePlatformTerminalRevoke,
         togglePaymentGateway,

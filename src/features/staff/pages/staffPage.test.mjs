@@ -119,7 +119,7 @@ test('staff module pages, direct addStaff workflow, and permissions', async (t) 
     ])
 
     await t.test('route permissions allow business_owner on /staff/new, /staff/:id, and /staff/:id/edit', () => {
-      for (const path of ['/staff', '/staff/new', '/staff/invite', '/staff/stf_02', '/staff/stf_02/edit']) {
+      for (const path of ['/staff', '/staff/new', '/staff/stf_02', '/staff/stf_02/edit']) {
         assert.equal(canVisit('business_owner', path), true, `business_owner should visit ${path}`)
         assert.equal(canVisit('cashier', path), false, `cashier should not visit ${path}`)
         assert.equal(canVisit('branch_manager', path), false, `branch_manager should not visit ${path}`)

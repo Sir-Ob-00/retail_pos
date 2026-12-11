@@ -35,7 +35,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       { ForgotPasswordPage },
       { ResetPasswordPage },
       { MfaChallengePage },
-      { AcceptInvitePage },
       { TenantSelectPage },
       { AuthBrandPanel },
       { UserMenu },
@@ -47,7 +46,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       load('features/auth/pages/ForgotPasswordPage.tsx'),
       load('features/auth/pages/ResetPasswordPage.tsx'),
       load('features/auth/pages/MfaChallengePage.tsx'),
-      load('features/auth/pages/AcceptInvitePage.tsx'),
       load('features/auth/pages/TenantSelectPage.tsx'),
       load('features/auth/components/AuthBrandPanel.tsx'),
       load('layouts/components/UserMenu.tsx'),
@@ -67,7 +65,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
         updateProfile: async () => ({ ok: true, message: 'ok' }),
         changePassword: async () => ({ ok: true, message: 'ok' }),
         registerBusiness: async () => ({ success: true }),
-        acceptInvitation: async () => ({ success: true }),
         unlockSession: async () => ({ ok: true, message: 'ok' }),
         refreshSession: async () => {},
       }
@@ -121,33 +118,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       assert.ok(mfaHtml.includes('Two-Factor Authentication'))
       assert.ok(!/demo/i.test(mfaHtml))
       assert.ok(!mfaHtml.includes('123456'))
-
-      const invitation = {
-        token: 'inv_1',
-        fullName: 'Team Member',
-        email: 'team@company.example',
-        role: 'stockkeeper',
-        businessName: 'My Store',
-        branches: ['Main Shop'],
-        status: 'Invited',
-        expiresAt: '2099-01-01T00:00:00Z',
-      }
-      const inviteHtml = renderToStaticMarkup(
-        h(
-          MemoryRouter,
-          { initialEntries: ['/auth/invite?token=inv_1'] },
-          h(
-            AuthContext.Provider,
-            { value: baseAuth },
-            h(AcceptInvitePage, { initialInvitation: invitation }),
-          ),
-        ),
-      )
-      assert.ok(inviteHtml.includes('Create Password'))
-      assert.ok(inviteHtml.includes('My Store'))
-      assert.ok(inviteHtml.includes('Stockkeeper'))
-      assert.ok(!/demo/i.test(inviteHtml))
-      assert.ok(!inviteHtml.includes('password123'))
 
       const user = {
         id: 'u1',
@@ -256,7 +226,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
             token: 'reg_jwt_token',
           }
         },
-        acceptInvitation: async () => ({}),
         getCurrentUser: async () => ({ user: ownerUser }),
         updateProfile: async () => ({ user: ownerUser }),
         changePassword: async () => ({}),
@@ -265,7 +234,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
         requestPasswordReset: async () => {},
         verifyPasswordResetOtp: async () => ({}),
         confirmPasswordReset: async () => {},
-        getInvitation: async () => ({}),
       }
 
       let auth = null

@@ -70,7 +70,6 @@ export function StaffPage() {
     branches = [],
     planMaxStaff = 10,
     toggleRevokeStaff,
-    acceptStaffInvite,
   } = useWorkspaceData()
 
   const [viewMode, setViewMode] = useState<StaffViewMode>('cards')
@@ -109,11 +108,6 @@ export function StaffPage() {
     }
     return [...names].sort((a, b) => a.localeCompare(b))
   }, [branches, staff])
-
-  const hasLegacyInvites = useMemo(
-    () => staff.some((s) => s.status === 'Invited' || s.status === 'Expired'),
-    [staff],
-  )
 
   const kpis = useMemo(() => {
     let active = 0
@@ -233,19 +227,6 @@ export function StaffPage() {
     setRevokeTarget(null)
   }
 
-  const handleActivateLegacy = (member: StaffMember) => {
-    if (typeof acceptStaffInvite !== 'function') return
-    try {
-      acceptStaffInvite(member.id)
-      setFeedback({ variant: 'success', message: `${member.name} is now Active.` })
-    } catch (cause) {
-      setFeedback({
-        variant: 'warning',
-        message: cause instanceof Error ? cause.message : 'Unable to activate staff member.',
-      })
-    }
-  }
-
   const renderActions = (m: StaffMember) => (
     <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
       <Link
@@ -265,18 +246,6 @@ export function StaffPage() {
       >
         <PencilSvg className="h-3.5 w-3.5" />
       </Link>
-
-      {m.status === 'Invited' && (
-        <button
-          type="button"
-          onClick={() => handleActivateLegacy(m)}
-          title={`Activate ${m.name}`}
-          aria-label={`Activate ${m.name}`}
-          className="inline-flex h-7.5 items-center rounded-lg border border-emerald-200/80 bg-emerald-50 px-2 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
-        >
-          Activate
-        </button>
-      )}
 
       {m.role !== 'Owner' &&
         (m.status === 'Revoked' ? (
@@ -507,12 +476,6 @@ export function StaffPage() {
               <option value="all">All Statuses</option>
               <option value="Active">Active</option>
               <option value="Revoked">Revoked</option>
-              {hasLegacyInvites && (
-                <>
-                  <option value="Invited">Pending Invite</option>
-                  <option value="Expired">Expired</option>
-                </>
-              )}
             </select>
 
             {shopOptions.length > 0 && (
@@ -686,17 +649,6 @@ export function StaffPage() {
                     {m.mfaEnabled ? 'MFA On' : 'MFA Off'}
                   </span>
                 </div>
-
-                {m.status === 'Invited' && (
-                  <div onClick={(e) => e.stopPropagation()}>
-                    <Link
-                      to={`/auth/invite?invite=${encodeURIComponent(m.id)}`}
-                      className="text-[11px] font-semibold text-primary hover:underline"
-                    >
-                      Open invite link &rarr;
-                    </Link>
-                  </div>
-                )}
 
                 {/* Footer: Shop Access + Semantic Actions */}
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider/60">

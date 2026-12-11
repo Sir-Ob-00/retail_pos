@@ -1,6 +1,6 @@
 # auth
 
-Authentication, session lifecycle, MFA verification, password recovery, invitation onboarding, tenant switching, profile management, and inactivity session locking.
+Authentication, session lifecycle, MFA verification, password recovery, tenant switching, profile management, and inactivity session locking.
 
 ## Backend integration
 

@@ -30,7 +30,6 @@ export function PlatformAdminFormPage() {
   const [department, setDepartment] = useState(existing?.department || 'Platform Operations')
   const [role, setRole] = useState<PlatformAdminRole>(existing?.role || 'Operations Staff')
   const [mfaEnabled, setMfaEnabled] = useState(existing?.mfaEnabled ?? true)
-  const [initialStatus, setInitialStatus] = useState<'Invited' | 'Active'>('Invited')
   const [error, setError] = useState<string | null>(null)
 
   if (isEdit && !existing) {
@@ -80,7 +79,7 @@ export function PlatformAdminFormPage() {
       department,
       role,
       mfaEnabled,
-      status: initialStatus,
+      status: 'Active',
     })
     navigate('/platform/users', {
       state: { notice: `Added ${created.name} (${created.role}) to the Super Admin team.` },
@@ -240,11 +239,11 @@ export function PlatformAdminFormPage() {
             </div>
           </section>
 
-          {/* 3. Security & Activation */}
+          {/* 3. Security */}
           <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
             <div className="border-b border-divider/70 pb-3">
               <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                3. Security &amp; Activation
+                3. Security
               </h2>
             </div>
 
@@ -262,39 +261,6 @@ export function PlatformAdminFormPage() {
                 className="mt-1 h-4 w-4 accent-primary cursor-pointer"
               />
             </label>
-
-            {!isEdit && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-divider/70">
-                <button
-                  type="button"
-                  onClick={() => setInitialStatus('Invited')}
-                  className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                    initialStatus === 'Invited'
-                      ? 'border-primary bg-selected/30 ring-1 ring-primary/20'
-                      : 'border-divider bg-surface hover:bg-app/40'
-                  }`}
-                >
-                  <p className="text-xs sm:text-sm font-bold text-ink">Send Email Invitation</p>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    Staff sets their own password via email link
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInitialStatus('Active')}
-                  className={`rounded-xl border p-3.5 text-left transition cursor-pointer ${
-                    initialStatus === 'Active'
-                      ? 'border-primary bg-selected/30 ring-1 ring-primary/20'
-                      : 'border-divider bg-surface hover:bg-app/40'
-                  }`}
-                >
-                  <p className="text-xs sm:text-sm font-bold text-ink">Activate Immediately</p>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    Account becomes active right away
-                  </p>
-                </button>
-              </div>
-            )}
           </section>
         </div>
 

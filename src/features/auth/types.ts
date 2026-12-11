@@ -69,14 +69,3 @@ export interface AuthActionResult {
   ok: boolean
   message: string
 }
-
-export interface InvitationDetails {
-  token: string
-  email: string
-  fullName?: string
-  role: UserRole | string
-  businessName: string
-  branches: string[]
-  expiresAt: string
-  status?: 'Invited' | 'Active' | 'Expired' | 'Revoked'
-}

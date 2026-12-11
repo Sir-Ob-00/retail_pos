@@ -583,14 +583,13 @@ export interface WorkspaceDataContextValue {
     role: PlatformAdminRole
     department: string
     mfaEnabled: boolean
-    status?: 'Active' | 'Invited'
+    status?: 'Active'
   }) => PlatformAdminMember
   updatePlatformAdmin: (
     id: string,
     patch: Partial<Pick<PlatformAdminMember, 'name' | 'email' | 'phone' | 'role' | 'department' | 'mfaEnabled'>>,
   ) => void
   togglePlatformAdminStatus: (id: string) => void
-  resendPlatformAdminInvite: (id: string) => void
   syncPlatformTerminal: (terminalId: string) => void
   togglePlatformTerminalRevoke: (terminalId: string) => void
   togglePaymentGateway: (gatewayId: string) => void

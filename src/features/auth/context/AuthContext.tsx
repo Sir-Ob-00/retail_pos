@@ -11,7 +11,6 @@ import {
   authApi,
   normalizeMfaChallenge,
   normalizeSessionResponse,
-  type AcceptInvitationPayload,
   type AuthApi,
   type RegisterBusinessRequest,
 } from '../api/authApi'
@@ -462,41 +461,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
     [api, persistSession],
   )
 
-  const acceptInvitation = useCallback(
-    async (token: string, payload: AcceptInvitationPayload): Promise<LoginResult> => {
-      setIsLoading(true)
-      try {
-        const response = await api.acceptInvitation(token, {
-          fullName: payload.fullName.trim(),
-          password: payload.password,
-        })
-
-        const nextSession = normalizeSessionResponse(response)
-        if (!nextSession) {
-          return {
-            success: false,
-            error: 'Account activated, but no session was returned. Please sign in.',
-          }
-        }
-
-        persistSession(nextSession, true)
-        return {
-          success: true,
-          multipleTenants: response.multipleTenants ?? nextSession.user.memberships.length > 1,
-          role: nextSession.activeBusiness.role,
-        }
-      } catch (cause) {
-        return {
-          success: false,
-          error: extractErrorMessage(cause, 'Unable to accept invitation. Please try again.'),
-        }
-      } finally {
-        setIsLoading(false)
-      }
-    },
-    [api, persistSession],
-  )
-
   const unlockSession = useCallback(
     async (payload: { password: string; code?: string }): Promise<AuthActionResult> => {
       const current = sessionRef.current
@@ -531,7 +495,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
         updateProfile,
         changePassword,
         registerBusiness,
-        acceptInvitation,
         unlockSession,
         refreshSession,
       }}

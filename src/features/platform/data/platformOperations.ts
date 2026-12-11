@@ -20,7 +20,7 @@ export interface PlatformTransaction {
 }
 
 export type PlatformUserRole = 'Business Owner' | 'Sales Person' | 'Cashier'
-export type PlatformUserStatus = 'Active' | 'Suspended' | 'Invited'
+export type PlatformUserStatus = 'Active' | 'Suspended'
 
 export type PlatformAdminRole =
   | 'Super Admin'
@@ -29,7 +29,7 @@ export type PlatformAdminRole =
   | 'Support Staff'
   | 'Auditor'
 
-export type PlatformAdminStatus = 'Active' | 'Invited' | 'Suspended'
+export type PlatformAdminStatus = 'Active' | 'Suspended'
 
 export interface PlatformAdminMember {
   id: string
@@ -129,8 +129,8 @@ export const INITIAL_PLATFORM_ADMINS: PlatformAdminMember[] = [
     role: 'Auditor',
     department: 'Risk & Compliance',
     mfaEnabled: false,
-    status: 'Invited',
-    lastLoginAt: 'Pending invite',
+    status: 'Active',
+    lastLoginAt: '2 days ago',
     createdAt: '2026-12-02',
   },
 ]

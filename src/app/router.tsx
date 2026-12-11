@@ -2,7 +2,6 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
-import AcceptInvitePage from '../features/auth/pages/AcceptInvitePage'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
 import LoginPage from '../features/auth/pages/LoginPage'
 import MfaChallengePage from '../features/auth/pages/MfaChallengePage'
@@ -336,14 +335,6 @@ export default function AppRouter() {
           />
           <Route
             path="/staff/new"
-            element={
-              <DashboardLayout>
-                <StaffFormPage />
-              </DashboardLayout>
-            }
-          />
-          <Route
-            path="/staff/invite"
             element={
               <DashboardLayout>
                 <StaffFormPage />
@@ -685,14 +676,6 @@ export default function AppRouter() {
             element={
               <AuthLayout>
                 <MfaChallengePage />
-              </AuthLayout>
-            }
-          />
-          <Route
-            path="/auth/invite"
-            element={
-              <AuthLayout>
-                <AcceptInvitePage />
               </AuthLayout>
             }
           />

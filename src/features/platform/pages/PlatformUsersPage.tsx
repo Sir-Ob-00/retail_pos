@@ -12,7 +12,6 @@ import { TablePagination } from '../../../shared/ui/TablePagination'
 import {
   CheckCircleIcon,
   DownloadIcon,
-  MailIcon,
   PlusIcon,
   SearchIcon,
 } from '../../../shared/ui/icons'
@@ -34,7 +33,6 @@ export function PlatformUsersPage() {
   const {
     platformAdmins,
     togglePlatformAdminStatus,
-    resendPlatformAdminInvite,
   } = useWorkspaceData()
 
   const [roleFilter, setRoleFilter] = useState<'All' | PlatformAdminRole>('All')
@@ -80,7 +78,6 @@ export function PlatformUsersPage() {
 
   const statusPill = (status: PlatformAdminStatus) => {
     if (status === 'Active') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-    if (status === 'Invited') return 'bg-sky-50 text-sky-800 border border-sky-200/80'
     return 'bg-rose-50 text-rose-800 border border-rose-200/80'
   }
 
@@ -214,7 +211,6 @@ export function PlatformUsersPage() {
             >
               <option value="All">All Statuses</option>
               <option value="Active">Active</option>
-              <option value="Invited">Invited</option>
               <option value="Suspended">Suspended</option>
             </select>
           </div>
@@ -315,20 +311,6 @@ export function PlatformUsersPage() {
                             <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" />
                           </svg>
                         </Link>
-                        {m.status === 'Invited' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              resendPlatformAdminInvite(m.id)
-                              setNotice(`Invitation resent to ${m.email}.`)
-                            }}
-                            title="Resend invite"
-                            aria-label={`Resend invite to ${m.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-divider bg-surface text-ink-muted hover:text-ink hover:bg-app transition cursor-pointer"
-                          >
-                            <MailIcon className="h-4 w-4" />
-                          </button>
-                        )}
                         {!m.isRoot && (
                           <button
                             type="button"

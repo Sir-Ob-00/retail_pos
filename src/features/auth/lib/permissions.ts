@@ -46,7 +46,7 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/inventory/transfers': 'transfer', '/inventory/transfers/new': 'transfer',
   '/reports': 'reports',
   '/branches': 'business.admin', '/branches/new': 'business.admin',
-  '/staff': 'business.admin', '/staff/new': 'business.admin', '/staff/invite': 'business.admin',
+  '/staff': 'business.admin', '/staff/new': 'business.admin',
   '/expenses': 'reports', '/expenses/new': 'reports',
   '/suppliers': 'stock.read', '/suppliers/new': 'stock.receive',
   '/subscriptions': 'business.admin', '/settings': 'business.admin',

@@ -1,6 +1,5 @@
 import { createContext } from 'react'
 import type {
-  AcceptInvitationPayload,
   ProfileUpdatePayload,
   RegisterBusinessRequest,
 } from '../api/authApi'
@@ -34,7 +33,6 @@ export interface AuthContextValue {
   updateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>
   changePassword: (input: PasswordChangeInput) => Promise<AuthActionResult>
   registerBusiness: (details: RegisterBusinessRequest) => Promise<LoginResult>
-  acceptInvitation: (token: string, payload: AcceptInvitationPayload) => Promise<LoginResult>
   unlockSession: (payload: { password: string; code?: string }) => Promise<AuthActionResult>
   refreshSession: () => Promise<void>
 }

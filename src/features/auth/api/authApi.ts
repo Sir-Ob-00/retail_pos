@@ -3,7 +3,6 @@ import type {
   AuthSession,
   BusinessMembership,
   BranchAssignment,
-  InvitationDetails,
   PendingMfaChallenge,
   User,
 } from '../types'
@@ -17,8 +16,6 @@ export const AUTH_ENDPOINTS = {
   passwordResetRequest: '/auth/password-reset/request',
   passwordResetVerify: '/auth/password-reset/verify',
   passwordResetConfirm: '/auth/password-reset/confirm',
-  invitation: (token: string) => `/auth/invitations/${encodeURIComponent(token)}`,
-  acceptInvitation: (token: string) => `/auth/invitations/${encodeURIComponent(token)}/accept`,
   me: '/me',
   changePassword: '/me/password/change',
   activeContext: '/me/active-context',
@@ -113,11 +110,6 @@ export interface PasswordResetConfirmPayload {
   newPassword: string
 }
 
-export interface AcceptInvitationPayload {
-  fullName: string
-  password: string
-}
-
 export interface AuthApi {
   login: (payload: LoginRequest) => Promise<LoginApiResponse>
   verifyMfa: (payload: VerifyMfaRequest) => Promise<VerifyMfaApiResponse>
@@ -126,8 +118,6 @@ export interface AuthApi {
   requestPasswordReset: (email: string) => Promise<void>
   verifyPasswordResetOtp: (payload: { email: string; code: string }) => Promise<PasswordResetVerifyResponse>
   confirmPasswordReset: (payload: PasswordResetConfirmPayload) => Promise<void>
-  getInvitation: (token: string) => Promise<InvitationDetails>
-  acceptInvitation: (token: string, payload: AcceptInvitationPayload) => Promise<LoginApiResponse>
   getCurrentUser: (token: string) => Promise<{ user: User; activeBusiness?: BusinessMembership; activeBranch?: BranchAssignment }>
   updateProfile: (token: string, updates: ProfileUpdatePayload) => Promise<{ user: User; message?: string }>
   changePassword: (token: string, payload: ChangePasswordPayload) => Promise<{ passwordUpdatedAt?: string; message?: string }>
@@ -208,17 +198,6 @@ export const authApi: AuthApi = {
       body: payload,
     })
   },
-
-  getInvitation: (token) =>
-    apiRequest<InvitationDetails>(AUTH_ENDPOINTS.invitation(token), {
-      method: 'GET',
-    }),
-
-  acceptInvitation: (token, payload) =>
-    apiRequest<LoginApiResponse>(AUTH_ENDPOINTS.acceptInvitation(token), {
-      method: 'POST',
-      body: payload,
-    }),
 
   getCurrentUser: (token) =>
     apiRequest<{ user: User; activeBusiness?: BusinessMembership; activeBranch?: BranchAssignment }>(
