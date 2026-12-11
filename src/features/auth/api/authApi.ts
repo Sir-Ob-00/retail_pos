@@ -3,13 +3,11 @@ import type {
   AuthSession,
   BusinessMembership,
   BranchAssignment,
-  PendingMfaChallenge,
   User,
 } from '../types'
 
 export const AUTH_ENDPOINTS = {
   login: '/auth/login',
-  verifyMfa: '/auth/mfa/verify',
   logout: '/auth/logout',
   register: '/auth/register',
   unlock: '/auth/unlock',
@@ -28,10 +26,6 @@ export interface LoginRequest {
 }
 
 export interface LoginApiResponse {
-  mfaRequired?: boolean
-  challengeId?: string
-  email?: string
-  role?: User['memberships'][number]['role']
   multipleTenants?: boolean
   session?: AuthSession
   user?: User
@@ -40,23 +34,6 @@ export interface LoginApiResponse {
   token?: string
   refreshToken?: string
   expiresAt?: string
-}
-
-export interface VerifyMfaRequest {
-  challengeId: string
-  code: string
-  isBackupCode?: boolean
-}
-
-export interface VerifyMfaApiResponse {
-  session?: AuthSession
-  user?: User
-  activeBusiness?: BusinessMembership
-  activeBranch?: BranchAssignment
-  token?: string
-  refreshToken?: string
-  expiresAt?: string
-  multipleTenants?: boolean
 }
 
 export interface RegisterBusinessRequest {
@@ -96,7 +73,6 @@ export interface ActiveContextApiResponse {
 
 export interface UnlockSessionPayload {
   password: string
-  code?: string
 }
 
 export interface PasswordResetVerifyResponse {
@@ -112,7 +88,6 @@ export interface PasswordResetConfirmPayload {
 
 export interface AuthApi {
   login: (payload: LoginRequest) => Promise<LoginApiResponse>
-  verifyMfa: (payload: VerifyMfaRequest) => Promise<VerifyMfaApiResponse>
   logout: (token?: string) => Promise<void>
   registerBusiness: (payload: RegisterBusinessRequest) => Promise<LoginApiResponse>
   requestPasswordReset: (email: string) => Promise<void>
@@ -125,7 +100,7 @@ export interface AuthApi {
   unlockSession: (token: string, payload: UnlockSessionPayload) => Promise<void>
 }
 
-export function normalizeSessionResponse(response: LoginApiResponse | VerifyMfaApiResponse): AuthSession | null {
+export function normalizeSessionResponse(response: LoginApiResponse): AuthSession | null {
   if (response.session) return response.session
   if (!response.user || !response.token) return null
   const activeBusiness = response.activeBusiness ?? response.user.memberships[0]
@@ -141,27 +116,9 @@ export function normalizeSessionResponse(response: LoginApiResponse | VerifyMfaA
   }
 }
 
-export function normalizeMfaChallenge(
-  response: LoginApiResponse,
-  fallbackEmail: string,
-): PendingMfaChallenge | null {
-  if (!response.mfaRequired || !response.challengeId) return null
-  return {
-    challengeId: response.challengeId,
-    email: response.email || fallbackEmail,
-    role: response.role,
-  }
-}
-
 export const authApi: AuthApi = {
   login: (payload) =>
     apiRequest<LoginApiResponse>(AUTH_ENDPOINTS.login, {
-      method: 'POST',
-      body: payload,
-    }),
-
-  verifyMfa: (payload) =>
-    apiRequest<VerifyMfaApiResponse>(AUTH_ENDPOINTS.verifyMfa, {
       method: 'POST',
       body: payload,
     }),

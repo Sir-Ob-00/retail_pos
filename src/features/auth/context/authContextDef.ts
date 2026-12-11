@@ -7,9 +7,7 @@ import type {
   AuthActionResult,
   AuthSession,
   LoginResult,
-  PendingMfaChallenge,
   User,
-  VerifyMfaResult,
 } from '../types'
 
 export type ProfileUpdateInput = ProfileUpdatePayload
@@ -25,15 +23,13 @@ export interface AuthContextValue {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
-  pendingMfa: PendingMfaChallenge | null
   login: (email: string, password: string, rememberMe?: boolean) => Promise<LoginResult>
   logout: () => Promise<void>
-  verifyMfa: (code: string, isBackupCode?: boolean) => Promise<VerifyMfaResult>
   setActiveTenant: (businessId: string, branchId?: string) => Promise<void>
   updateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>
   changePassword: (input: PasswordChangeInput) => Promise<AuthActionResult>
   registerBusiness: (details: RegisterBusinessRequest) => Promise<LoginResult>
-  unlockSession: (payload: { password: string; code?: string }) => Promise<AuthActionResult>
+  unlockSession: (payload: { password: string }) => Promise<AuthActionResult>
   refreshSession: () => Promise<void>
 }
 

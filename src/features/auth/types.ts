@@ -44,21 +44,7 @@ export interface AuthSession {
   expiresAt?: string
 }
 
-export interface PendingMfaChallenge {
-  challengeId: string
-  email: string
-  role?: UserRole
-}
-
 export interface LoginResult {
-  success: boolean
-  mfaRequired?: boolean
-  multipleTenants?: boolean
-  role?: UserRole
-  error?: string
-}
-
-export interface VerifyMfaResult {
   success: boolean
   multipleTenants?: boolean
   role?: UserRole

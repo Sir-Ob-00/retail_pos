@@ -9,7 +9,6 @@ import {
 import type { SystemSettings } from '../../settings/types'
 import {
   authApi,
-  normalizeMfaChallenge,
   normalizeSessionResponse,
   type AuthApi,
   type RegisterBusinessRequest,
@@ -20,9 +19,7 @@ import type {
   AuthSession,
   BranchAssignment,
   LoginResult,
-  PendingMfaChallenge,
   User,
-  VerifyMfaResult,
 } from '../types'
 import { AuthContext, type PasswordChangeInput, type ProfileUpdateInput } from './authContextDef'
 
@@ -89,8 +86,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
     session: AuthSession
     settings: SystemSettings
   } | null>(null)
-  const pendingRemember = useRef(true)
-  const [pendingMfa, setPendingMfa] = useState<PendingMfaChallenge | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
   const session = useMemo(() => {
@@ -156,7 +151,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
     sessionRef.current = null
     clearStoredSession()
     setRawSession(null)
-    setPendingMfa(null)
   }, [])
 
   const refreshSession = useCallback(async () => {
@@ -205,13 +199,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
           rememberMe,
         })
 
-        const mfaChallenge = normalizeMfaChallenge(response, normalizedEmail)
-        if (mfaChallenge) {
-          pendingRemember.current = rememberMe
-          setPendingMfa(mfaChallenge)
-          return { success: true, mfaRequired: true, role: mfaChallenge.role }
-        }
-
         const nextSession = normalizeSessionResponse(response)
         if (!nextSession) {
           return {
@@ -220,7 +207,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
           }
         }
 
-        setPendingMfa(null)
         persistSession(nextSession, rememberMe)
         return {
           success: true,
@@ -237,55 +223,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
       }
     },
     [api, persistSession],
-  )
-
-  const verifyMfa = useCallback(
-    async (code: string, isBackupCode = false): Promise<VerifyMfaResult> => {
-      if (!pendingMfa) {
-        return { success: false, error: 'No MFA challenge is active. Please sign in again.' }
-      }
-
-      const trimmedCode = code.trim()
-      if (!isBackupCode && !/^\d{6}$/.test(trimmedCode)) {
-        return { success: false, error: 'Please enter a valid 6-digit verification code.' }
-      }
-      if (isBackupCode && !/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/.test(trimmedCode)) {
-        return { success: false, error: 'Please enter a valid 8-character backup recovery code.' }
-      }
-
-      setIsLoading(true)
-      try {
-        const response = await api.verifyMfa({
-          challengeId: pendingMfa.challengeId,
-          code: trimmedCode,
-          isBackupCode,
-        })
-
-        const nextSession = normalizeSessionResponse(response)
-        if (!nextSession) {
-          return {
-            success: false,
-            error: 'Verification response was incomplete. Please try again.',
-          }
-        }
-
-        persistSession(nextSession, pendingRemember.current)
-        setPendingMfa(null)
-        return {
-          success: true,
-          multipleTenants: response.multipleTenants ?? nextSession.user.memberships.length > 1,
-          role: nextSession.activeBusiness.role,
-        }
-      } catch (cause) {
-        return {
-          success: false,
-          error: extractErrorMessage(cause, 'Invalid verification code. Please try again.'),
-        }
-      } finally {
-        setIsLoading(false)
-      }
-    },
-    [api, pendingMfa, persistSession],
   )
 
   const logout = useCallback(async () => {
@@ -428,13 +365,6 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
           firstShopName: details.firstShopName.trim(),
         })
 
-        const mfaChallenge = normalizeMfaChallenge(response, normalizedEmail)
-        if (mfaChallenge) {
-          pendingRemember.current = true
-          setPendingMfa(mfaChallenge)
-          return { success: true, mfaRequired: true, role: mfaChallenge.role }
-        }
-
         const nextSession = normalizeSessionResponse(response)
         if (!nextSession) {
           return {
@@ -462,7 +392,7 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
   )
 
   const unlockSession = useCallback(
-    async (payload: { password: string; code?: string }): Promise<AuthActionResult> => {
+    async (payload: { password: string }): Promise<AuthActionResult> => {
       const current = sessionRef.current
       if (!current) {
         return { ok: false, message: 'Your session has ended. Please sign in again.' }
@@ -487,10 +417,8 @@ export function AuthProvider({ children, api = authApi }: AuthProviderProps) {
         user: session?.user ?? null,
         isAuthenticated: Boolean(session),
         isLoading,
-        pendingMfa,
         login,
         logout,
-        verifyMfa,
         setActiveTenant,
         updateProfile,
         changePassword,
