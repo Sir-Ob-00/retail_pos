@@ -16,7 +16,7 @@ import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { PlatformInvoiceStatus, SubscriptionStatus } from '../../../app/context/workspaceDataDef'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
-import { DownloadIcon, PlusIcon, ReceiptIcon } from '../../../shared/ui/icons'
+import { DownloadIcon, PaletteIcon, PlusIcon, ReceiptIcon } from '../../../shared/ui/icons'
 import { formatMoney } from '../../sales/data/mockSales'
 
 const SERVICES_HEALTH = [
@@ -157,6 +157,13 @@ export function PlatformConsolePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            to="/platform/system?tab=theme"
+            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition"
+          >
+            <PaletteIcon className="h-3.5 w-3.5 text-primary" />
+            <span>Custom UI Design</span>
+          </Link>
           <button
             type="button"
             onClick={handleExportSnapshot}

@@ -13,6 +13,7 @@ import {
   LayoutDashboardIcon,
   LogOutIcon,
   PackageIcon,
+  PaletteIcon,
   ReceiptIcon,
   RefreshCwIcon,
   SettingsIcon,
@@ -274,6 +275,11 @@ export function DashboardSidebar({
                 icon: <SettingsIcon className="h-4.5 w-4.5 shrink-0" />,
               },
               {
+                name: 'Custom UI Design',
+                href: '/platform/system?tab=theme',
+                icon: <PaletteIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
                 name: 'My Profile',
                 href: '/profile',
                 icon: <UserIcon className="h-4.5 w-4.5 shrink-0" />,
@@ -428,17 +434,23 @@ export function DashboardSidebar({
           },
         ]
 
-  const isItemVisible = (item: NavItem) =>
-    canVisit(currentRole, item.href) &&
-    (!item.roles || (currentRole ? item.roles.includes(currentRole) : false))
+  const isItemVisible = (item: NavItem) => {
+    const itemPath = item.href.split('?')[0]
+    return (
+      canVisit(currentRole, itemPath) &&
+      (!item.roles || (currentRole ? item.roles.includes(currentRole) : false))
+    )
+  }
 
   const pathname = location.pathname.replace(/\/$/, '')
+  const fullPath = `${pathname}${location.search}`
   const activeHref = navigationGroups
     .flatMap((group) => group.items)
-    .filter(
-      (item) =>
-        isItemVisible(item) && (pathname === item.href || pathname.startsWith(`${item.href}/`)),
-    )
+    .filter((item) => {
+      if (!isItemVisible(item)) return false
+      if (item.href.includes('?')) return fullPath === item.href
+      return pathname === item.href || pathname.startsWith(`${item.href}/`)
+    })
     .reduce<string | undefined>(
       (selected, item) => (!selected || item.href.length > selected.length ? item.href : selected),
       undefined,
