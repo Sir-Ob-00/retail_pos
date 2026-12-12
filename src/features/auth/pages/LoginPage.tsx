@@ -46,8 +46,14 @@ export function LoginPage() {
         return
       }
 
-      if (result.multipleTenants) {
-        navigate('/auth/select-tenant')
+      if (result.otpRequired) {
+        navigate('/auth/verify-code', {
+          state: redirectFrom ? { from: redirectFrom } : undefined,
+        })
+      } else if (result.passwordChangeRequired) {
+        navigate('/profile', { replace: true, state: { passwordChangeRequired: true } })
+      } else if (result.multipleTenants) {
+        navigate('/auth/select-tenant', { replace: true })
       } else if (redirectFrom && canVisit(result.role, redirectFrom)) {
         navigate(redirectFrom, { replace: true })
       } else {
@@ -122,7 +128,7 @@ export function LoginPage() {
 
         <div className="flex items-center justify-between pt-1">
           <Checkbox
-            label="Remember me on this browser"
+            label="Keep me signed in for 14 days"
             checked={rememberMe}
             onChange={(e) => setRememberMe(e.target.checked)}
           />

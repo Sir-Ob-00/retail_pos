@@ -7,7 +7,10 @@ import type {
   AuthActionResult,
   AuthSession,
   LoginResult,
+  PendingAuthChallenge,
+  ResendCodeResult,
   User,
+  VerifyCodeResult,
 } from '../types'
 
 export type ProfileUpdateInput = ProfileUpdatePayload
@@ -23,14 +26,18 @@ export interface AuthContextValue {
   user: User | null
   isAuthenticated: boolean
   isLoading: boolean
+  isHydrating: boolean
+  pendingChallenge: PendingAuthChallenge | null
   login: (email: string, password: string, rememberMe?: boolean) => Promise<LoginResult>
+  registerBusiness: (details: RegisterBusinessRequest) => Promise<LoginResult>
+  verifyAuthCode: (code: string) => Promise<VerifyCodeResult>
+  resendAuthCode: () => Promise<ResendCodeResult>
+  cancelAuthChallenge: () => void
   logout: () => Promise<void>
   setActiveTenant: (businessId: string, branchId?: string) => Promise<void>
   updateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>
   changePassword: (input: PasswordChangeInput) => Promise<AuthActionResult>
-  registerBusiness: (details: RegisterBusinessRequest) => Promise<LoginResult>
-  unlockSession: (payload: { password: string }) => Promise<AuthActionResult>
-  refreshSession: () => Promise<void>
+  refreshSession: () => Promise<boolean>
 }
 
 export const AuthContext = createContext<AuthContextValue | undefined>(undefined)

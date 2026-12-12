@@ -79,37 +79,46 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
       assert.match(html, /Till locked/)
       assert.match(html, /inert=""/)
       assert.match(html, /Saved basket/)
-      assert.match(html, /Password/)
+      assert.match(html, /Resume session/)
       assert.ok(!/Verification code|password123|Frontend demo/i.test(html))
       const disabled = render({ ...DEFAULT_SYSTEM_SETTINGS, posCheckout: { ...DEFAULT_SYSTEM_SETTINGS.posCheckout, idleLockMinutes: 0 } }, '/pos')
       assert.ok(!disabled.includes('Till locked'))
       storage.setItem(key, JSON.stringify({ lastActivity: Date.now() - 61 * 60_000, locked: null }))
       assert.match(render(DEFAULT_SYSTEM_SETTINGS, '/reports'), /Session locked/)
     })
-    await t.test('direct API login persists rememberMe choice and product defaults use configured threshold', async () => {
+    await t.test('API 2-step email OTP login completes session in memory and product defaults use configured threshold', async () => {
       globalThis.localStorage = memory(); globalThis.sessionStorage = memory()
-      globalThis.window = { localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage, addEventListener() {}, removeEventListener() {} }
+      globalThis.window = { localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout }
       let auth
       function Probe() { return h(AuthContext.Consumer, {}, (value) => { auth = value; return null }) }
-      const managerUser = {
-        id: 'usr_mgr',
-        email: 'manager@company.example',
-        fullName: 'Manager',
-        memberships: [{ businessId: 'biz_01', businessName: 'Store', currency: 'GHS', timezone: 'Africa/Accra', role: 'branch_manager', branches: [{ id: 'br_1', name: 'Main', code: 'M-1' }] }],
-      }
       const mockApi = {
         login: async () => ({
-          user: managerUser,
-          activeBusiness: managerUser.memberships[0],
-          activeBranch: managerUser.memberships[0].branches[0],
-          token: 'tok_mgr',
+          mfaRequired: true,
+          challenge: {
+            challengeId: 'chg_mgr_1',
+            method: 'email_otp',
+            expiresAt: '2099-01-01T00:15:00.000Z',
+            maskedEmail: 'm**@company.example',
+            resendAvailableAt: '2099-01-01T00:01:00.000Z',
+          },
+        }),
+        verifyChallenge: async () => ({
+          user: { id: 'usr_mgr', email: 'manager@company.example', fullName: 'Manager', emailVerified: true, passwordChangeRequired: false, platformRole: null },
+          memberships: [{ membershipId: 'mem_1', businessId: 'biz_01', businessName: 'Store', businessStatus: 'active', role: 'branch_manager', branchIds: ['br_1'], capabilities: [] }],
+          activeContext: { businessId: 'biz_01', branchId: 'br_1' },
+          sessionId: 'sess_1',
+          accessToken: 'tok_mgr',
+          accessTokenExpiresAt: '2099-01-01T00:00:00.000Z',
         }),
       }
-      renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
-      const result = await auth.login('manager@company.example', 'ValidPass1!', false)
-      assert.equal(result.success, true)
-      assert.equal(result.role, 'branch_manager')
-      assert.ok(globalThis.sessionStorage.getItem('retail_pos_auth_session'))
+      renderToStaticMarkup(h(AuthProvider, { api: mockApi, skipBootstrap: true }, h(Probe)))
+      const step1 = await auth.login('manager@company.example', 'ValidPass1!', false)
+      assert.equal(step1.success, true)
+      assert.equal(step1.otpRequired, true)
+      const step2 = await auth.verifyAuthCode('123456')
+      assert.equal(step2.success, true)
+      assert.equal(step2.role, 'branch_manager')
+      assert.equal(globalThis.localStorage.getItem('retail_pos_auth_session'), null)
       const html = renderToStaticMarkup(h(MemoryRouter, {}, h(AuthContext.Provider, { value: { session: { activeBusiness: { branches: [] } } } }, h(SettingsContext.Provider, { value: { settings: { ...DEFAULT_SYSTEM_SETTINGS, inventory: { ...DEFAULT_SYSTEM_SETTINGS.inventory, defaultLowStockThreshold: 37 } } } }, h(WorkspaceDataContext.Provider, { value: { catalogue: [], catalogueCategories: [], productUnits: [] } }, h(ProductFormPage))))))
       assert.match(html, /value="37"/)
     })

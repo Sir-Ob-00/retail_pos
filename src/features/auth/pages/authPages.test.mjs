@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
-test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanly to authApi', async (t) => {
+test('auth screens and live backend /Auth integration contracts', async (t) => {
   const server = await createServer({
     server: { middlewareMode: true, ws: false },
     optimizeDeps: { noDiscovery: true },
@@ -15,6 +15,7 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
     window: globalThis.window,
     localStorage: globalThis.localStorage,
     sessionStorage: globalThis.sessionStorage,
+    fetch: globalThis.fetch,
   }
   const memory = () => {
     const map = new Map()
@@ -30,20 +31,26 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
     const [
       { AuthProvider },
       { AuthContext },
+      { authApi, resetAuthTransportState, mapBackendSessionToAuthSession },
       { LoginPage },
       { RegisterPage },
+      { VerifyEmailCodePage },
       { ForgotPasswordPage },
       { ResetPasswordPage },
+      { VerifyEmailChangePage },
       { TenantSelectPage },
       { AuthBrandPanel },
       { UserMenu },
     ] = await Promise.all([
       load('features/auth/context/AuthContext.tsx'),
       load('features/auth/context/authContextDef.ts'),
+      load('features/auth/api/authApi.ts'),
       load('features/auth/pages/LoginPage.tsx'),
       load('features/auth/pages/RegisterPage.tsx'),
+      load('features/auth/pages/VerifyEmailCodePage.tsx'),
       load('features/auth/pages/ForgotPasswordPage.tsx'),
       load('features/auth/pages/ResetPasswordPage.tsx'),
+      load('features/auth/pages/VerifyEmailChangePage.tsx'),
       load('features/auth/pages/TenantSelectPage.tsx'),
       load('features/auth/components/AuthBrandPanel.tsx'),
       load('layouts/components/UserMenu.tsx'),
@@ -55,14 +62,18 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
         session: null,
         isAuthenticated: false,
         isLoading: false,
+        isHydrating: false,
+        pendingChallenge: null,
         login: async () => ({ success: true }),
+        registerBusiness: async () => ({ success: true }),
+        verifyAuthCode: async () => ({ success: true }),
+        resendAuthCode: async () => ({ success: true }),
+        cancelAuthChallenge: () => {},
         logout: async () => {},
         setActiveTenant: async () => {},
         updateProfile: async () => ({ ok: true, message: 'ok' }),
         changePassword: async () => ({ ok: true, message: 'ok' }),
-        registerBusiness: async () => ({ success: true }),
-        unlockSession: async () => ({ ok: true, message: 'ok' }),
-        refreshSession: async () => {},
+        refreshSession: async () => true,
       }
 
       const loginHtml = renderToStaticMarkup(
@@ -70,7 +81,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       )
       assert.ok(loginHtml.includes('>Login<'))
       assert.ok(!/demo/i.test(loginHtml))
-      assert.ok(!loginHtml.includes('1-Click Fill'))
       assert.ok(!loginHtml.includes('password123'))
 
       const registerHtml = renderToStaticMarkup(
@@ -78,22 +88,49 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       )
       assert.ok(registerHtml.includes('Create owner account'))
       assert.ok(!registerHtml.includes('Kwame Mensah'))
-      assert.ok(!registerHtml.includes('apexretail'))
       assert.ok(!registerHtml.includes('Central Flagship'))
-      assert.ok(!/pilot plan/i.test(registerHtml))
 
-      const forgotHtml = renderToStaticMarkup(
-        h(MemoryRouter, null, h(ForgotPasswordPage)),
+      const verifyHtml = renderToStaticMarkup(
+        h(
+          MemoryRouter,
+          null,
+          h(
+            AuthContext.Provider,
+            {
+              value: {
+                ...baseAuth,
+                pendingChallenge: {
+                  challengeId: 'chg_01',
+                  method: 'email_otp',
+                  expiresAt: '2099-01-01T00:15:00.000Z',
+                  maskedEmail: 'a**@example.com',
+                  resendAvailableAt: '2099-01-01T00:01:00.000Z',
+                  flow: 'login',
+                  email: 'ama@example.com',
+                },
+              },
+            },
+            h(VerifyEmailCodePage),
+          ),
+        ),
       )
+      assert.ok(verifyHtml.includes('Enter sign-in code'))
+      assert.ok(verifyHtml.includes('a**@example.com'))
+      assert.ok(!/demo/i.test(verifyHtml))
+
+      const forgotHtml = renderToStaticMarkup(h(MemoryRouter, null, h(ForgotPasswordPage)))
       assert.ok(forgotHtml.includes('Reset your password'))
       assert.ok(!/demo/i.test(forgotHtml))
-      assert.ok(!forgotHtml.includes('123456'))
 
       const resetWithTokenHtml = renderToStaticMarkup(
         h(MemoryRouter, { initialEntries: ['/auth/reset-password?token=rst_abc'] }, h(ResetPasswordPage)),
       )
       assert.ok(resetWithTokenHtml.includes('Create new password'))
-      assert.ok(!/demo/i.test(resetWithTokenHtml))
+
+      const verifyEmailChangeHtml = renderToStaticMarkup(
+        h(MemoryRouter, null, h(VerifyEmailChangePage, { initialToken: '' })),
+      )
+      assert.ok(verifyEmailChangeHtml.includes('Link unavailable'))
 
       const user = {
         id: 'u1',
@@ -126,7 +163,6 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
 
       const brandHtml = renderToStaticMarkup(h(AuthBrandPanel))
       assert.ok(!/\btills?\b/i.test(brandHtml))
-      assert.ok(!brandHtml.includes('v1.0 Production Ready'))
 
       const menuHtml = renderToStaticMarkup(
         h(
@@ -138,7 +174,94 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
       assert.ok(!/demo session/i.test(menuHtml))
     })
 
-    await t.test('AuthProvider uses API responses directly on login and sign-up without OTP or fallback users', async () => {
+    await t.test('authApi unwraps { data, meta }, sends Idempotency-Key and X-CSRF-Token, and deduplicates concurrent refresh()', async () => {
+      resetAuthTransportState()
+      const requests = []
+      let refreshCount = 0
+
+      globalThis.fetch = async (url, init = {}) => {
+        requests.push({ url: String(url), method: init.method, headers: init.headers, body: init.body })
+        const u = String(url)
+        if (u.endsWith('/auth/csrf')) {
+          return new Response(
+            JSON.stringify({ data: { csrfToken: 'csrf_tok_123' }, meta: { requestId: 'req_1' } }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        if (u.endsWith('/auth/refresh')) {
+          refreshCount += 1
+          await new Promise((r) => setTimeout(r, 15))
+          return new Response(
+            JSON.stringify({
+              data: {
+                user: { id: 'u_1', email: 'ama@example.com', fullName: 'Ama Mensah', emailVerified: true, passwordChangeRequired: false, platformRole: null },
+                memberships: [{ membershipId: 'm_1', businessId: 'biz_1', businessName: 'Ama Mart', businessStatus: 'active', role: 'business_owner', branchIds: ['br_1'], capabilities: ['catalogue.read'] }],
+                activeContext: { businessId: 'biz_1', branchId: 'br_1' },
+                sessionId: 'sess_1',
+                accessToken: 'jwt_in_memory',
+                accessTokenExpiresAt: '2026-12-13T00:00:00.000Z',
+              },
+              meta: { requestId: 'req_2' },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        if (u.endsWith('/auth/register')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                mfaRequired: true,
+                challenge: {
+                  challengeId: 'chg_reg_1',
+                  method: 'email_otp',
+                  expiresAt: '2026-12-12T07:15:00.000Z',
+                  maskedEmail: 'a**@example.com',
+                  resendAvailableAt: '2026-12-12T07:01:00.000Z',
+                },
+              },
+              meta: { requestId: 'req_3' },
+            }),
+            { status: 201, headers: { 'content-type': 'application/json' } },
+          )
+        }
+        return new Response(null, { status: 204 })
+      }
+
+      // Concurrent refreshes must fire only ONE network call (single-flight protection against REFRESH_TOKEN_REUSED)
+      const [r1, r2] = await Promise.all([authApi.refresh(), authApi.refresh()])
+      assert.equal(refreshCount, 1)
+      assert.equal(r1.accessToken, 'jwt_in_memory')
+      assert.equal(r2.accessToken, 'jwt_in_memory')
+
+      const refreshReq = requests.find((r) => r.url.endsWith('/auth/refresh'))
+      assert.equal(refreshReq.headers['X-CSRF-Token'], 'csrf_tok_123')
+
+      const session = mapBackendSessionToAuthSession(r1)
+      assert.equal(session.token, 'jwt_in_memory')
+      assert.equal(session.activeBusiness.businessId, 'biz_1')
+      assert.equal(session.activeBranch.id, 'br_1')
+      assert.equal(session.user.memberships.length, 1)
+
+      // Register must attach Idempotency-Key and nested business/branch payload
+      const regRes = await authApi.registerBusiness({
+        fullName: 'Ama Mensah',
+        email: 'AMA@example.com',
+        password: 'Str0ng!Password',
+        business: { name: 'Ama Mart' },
+        branch: { name: 'Osu', timezone: 'Africa/Accra' },
+        idempotencyKey: 'idem_12345678',
+      })
+      assert.equal(regRes.challenge.challengeId, 'chg_reg_1')
+      const regReq = requests.find((r) => r.url.endsWith('/auth/register'))
+      assert.equal(regReq.headers['Idempotency-Key'], 'idem_12345678')
+      const parsedBody = JSON.parse(regReq.body)
+      assert.equal(parsedBody.email, 'ama@example.com')
+      assert.equal(parsedBody.business.name, 'Ama Mart')
+      assert.equal(parsedBody.branch.name, 'Osu')
+      assert.ok(parsedBody.acceptedTermsVersion)
+    })
+
+    await t.test('AuthProvider handles 2-step email OTP login/verify/resend and keeps accessToken strictly in memory', async () => {
       globalThis.localStorage = memory()
       globalThis.sessionStorage = memory()
       globalThis.window = {
@@ -147,57 +270,82 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
         addEventListener() {},
         removeEventListener() {},
         dispatchEvent() {},
+        setTimeout,
+        clearTimeout,
+      }
+
+      const backendSession = {
+        user: {
+          id: 'usr_1',
+          email: 'ada@freshstore.example',
+          fullName: 'Ada Okafor',
+          emailVerified: true,
+          passwordChangeRequired: false,
+          platformRole: null,
+        },
+        memberships: [
+          {
+            membershipId: 'mem_1',
+            businessId: 'biz_1',
+            businessName: 'Fresh Store Ltd',
+            businessStatus: 'active',
+            role: 'business_owner',
+            branchIds: ['br_1'],
+            capabilities: ['catalogue.read'],
+          },
+        ],
+        activeContext: { businessId: 'biz_1', branchId: 'br_1' },
+        sessionId: 'sess_1',
+        accessToken: 'memory_only_jwt',
+        accessTokenExpiresAt: '2099-01-01T00:00:00.000Z',
       }
 
       const calls = []
-      const ownerUser = {
-        id: 'usr_1',
-        email: 'ada@freshstore.example',
-        fullName: 'Ada Okafor',
-        memberships: [
-          {
-            businessId: 'biz_1',
-            businessName: 'Fresh Store Ltd',
-            currency: 'GHS',
-            timezone: 'Africa/Accra',
-            role: 'business_owner',
-            branches: [{ id: 'br_1', name: 'Downtown Flagship', code: 'DT-01', isHeadquarters: true }],
-          },
-        ],
-      }
       const mockApi = {
+        getCsrfToken: async () => 'csrf_1',
         login: async (payload) => {
           calls.push(['login', payload])
-          if (payload.password === 'wrongpass') {
-            throw new Error('Invalid email or password.')
-          }
           return {
-            user: ownerUser,
-            activeBusiness: ownerUser.memberships[0],
-            activeBranch: ownerUser.memberships[0].branches[0],
-            token: 'real_jwt_token',
+            mfaRequired: true,
+            challenge: {
+              challengeId: 'chg_login_1',
+              method: 'email_otp',
+              expiresAt: '2099-01-01T00:15:00.000Z',
+              maskedEmail: 'a**@freshstore.example',
+              resendAvailableAt: '2099-01-01T00:01:00.000Z',
+            },
+          }
+        },
+        verifyChallenge: async (payload) => {
+          calls.push(['verifyChallenge', payload])
+          return backendSession
+        },
+        resendChallenge: async (payload) => {
+          calls.push(['resendChallenge', payload])
+          return {
+            challenge: {
+              challengeId: payload.challengeId,
+              method: 'email_otp',
+              expiresAt: '2099-01-01T00:30:00.000Z',
+              maskedEmail: 'a**@freshstore.example',
+              resendAvailableAt: '2099-01-01T00:02:00.000Z',
+            },
           }
         },
         logout: async (token) => {
           calls.push(['logout', token])
         },
-        registerBusiness: async (payload) => {
-          calls.push(['registerBusiness', payload])
-          return {
-            user: ownerUser,
-            activeBusiness: ownerUser.memberships[0],
-            activeBranch: ownerUser.memberships[0].branches[0],
-            token: 'reg_jwt_token',
-          }
-        },
-        getCurrentUser: async () => ({ user: ownerUser }),
-        updateProfile: async () => ({ user: ownerUser }),
+        refresh: async () => backendSession,
+        registerBusiness: async () => ({ mfaRequired: true }),
+        requestPasswordReset: async () => ({ challenge: {} }),
+        verifyPasswordResetOtp: async () => ({ resetToken: 'rst_1' }),
+        completePasswordReset: async () => {},
+        requestEmailVerification: async () => ({}),
+        confirmEmailVerification: async () => ({ email: 'a@b.c', emailVerified: true }),
+        getCurrentUser: async () => ({ user: backendSession.user }),
+        updateProfile: async () => ({ user: backendSession.user }),
         changePassword: async () => ({}),
-        setActiveContext: async () => ({ activeBusiness: ownerUser.memberships[0] }),
-        unlockSession: async () => {},
-        requestPasswordReset: async () => {},
-        verifyPasswordResetOtp: async () => ({}),
-        confirmPasswordReset: async () => {},
+        setActiveContext: async () => ({}),
       }
 
       let auth = null
@@ -205,37 +353,26 @@ test('auth screens contain no demo/fallback UI and AuthProvider delegates cleanl
         auth = useContext(AuthContext)
         return null
       }
-      const mount = () => renderToStaticMarkup(h(AuthProvider, { api: mockApi }, h(Probe)))
+      renderToStaticMarkup(h(AuthProvider, { api: mockApi, skipBootstrap: true }, h(Probe)))
 
-      mount()
-      const reg = await auth.registerBusiness({
-        ownerName: 'Ada Okafor',
-        email: 'ada@freshstore.example',
-        password: 'MyStrongPassword9!',
-        businessName: 'Fresh Store Ltd',
-        firstShopName: 'Downtown Flagship',
-        currency: 'GHS',
-        timezone: 'Africa/Accra',
-      })
-      assert.equal(reg.success, true)
-      assert.equal(reg.role, 'business_owner')
+      const step1 = await auth.login('ada@freshstore.example', 'Str0ng!Pass', true)
+      assert.equal(step1.success, true)
+      assert.equal(step1.otpRequired, true)
 
-      mount()
-      assert.equal(auth.user.fullName, 'Ada Okafor')
-      assert.equal(auth.session.token, 'reg_jwt_token')
+      const resent = await auth.resendAuthCode()
+      assert.equal(resent.success, true)
+      assert.equal(resent.challenge.challengeId, 'chg_login_1')
 
-      const badLogin = await auth.login('unknown@nowhere.example', 'wrongpass')
-      assert.equal(badLogin.success, false)
-      assert.equal(badLogin.error, 'Invalid email or password.')
+      const step2 = await auth.verifyAuthCode('048213')
+      assert.equal(step2.success, true)
+      assert.equal(step2.role, 'business_owner')
 
-      const okLogin = await auth.login('ada@freshstore.example', 'MyStrongPassword9!', false)
-      assert.equal(okLogin.success, true)
+      // Access token must NOT be persisted in localStorage or sessionStorage
       assert.equal(globalThis.localStorage.getItem('retail_pos_auth_session'), null)
-      assert.ok(globalThis.sessionStorage.getItem('retail_pos_auth_session'))
+      assert.equal(globalThis.sessionStorage.getItem('retail_pos_auth_session'), null)
 
       await auth.logout()
-      assert.equal(globalThis.sessionStorage.getItem('retail_pos_auth_session'), null)
-      assert.ok(calls.some(([name]) => name === 'logout'))
+      assert.ok(calls.some(([name, arg]) => name === 'logout' && arg === 'memory_only_jwt'))
     })
   } finally {
     for (const [key, value] of Object.entries(previous)) {

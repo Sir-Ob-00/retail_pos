@@ -15,9 +15,19 @@ export function AccessDenied({ reason }: { reason?: string }) {
 }
 
 export function RequireAccess({ children }: { children: ReactNode }) {
-  const { session } = useAuth()
+  const { session, isHydrating } = useAuth()
   const location = useLocation()
+  if (isHydrating) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center text-sm text-ink-muted">
+        Restoring your session...
+      </div>
+    )
+  }
   if (!session) return <Navigate to="/" replace state={{ from: location.pathname }} />
+  if (session.user.passwordChangeRequired && location.pathname !== '/profile') {
+    return <Navigate to="/profile" replace state={{ passwordChangeRequired: true }} />
+  }
   if (!canVisit(session.activeBusiness.role, location.pathname)) return <AccessDenied />
   if (session.activeBusiness.role === 'platform_operator') return children
   const branches = session.activeBusiness.branches

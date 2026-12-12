@@ -4,4 +4,13 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'https://retailpos-backend-1l48.onrender.com',
+        changeOrigin: true,
+        secure: true,
+      },
+    },
+  },
 })

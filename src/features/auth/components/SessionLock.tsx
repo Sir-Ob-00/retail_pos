@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useSettings } from '../../settings/context/useSettings'
 import { useAuth } from '../context/useAuth'
-import { createActivityLock, validateUnlockInput } from '../lib/activityLock'
+import { createActivityLock } from '../lib/activityLock'
 
 export function SessionLock({ children }: { children: ReactNode }) {
   const { session } = useAuth()
@@ -15,7 +15,7 @@ export function SessionLock({ children }: { children: ReactNode }) {
 }
 
 function SessionLockWorkspace({ children }: { children: ReactNode }) {
-  const { session, logout, unlockSession } = useAuth()
+  const { session, logout, refreshSession } = useAuth()
   const { settings } = useSettings()
   const { pathname } = useLocation()
   const atTill = pathname === '/pos'
@@ -34,9 +34,8 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
   }, [key, minutes, atTill])
 
   const locked = useSyncExternalStore(monitor.subscribe, monitor.getSnapshot, monitor.getSnapshot)
-  const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [unlocking, setUnlocking] = useState(false)
+  const [resuming, setResuming] = useState(false)
 
   useEffect(() => {
     const stop = monitor.start()
@@ -61,28 +60,18 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
     }
   }, [monitor])
 
-  const handleUnlock = async (event: FormEvent) => {
-    event.preventDefault()
+  const handleResume = async () => {
     setError(null)
-
-    const validationError = validateUnlockInput(password)
-    if (validationError) {
-      setError(validationError)
-      return
-    }
-
-    setUnlocking(true)
+    setResuming(true)
     try {
-      const result = await unlockSession({ password })
-      if (!result.ok) {
-        setError(result.message)
+      const ok = await refreshSession()
+      if (!ok) {
+        setError('Your session has expired. Please sign in again.')
         return
       }
-      setPassword('')
-      setError(null)
       monitor.unlock()
     } finally {
-      setUnlocking(false)
+      setResuming(false)
     }
   }
 
@@ -102,52 +91,37 @@ function SessionLockWorkspace({ children }: { children: ReactNode }) {
           aria-modal="true"
           aria-labelledby="session-lock-title"
         >
-          <form
-            className="w-full max-w-sm rounded-2xl border border-divider bg-surface p-6 shadow-xl space-y-4"
-            onSubmit={handleUnlock}
-          >
+          <div className="w-full max-w-sm rounded-2xl border border-divider bg-surface p-6 shadow-xl space-y-4">
             <h1 id="session-lock-title" className="text-xl font-bold">
               {locked === 'till' ? 'Till locked' : 'Session locked'}
             </h1>
             <p className="text-sm text-ink-muted">
-              Locked after inactivity. {session?.user.fullName}, enter your password to continue.
-              Your current work and queued sales are preserved.
+              Locked after inactivity. {session?.user.fullName}, verify your active session to
+              continue or sign out. Your current work and queued sales are preserved.
             </p>
             {error && (
               <p role="alert" className="text-sm text-rose-700">
                 {error}
               </p>
             )}
-            <label className="block text-sm font-medium text-ink">
-              Password
-              <input
-                autoFocus
-                type="password"
-                autoComplete="current-password"
-                required
-                disabled={unlocking}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-divider bg-surface p-2 text-sm text-ink focus:border-primary focus:outline-none"
-              />
-            </label>
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="rounded-lg border border-divider px-3 py-2 text-sm cursor-pointer"
+                className="rounded-lg border border-divider px-3.5 py-2 text-sm font-medium text-ink hover:bg-app transition cursor-pointer"
               >
                 Sign out
               </button>
               <button
-                className="rounded-lg bg-primary text-on-primary px-3 py-2 text-sm font-semibold disabled:opacity-50 cursor-pointer"
-                type="submit"
-                disabled={unlocking}
+                type="button"
+                onClick={() => void handleResume()}
+                disabled={resuming}
+                className="rounded-lg bg-primary text-on-primary px-3.5 py-2 text-sm font-semibold hover:bg-primary-hover disabled:opacity-50 transition cursor-pointer"
               >
-                {unlocking ? 'Unlocking...' : 'Unlock'}
+                {resuming ? 'Verifying...' : 'Resume session'}
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </>

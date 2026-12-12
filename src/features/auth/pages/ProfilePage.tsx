@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import {
   BuildingIcon,
@@ -82,9 +82,11 @@ function ProfileContent({
 
   const roleLabel = ROLE_LABELS[session.activeBusiness.role]
   const passwordStrength = getPasswordStrength(newPassword)
-  const hasMinLen = newPassword.length >= 8
-  const hasLetter = /[A-Za-z]/.test(newPassword)
+  const hasMinLen = newPassword.length >= 8 && newPassword.length <= 72
+  const hasUpper = /[A-Z]/.test(newPassword)
+  const hasLower = /[a-z]/.test(newPassword)
   const hasNumber = /\d/.test(newPassword)
+  const hasSymbol = /[^A-Za-z0-9]/.test(newPassword)
   const passwordsMatch = Boolean(confirmPassword) && newPassword === confirmPassword
 
   const handleAvatarFile = (e: ChangeEvent<HTMLInputElement>) => {
@@ -190,6 +192,13 @@ function ProfileContent({
           Update your personal details, change your login password, and manage two-factor security
         </p>
       </div>
+
+      {user.passwordChangeRequired && (
+        <Alert variant="warning" className="text-sm">
+          Your administrator requires you to set a new password before continuing to other areas of
+          the workspace.
+        </Alert>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Main Column (8 cols) */}
@@ -471,13 +480,19 @@ function ProfileContent({
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
                     <span className={hasMinLen ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
-                      {hasMinLen ? '✓' : '•'} 8+ characters
+                      {hasMinLen ? '✓' : '•'} 8–72 characters
                     </span>
-                    <span className={hasLetter ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
-                      {hasLetter ? '✓' : '•'} Contains a letter
+                    <span className={hasUpper ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
+                      {hasUpper ? '✓' : '•'} Uppercase letter
+                    </span>
+                    <span className={hasLower ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
+                      {hasLower ? '✓' : '•'} Lowercase letter
                     </span>
                     <span className={hasNumber ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
-                      {hasNumber ? '✓' : '•'} Contains a number
+                      {hasNumber ? '✓' : '•'} Number
+                    </span>
+                    <span className={hasSymbol ? 'text-emerald-700 font-semibold' : 'text-ink-muted'}>
+                      {hasSymbol ? '✓' : '•'} Symbol
                     </span>
                     {confirmPassword && (
                       <span
@@ -699,7 +714,12 @@ function ProfileContent({
 
 export function ProfilePage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, session, updateProfile, changePassword, logout } = useAuth()
+  const forcedChange = Boolean(
+    user?.passwordChangeRequired ||
+      (location.state as { passwordChangeRequired?: boolean } | null)?.passwordChangeRequired,
+  )
 
   if (!user || !session) {
     return (
@@ -717,7 +737,7 @@ export function ProfilePage() {
   return (
     <ProfileContent
       key={user.id}
-      user={user}
+      user={forcedChange ? { ...user, passwordChangeRequired: true } : user}
       session={session}
       onUpdateProfile={updateProfile}
       onChangePassword={changePassword}
