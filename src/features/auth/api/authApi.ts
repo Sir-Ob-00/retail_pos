@@ -188,6 +188,48 @@ export interface AuthApi {
   setActiveContext: (token: string, payload: ActiveContextPayload) => Promise<ActiveContextApiResponse>
 }
 
+export function isMembershipUsable(membership: BusinessMembership): boolean {
+  if (membership.role === 'platform_operator') return true
+  return !membership.businessStatus || membership.businessStatus === 'active'
+}
+
+export type SessionAccessIssue = 'no_business' | 'business_suspended' | 'business_closed'
+
+export interface SessionAccessCheck {
+  ok: boolean
+  issue?: SessionAccessIssue
+  message?: string
+}
+
+export const SESSION_ACCESS_MESSAGES: Record<SessionAccessIssue, string> = {
+  no_business:
+    'Your account is not linked to any business yet. Ask the business owner to add you as a staff member.',
+  business_suspended:
+    'This business account is suspended. Please contact the business owner or RetailPOS support.',
+  business_closed: 'This business account has been closed and can no longer be accessed.',
+}
+
+/**
+ * Validates the signed-in user's role and business memberships after authentication.
+ * Platform operators always pass; retail users need at least one active business.
+ */
+export function evaluateSessionAccess(session: AuthSession): SessionAccessCheck {
+  if (session.user.platformRole === 'platform_operator') return { ok: true }
+
+  const retailMemberships = session.user.memberships.filter((m) => m.role !== 'platform_operator')
+  if (retailMemberships.length === 0 || session.activeBusiness.businessId === 'unassigned') {
+    return { ok: false, issue: 'no_business', message: SESSION_ACCESS_MESSAGES.no_business }
+  }
+
+  if (!retailMemberships.some(isMembershipUsable)) {
+    const allClosed = retailMemberships.every((m) => m.businessStatus === 'closed')
+    const issue: SessionAccessIssue = allClosed ? 'business_closed' : 'business_suspended'
+    return { ok: false, issue, message: SESSION_ACCESS_MESSAGES[issue] }
+  }
+
+  return { ok: true }
+}
+
 export function generateIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
@@ -264,16 +306,20 @@ export function mapBackendSessionToAuthSession(
     memberships: mappedMemberships,
   }
 
-  let activeBusiness: BusinessMembership
+  const firstUsable = mappedMemberships.find(isMembershipUsable)
+  const contextMatch = data.activeContext?.businessId
+    ? mappedMemberships.find((m) => m.businessId === data.activeContext?.businessId)
+    : undefined
+
+  let activeBusiness: BusinessMembership | undefined
   if (isPlatformOperator && !data.activeContext) {
     activeBusiness =
-      mappedMemberships.find((m) => m.role === 'platform_operator') ?? mappedMemberships[0]
-  } else if (data.activeContext?.businessId) {
-    activeBusiness =
-      mappedMemberships.find((m) => m.businessId === data.activeContext?.businessId) ??
-      mappedMemberships[0]
+      mappedMemberships.find((m) => m.role === 'platform_operator') ?? firstUsable ?? mappedMemberships[0]
+  } else if (contextMatch && isMembershipUsable(contextMatch)) {
+    activeBusiness = contextMatch
   } else {
-    activeBusiness = mappedMemberships[0]
+    // Prefer an active business over a suspended/closed default context.
+    activeBusiness = firstUsable ?? contextMatch ?? mappedMemberships[0]
   }
 
   if (!activeBusiness) {
@@ -287,10 +333,11 @@ export function mapBackendSessionToAuthSession(
     }
   }
 
+  const resolvedBusiness = activeBusiness
   const activeBranch =
-    (data.activeContext?.branchId
-      ? activeBusiness.branches.find((b) => b.id === data.activeContext?.branchId)
-      : undefined) ?? activeBusiness.branches[0]
+    (data.activeContext?.branchId && data.activeContext.businessId === resolvedBusiness.businessId
+      ? resolvedBusiness.branches.find((b) => b.id === data.activeContext?.branchId)
+      : undefined) ?? resolvedBusiness.branches[0]
 
   return {
     sessionId: data.sessionId,

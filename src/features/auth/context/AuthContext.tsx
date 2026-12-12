@@ -9,7 +9,9 @@ import {
 import type { SystemSettings } from '../../settings/types'
 import {
   authApi,
+  evaluateSessionAccess,
   extractDirectSession,
+  isMembershipUsable,
   mapBackendSessionToAuthSession,
   type AuthApi,
   type RegisterBusinessRequest,
@@ -36,6 +38,12 @@ function clearLegacyTokenStorage(): void {
   } catch {
     // Ignore storage access errors.
   }
+}
+
+function countUsableBusinesses(session: AuthSession): number {
+  return session.user.memberships.filter(
+    (m) => m.role !== 'platform_operator' && isMembershipUsable(m),
+  ).length
 }
 
 export interface AuthProviderProps {
@@ -81,6 +89,41 @@ export function AuthProvider({
     pendingChallengeRef.current = challenge
     setPendingChallenge(challenge)
   }, [])
+
+  /**
+   * Validates role + business membership before accepting a session.
+   * Rejected sessions are revoked on the server so no usable token lingers.
+   */
+  const acceptSession = useCallback(
+    async (
+      nextSession: AuthSession,
+    ): Promise<{ ok: true } | { ok: false; error: string; code: string }> => {
+      const access = evaluateSessionAccess(nextSession)
+      if (access.ok) {
+        applySession(nextSession)
+        return { ok: true }
+      }
+      applySession(null)
+      try {
+        await api.logout(nextSession.token)
+      } catch {
+        // Best-effort revoke; the session is already discarded locally.
+      }
+      return {
+        ok: false,
+        error: access.message || 'Your account cannot access a business workspace.',
+        code: (access.issue || 'NO_BUSINESS').toUpperCase(),
+      }
+    },
+    [api, applySession],
+  )
+
+  const buildSuccessResult = (nextSession: AuthSession) => ({
+    success: true as const,
+    passwordChangeRequired: nextSession.user.passwordChangeRequired,
+    multipleTenants: countUsableBusinesses(nextSession) > 1,
+    role: nextSession.activeBusiness.role,
+  })
 
   const session = useMemo(() => {
     if (!rawSession) return null
@@ -135,7 +178,7 @@ export function AuthProvider({
         await api.getCsrfToken()
         const refreshed = await api.refresh()
         if (!active) return
-        applySession(mapBackendSessionToAuthSession(refreshed, sessionRef.current))
+        await acceptSession(mapBackendSessionToAuthSession(refreshed, sessionRef.current))
       } catch {
         if (!active) return
         applySession(null)
@@ -147,7 +190,7 @@ export function AuthProvider({
     return () => {
       active = false
     }
-  }, [api, applySession, initialSession, skipBootstrap])
+  }, [api, acceptSession, applySession, initialSession, skipBootstrap])
 
   // Proactively refresh the in-memory access token shortly before it expires.
   useEffect(() => {
@@ -159,7 +202,7 @@ export function AuthProvider({
       void api
         .refresh()
         .then((refreshed) => {
-          applySession(mapBackendSessionToAuthSession(refreshed, sessionRef.current))
+          void acceptSession(mapBackendSessionToAuthSession(refreshed, sessionRef.current))
         })
         .catch((cause) => {
           if (cause instanceof ApiError && cause.status === 401) {
@@ -168,20 +211,22 @@ export function AuthProvider({
         })
     }, delayMs)
     return () => window.clearTimeout(timer)
-  }, [api, applySession, rawSession?.expiresAt, skipBootstrap])
+  }, [api, acceptSession, applySession, rawSession?.expiresAt, skipBootstrap])
 
   const refreshSession = useCallback(async (): Promise<boolean> => {
     try {
       const refreshed = await api.refresh()
-      applySession(mapBackendSessionToAuthSession(refreshed, sessionRef.current))
-      return true
+      const result = await acceptSession(
+        mapBackendSessionToAuthSession(refreshed, sessionRef.current),
+      )
+      return result.ok
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 401) {
         applySession(null)
       }
       return false
     }
-  }, [api, applySession])
+  }, [api, acceptSession, applySession])
 
   const login = useCallback(
     async (email: string, password: string, rememberMe = true): Promise<LoginResult> => {
@@ -212,13 +257,9 @@ export function AuthProvider({
         }
 
         applyPendingChallenge(null)
-        applySession(directSession)
-        return {
-          success: true,
-          passwordChangeRequired: directSession.user.passwordChangeRequired,
-          multipleTenants: directSession.user.memberships.length > 1,
-          role: directSession.activeBusiness.role,
-        }
+        const accepted = await acceptSession(directSession)
+        if (!accepted.ok) return { success: false, error: accepted.error, code: accepted.code }
+        return buildSuccessResult(directSession)
       } catch (cause) {
         return {
           success: false,
@@ -229,7 +270,8 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    [api, applyPendingChallenge, applySession],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, acceptSession, applyPendingChallenge],
   )
 
   const registerBusiness = useCallback(
@@ -260,13 +302,9 @@ export function AuthProvider({
         }
 
         applyPendingChallenge(null)
-        applySession(directSession)
-        return {
-          success: true,
-          passwordChangeRequired: directSession.user.passwordChangeRequired,
-          multipleTenants: directSession.user.memberships.length > 1,
-          role: directSession.activeBusiness.role,
-        }
+        const accepted = await acceptSession(directSession)
+        if (!accepted.ok) return { success: false, error: accepted.error, code: accepted.code }
+        return buildSuccessResult(directSession)
       } catch (cause) {
         return {
           success: false,
@@ -277,7 +315,8 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    [api, applyPendingChallenge, applySession],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, acceptSession, applyPendingChallenge],
   )
 
   const verifyAuthCode = useCallback(
@@ -305,15 +344,13 @@ export function AuthProvider({
         })
 
         const nextSession = mapBackendSessionToAuthSession(data, sessionRef.current)
-        applySession(nextSession)
         applyPendingChallenge(null)
-
-        return {
-          success: true,
-          passwordChangeRequired: nextSession.user.passwordChangeRequired,
-          multipleTenants: nextSession.user.memberships.length > 1,
-          role: nextSession.activeBusiness.role,
+        const accepted = await acceptSession(nextSession)
+        if (!accepted.ok) {
+          return { success: false, error: accepted.error, code: accepted.code }
         }
+
+        return buildSuccessResult(nextSession)
       } catch (cause) {
         const apiErr = cause instanceof ApiError ? cause : null
         return {
@@ -326,7 +363,8 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    [api, applyPendingChallenge, applySession],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, acceptSession, applyPendingChallenge],
   )
 
   const resendAuthCode = useCallback(async (): Promise<ResendCodeResult> => {
@@ -386,6 +424,13 @@ export function AuthProvider({
       const membership = current.user.memberships.find((m) => m.businessId === businessId)
       if (!membership) {
         throw new Error('Access denied: you do not belong to this business.')
+      }
+      if (!isMembershipUsable(membership)) {
+        throw new Error(
+          membership.businessStatus === 'closed'
+            ? 'This business account has been closed and can no longer be accessed.'
+            : 'This business account is suspended. Please contact the business owner or support.',
+        )
       }
 
       let selectedBranch: BranchAssignment | undefined
