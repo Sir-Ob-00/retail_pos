@@ -135,12 +135,6 @@ export function PlatformUsersPage() {
     }
   }
 
-  const activeCount = operators.filter((op) => op.status === 'active').length
-  const suspendedCount = operators.filter((op) => op.status === 'suspended').length
-  const pendingSetupCount = operators.filter(
-    (op) => !op.emailVerified || op.passwordChangeRequired,
-  ).length
-
   const statusPill = (status: PlatformOperatorStatus) =>
     status === 'active'
       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
@@ -291,48 +285,6 @@ export function PlatformUsersPage() {
           {error}
         </Alert>
       )}
-
-      {/* 4 Uniform KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm sm:text-base font-bold text-black">Loaded Operators</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
-            {operators.length}
-            {hasMore ? '+' : ''}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {activeCount} active {hasMore ? '· more pages available' : ''}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm sm:text-base font-bold text-black">Pending First Login</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-primary tabular-nums">
-            {pendingSetupCount}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">Awaiting OTP or password update</p>
-        </div>
-
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm sm:text-base font-bold text-black">Email OTP MFA</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
-            100%
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">Enforced on every sign-in</p>
-        </div>
-
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm sm:text-base font-bold text-black">Suspended</p>
-          <p
-            className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums ${
-              suspendedCount > 0 ? 'text-rose-800' : 'text-ink'
-            }`}
-          >
-            {suspendedCount}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">Blocked from console</p>
-        </div>
-      </div>
 
       {/* Platform Operators Table */}
       <section className="rounded-xl border border-divider bg-surface overflow-hidden">
