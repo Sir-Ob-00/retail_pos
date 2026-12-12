@@ -37,6 +37,7 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
       { LoginPage },
       { RegisterPage },
       { VerifyEmailCodePage },
+      { ForceChangePasswordPage },
       { ForgotPasswordPage },
       { ResetPasswordPage },
       { VerifyEmailChangePage },
@@ -52,6 +53,7 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
       load('features/auth/pages/LoginPage.tsx'),
       load('features/auth/pages/RegisterPage.tsx'),
       load('features/auth/pages/VerifyEmailCodePage.tsx'),
+      load('features/auth/pages/ForceChangePasswordPage.tsx'),
       load('features/auth/pages/ForgotPasswordPage.tsx'),
       load('features/auth/pages/ResetPasswordPage.tsx'),
       load('features/auth/pages/VerifyEmailChangePage.tsx'),
@@ -458,6 +460,59 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
       assert.equal(can('cashier', 'checkout', ['checkout.operate']), true)
       assert.equal(canVisit('cashier', '/catalogue', ['catalogue.read']), true)
       assert.equal(canVisit('cashier', '/catalogue', []), false)
+
+      // 5. First-time login with passwordChangeRequired renders ForceChangePasswordPage and blocks dashboard routes
+      const firstLoginSession = mapBackendSessionToAuthSession({
+        user: {
+          id: 'u_first',
+          email: 'newstaff@example.com',
+          fullName: 'New Staff',
+          emailVerified: true,
+          passwordChangeRequired: true,
+          platformRole: null,
+        },
+        memberships: [
+          { membershipId: 'm1', businessId: 'biz_1', businessName: 'Ama Mart', businessStatus: 'active', role: 'branch_manager', branchIds: ['br_1'], capabilities: [] },
+        ],
+        activeContext: { businessId: 'biz_1', branchId: 'br_1' },
+        accessToken: 'tok_first',
+      })
+      const forceHtml = renderToStaticMarkup(
+        h(
+          MemoryRouter,
+          { initialEntries: ['/auth/change-password'] },
+          h(
+            AuthContext.Provider,
+            {
+              value: {
+                session: firstLoginSession,
+                user: firstLoginSession.user,
+                isHydrating: false,
+                isLoading: false,
+                changePassword: async () => ({ ok: true, message: 'Updated' }),
+                logout: async () => {},
+              },
+            },
+            h(ForceChangePasswordPage),
+          ),
+        ),
+      )
+      assert.ok(forceHtml.includes('Set your new password'))
+      assert.ok(forceHtml.includes('First-Time Sign-In'))
+      assert.ok(forceHtml.includes('Save Password &amp; Continue'))
+
+      const blockedDashHtml = renderToStaticMarkup(
+        h(
+          MemoryRouter,
+          { initialEntries: ['/dashboard'] },
+          h(
+            AuthContext.Provider,
+            { value: { session: firstLoginSession, isHydrating: false } },
+            h(RequireAccess, null, h('p', null, 'DASHBOARD_BODY')),
+          ),
+        ),
+      )
+      assert.ok(!blockedDashHtml.includes('DASHBOARD_BODY'))
     })
   } finally {
     for (const [key, value] of Object.entries(previous)) {

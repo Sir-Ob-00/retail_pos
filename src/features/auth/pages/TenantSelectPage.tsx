@@ -12,7 +12,11 @@ import type { BusinessMembership } from '../types'
 
 export function TenantSelectPage() {
   const { session } = useAuth()
-  return session ? <TenantWorkspace /> : <Navigate to="/" replace />
+  if (!session) return <Navigate to="/" replace />
+  if (session.user.passwordChangeRequired) {
+    return <Navigate to="/auth/change-password" replace />
+  }
+  return <TenantWorkspace />
 }
 
 function TenantWorkspace() {

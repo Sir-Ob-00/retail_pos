@@ -75,7 +75,10 @@ export function VerifyEmailCodePage() {
     }
 
     if (result.passwordChangeRequired) {
-      navigate('/profile', { replace: true, state: { passwordChangeRequired: true } })
+      navigate('/auth/change-password', {
+        replace: true,
+        state: redirectFrom ? { from: redirectFrom } : undefined,
+      })
     } else if (result.multipleTenants) {
       navigate('/auth/select-tenant', { replace: true })
     } else if (redirectFrom && canVisit(result.role, redirectFrom)) {

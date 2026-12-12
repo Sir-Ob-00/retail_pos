@@ -3,6 +3,7 @@ import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
+import ForceChangePasswordPage from '../features/auth/pages/ForceChangePasswordPage'
 import LoginPage from '../features/auth/pages/LoginPage'
 import ProfilePage from '../features/auth/pages/ProfilePage'
 import RegisterPage from '../features/auth/pages/RegisterPage'
@@ -98,7 +99,7 @@ function IndexRoute() {
 
   if (isAuthenticated) {
     if (session?.user.passwordChangeRequired) {
-      return <Navigate to="/profile" replace state={{ passwordChangeRequired: true }} />
+      return <Navigate to="/auth/change-password" replace />
     }
     return <Navigate to={landingPath(session?.activeBusiness.role)} replace />
   }
@@ -690,6 +691,14 @@ export default function AppRouter() {
             element={
               <AuthLayout>
                 <VerifyEmailCodePage />
+              </AuthLayout>
+            }
+          />
+          <Route
+            path="/auth/change-password"
+            element={
+              <AuthLayout>
+                <ForceChangePasswordPage />
               </AuthLayout>
             }
           />

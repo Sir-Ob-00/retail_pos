@@ -26,8 +26,8 @@ export function RequireAccess({ children }: { children: ReactNode }) {
     )
   }
   if (!session) return <Navigate to="/" replace state={{ from: location.pathname }} />
-  if (session.user.passwordChangeRequired && location.pathname !== '/profile') {
-    return <Navigate to="/profile" replace state={{ passwordChangeRequired: true }} />
+  if (session.user.passwordChangeRequired) {
+    return <Navigate to="/auth/change-password" replace state={{ from: location.pathname }} />
   }
   const accessCheck = evaluateSessionAccess(session)
   if (!accessCheck.ok) {

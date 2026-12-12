@@ -30,11 +30,41 @@ import type {
 import { AuthContext, type PasswordChangeInput, type ProfileUpdateInput } from './authContextDef'
 
 const LEGACY_STORAGE_KEY = 'retail_pos_auth_session'
+const SESSION_HINT_KEY = 'retail_pos_has_session'
 
 function clearLegacyTokenStorage(): void {
   try {
     if (typeof localStorage !== 'undefined') localStorage.removeItem(LEGACY_STORAGE_KEY)
     if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LEGACY_STORAGE_KEY)
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
+function hasSessionHint(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(SESSION_HINT_KEY) === '1') {
+      return true
+    }
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(SESSION_HINT_KEY) === '1') {
+      return true
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  return false
+}
+
+function setSessionHint(active: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (active) localStorage.setItem(SESSION_HINT_KEY, '1')
+      else localStorage.removeItem(SESSION_HINT_KEY)
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      if (active) sessionStorage.setItem(SESSION_HINT_KEY, '1')
+      else sessionStorage.removeItem(SESSION_HINT_KEY)
+    }
   } catch {
     // Ignore storage access errors.
   }
@@ -70,12 +100,13 @@ export function AuthProvider({
   const pendingChallengeRef = useRef<PendingAuthChallenge | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isHydrating, setIsHydrating] = useState(
-    () => !skipBootstrap && initialSession === null && typeof window !== 'undefined',
+    () => !skipBootstrap && initialSession === null && typeof window !== 'undefined' && hasSessionHint(),
   )
 
   const applySession = useCallback((nextSession: AuthSession | null) => {
     sessionRef.current = nextSession
     setRawSession(nextSession)
+    setSessionHint(Boolean(nextSession))
     if (nextSession && typeof localStorage !== 'undefined') {
       try {
         migrateLegacySettings(localStorage, nextSession.activeBusiness.businessId)
@@ -168,10 +199,10 @@ export function AuthProvider({
     }
   }, [rawSession])
 
-  // Bootstrap CSRF cookie/token and restore session from HttpOnly rp_refresh cookie once on load.
+  // Bootstrap CSRF cookie/token and restore session from HttpOnly rp_refresh cookie only when a prior session exists.
   useEffect(() => {
     clearLegacyTokenStorage()
-    if (skipBootstrap || initialSession !== null) return
+    if (skipBootstrap || initialSession !== null || !hasSessionHint()) return
     let active = true
     ;(async () => {
       try {
