@@ -31,7 +31,9 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
     const [
       { AuthProvider },
       { AuthContext },
-      { authApi, resetAuthTransportState, mapBackendSessionToAuthSession },
+      { authApi, resetAuthTransportState, mapBackendSessionToAuthSession, evaluateSessionAccess },
+      { can, canVisit },
+      { RequireAccess },
       { LoginPage },
       { RegisterPage },
       { VerifyEmailCodePage },
@@ -45,6 +47,8 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
       load('features/auth/context/AuthContext.tsx'),
       load('features/auth/context/authContextDef.ts'),
       load('features/auth/api/authApi.ts'),
+      load('features/auth/lib/permissions.ts'),
+      load('features/auth/components/RequireAccess.tsx'),
       load('features/auth/pages/LoginPage.tsx'),
       load('features/auth/pages/RegisterPage.tsx'),
       load('features/auth/pages/VerifyEmailCodePage.tsx'),
@@ -373,6 +377,87 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
 
       await auth.logout()
       assert.ok(calls.some(([name, arg]) => name === 'logout' && arg === 'memory_only_jwt'))
+    })
+
+    await t.test('login/session guards reject unassigned, suspended, and closed businesses and honor backend capabilities', async () => {
+      globalThis.localStorage = memory()
+      globalThis.sessionStorage = memory()
+      globalThis.window = {
+        localStorage: globalThis.localStorage,
+        sessionStorage: globalThis.sessionStorage,
+        addEventListener() {},
+        removeEventListener() {},
+        dispatchEvent() {},
+        setTimeout,
+        clearTimeout,
+      }
+
+      // 1. User with zero business memberships is rejected and revoked on the server
+      let revokedToken = null
+      const noBizApi = {
+        login: async () => ({
+          user: { id: 'u_no_biz', email: 'nobody@example.com', fullName: 'No Biz', platformRole: null },
+          memberships: [],
+          activeContext: null,
+          accessToken: 'tok_to_revoke',
+        }),
+        logout: async (tok) => {
+          revokedToken = tok
+        },
+      }
+      let auth = null
+      function Probe() {
+        auth = useContext(AuthContext)
+        return null
+      }
+      renderToStaticMarkup(h(AuthProvider, { api: noBizApi, skipBootstrap: true }, h(Probe)))
+      const noBizResult = await auth.login('nobody@example.com', 'Str0ng!Pass')
+      assert.equal(noBizResult.success, false)
+      assert.equal(noBizResult.code, 'NO_BUSINESS')
+      assert.equal(revokedToken, 'tok_to_revoke')
+
+      // 2. Active business is preferred over a suspended default activeContext
+      const mixedSession = mapBackendSessionToAuthSession({
+        user: { id: 'u_mix', email: 'mix@example.com', fullName: 'Mix User', platformRole: null },
+        memberships: [
+          { membershipId: 'm1', businessId: 'biz_susp', businessName: 'Old Shop', businessStatus: 'suspended', role: 'business_owner', branchIds: ['br_1'], capabilities: [] },
+          { membershipId: 'm2', businessId: 'biz_ok', businessName: 'Active Shop', businessStatus: 'active', role: 'branch_manager', branchIds: ['br_2'], capabilities: ['checkout.operate', 'catalogue.read'] },
+        ],
+        activeContext: { businessId: 'biz_susp', branchId: 'br_1' },
+        accessToken: 'tok_mix',
+      })
+      assert.equal(mixedSession.activeBusiness.businessId, 'biz_ok')
+      assert.equal(mixedSession.activeBranch.id, 'br_2')
+      assert.equal(evaluateSessionAccess(mixedSession).ok, true)
+
+      // 3. All suspended businesses fail access evaluation and RequireAccess blocks them
+      const suspendedSession = mapBackendSessionToAuthSession({
+        user: { id: 'u_susp', email: 'susp@example.com', fullName: 'Susp User', platformRole: null },
+        memberships: [
+          { membershipId: 'm1', businessId: 'biz_susp', businessName: 'Suspended Co', businessStatus: 'suspended', role: 'business_owner', branchIds: ['br_1'], capabilities: [] },
+        ],
+        activeContext: { businessId: 'biz_susp', branchId: 'br_1' },
+        accessToken: 'tok_susp',
+      })
+      assert.equal(evaluateSessionAccess(suspendedSession).issue, 'business_suspended')
+      const deniedHtml = renderToStaticMarkup(
+        h(
+          MemoryRouter,
+          { initialEntries: ['/dashboard'] },
+          h(
+            AuthContext.Provider,
+            { value: { session: suspendedSession, isHydrating: false } },
+            h(RequireAccess, null, h('p', null, 'SECRET_DASHBOARD')),
+          ),
+        ),
+      )
+      assert.ok(deniedHtml.includes('suspended'))
+      assert.ok(!deniedHtml.includes('SECRET_DASHBOARD'))
+
+      // 4. Backend capability aliases are honored alongside static role permissions
+      assert.equal(can('cashier', 'checkout', ['checkout.operate']), true)
+      assert.equal(canVisit('cashier', '/catalogue', ['catalogue.read']), true)
+      assert.equal(canVisit('cashier', '/catalogue', []), false)
     })
   } finally {
     for (const [key, value] of Object.entries(previous)) {

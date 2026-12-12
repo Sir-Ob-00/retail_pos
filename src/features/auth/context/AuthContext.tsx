@@ -270,7 +270,6 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [api, acceptSession, applyPendingChallenge],
   )
 
@@ -315,7 +314,6 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [api, acceptSession, applyPendingChallenge],
   )
 
@@ -363,7 +361,6 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [api, acceptSession, applyPendingChallenge],
   )
 

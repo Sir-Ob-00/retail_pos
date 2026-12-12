@@ -18,7 +18,11 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const initialAuthError =
+    typeof (location.state as { authError?: unknown } | null)?.authError === 'string'
+      ? (location.state as { authError: string }).authError
+      : null
+  const [error, setError] = useState<string | null>(initialAuthError)
 
   const redirectFrom =
     typeof (location.state as { from?: unknown } | null)?.from === 'string'

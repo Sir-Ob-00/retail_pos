@@ -56,6 +56,17 @@ export function VerifyEmailCodePage() {
 
     const result = await verifyAuthCode(finalCode)
     if (!result.success) {
+      if (
+        result.code === 'NO_BUSINESS' ||
+        result.code === 'BUSINESS_SUSPENDED' ||
+        result.code === 'BUSINESS_CLOSED'
+      ) {
+        navigate('/', {
+          replace: true,
+          state: { authError: result.error || 'Your account cannot access a business workspace.' },
+        })
+        return
+      }
       setError(result.error || 'The verification code is incorrect. Please try again.')
       if (result.code === 'CHALLENGE_EXPIRED' || result.code === 'CODE_ATTEMPTS_EXCEEDED') {
         setExpired(true)

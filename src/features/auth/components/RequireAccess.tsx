@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link, Navigate, useLocation } from 'react-router'
+import { evaluateSessionAccess, isMembershipUsable } from '../api/authApi'
 import { useAuth } from '../context/useAuth'
 import { canVisit, landingPath, ROLE_LABELS } from '../lib/permissions'
 
@@ -28,7 +29,24 @@ export function RequireAccess({ children }: { children: ReactNode }) {
   if (session.user.passwordChangeRequired && location.pathname !== '/profile') {
     return <Navigate to="/profile" replace state={{ passwordChangeRequired: true }} />
   }
-  if (!canVisit(session.activeBusiness.role, location.pathname)) return <AccessDenied />
+  const accessCheck = evaluateSessionAccess(session)
+  if (!accessCheck.ok) {
+    return <AccessDenied reason={accessCheck.message} />
+  }
+  if (!isMembershipUsable(session.activeBusiness)) {
+    return (
+      <AccessDenied
+        reason={
+          session.activeBusiness.businessStatus === 'closed'
+            ? 'This business account has been closed and can no longer be accessed.'
+            : 'This business account is suspended. Switch to an active business or contact support.'
+        }
+      />
+    )
+  }
+  if (!canVisit(session.activeBusiness.role, location.pathname, session.activeBusiness.capabilities)) {
+    return <AccessDenied />
+  }
   if (session.activeBusiness.role === 'platform_operator') return children
   const branches = session.activeBusiness.branches
   const query = new URLSearchParams(location.search)

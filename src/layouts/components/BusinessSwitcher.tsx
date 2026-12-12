@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { isMembershipUsable } from '../../features/auth/api/authApi'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { BuildingIcon, CheckIcon, ChevronDownIcon } from '../../shared/ui/icons'
 
@@ -83,21 +84,26 @@ export function BusinessSwitcher() {
           <div className="space-y-1">
             {memberships.map((membership) => {
               const isSelected = membership.businessId === activeBusiness.businessId
+              const isUsable = isMembershipUsable(membership)
               return (
                 <button
                   key={membership.businessId}
                   type="button"
-                  onClick={() => handleSelectBusiness(membership.businessId)}
+                  disabled={!isUsable}
+                  onClick={() => isUsable && void handleSelectBusiness(membership.businessId)}
                   className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
-                    isSelected
-                      ? 'bg-selected text-primary font-bold'
-                      : 'text-ink hover:bg-app hover:text-ink'
+                    !isUsable
+                      ? 'cursor-not-allowed opacity-55 text-ink-muted'
+                      : isSelected
+                        ? 'bg-selected text-primary font-bold'
+                        : 'text-ink hover:bg-app hover:text-ink'
                   }`}
                 >
                   <div className="flex flex-col">
                     <span>{membership.businessName}</span>
                     <span className="text-[10px] text-ink-muted capitalize">
                       {membership.role.replace('_', ' ')}
+                      {!isUsable && membership.businessStatus ? ` · ${membership.businessStatus}` : ''}
                     </span>
                   </div>
 
