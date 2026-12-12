@@ -13,6 +13,7 @@ import {
   StoreIcon,
 } from '../../../shared/ui/icons'
 import type { ChangeEmailPayload } from '../api/authApi'
+import { BrowserPushCard } from '../../notifications/components/BrowserPushCard'
 import { useAuth } from '../context/useAuth'
 import type { PasswordChangeInput, ProfileUpdateInput } from '../context/authContextDef'
 import { getPasswordStrength, getUserInitials, secondsUntil } from '../lib/passwordHelpers'
@@ -735,6 +736,9 @@ function ProfileContent({
               </div>
             </div>
           </section>
+
+          {/* Card 5: Browser Push Notifications */}
+          <BrowserPushCard />
         </div>
 
         {/* Sticky Account Overview Sidebar (4 cols) */}
