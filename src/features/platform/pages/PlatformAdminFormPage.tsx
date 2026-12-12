@@ -1,89 +1,246 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { Link, useParams } from 'react-router'
+import { useAuth } from '../../auth/context/useAuth'
 import {
-  PLATFORM_ADMIN_ROLE_META,
-  type PlatformAdminRole,
-} from '../data/platformOperations'
+  createPlatformOperator,
+  type PlatformOperator,
+} from '../api/platformOperatorsApi'
+import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 
-const ROLES: PlatformAdminRole[] = [
-  'Super Admin',
-  'Operations Staff',
-  'Billing Staff',
-  'Support Staff',
-  'Auditor',
-]
+function generateTemporaryPassword(): string {
+  const lower = 'abcdefghjkmnpqrstuvwxyz'
+  const upper = 'ABCDEFGHJKMNPQRSTUVWXYZ'
+  const digits = '23456789'
+  const symbols = '!@#$%^&*'
+  const all = lower + upper + digits + symbols
+
+  const pick = (pool: string) => {
+    const array = new Uint32Array(1)
+    crypto.getRandomValues(array)
+    return pool[array[0] % pool.length]
+  }
+
+  const chars = [pick(lower), pick(upper), pick(digits), pick(symbols)]
+  for (let i = 0; i < 10; i += 1) {
+    chars.push(pick(all))
+  }
+
+  // Fisher-Yates shuffle
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const array = new Uint32Array(1)
+    crypto.getRandomValues(array)
+    const j = array[0] % (i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  return chars.join('')
+}
+
+function checkPasswordPolicy(value: string) {
+  return {
+    length: value.length >= 8 && value.length <= 72,
+    lower: /[a-z]/.test(value),
+    upper: /[A-Z]/.test(value),
+    digit: /\d/.test(value),
+    symbol: /[^A-Za-z0-9]/.test(value),
+  }
+}
 
 export function PlatformAdminFormPage() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
-  const { platformAdmins, addPlatformAdmin, updatePlatformAdmin } = useWorkspaceData()
+  const { session } = useAuth()
 
-  const existing = id ? platformAdmins.find((a) => a.id === id) : undefined
-  const isEdit = Boolean(id)
-
-  const [name, setName] = useState(existing?.name || '')
-  const [email, setEmail] = useState(existing?.email || '')
-  const [phone, setPhone] = useState(existing?.phone || '')
-  const [department, setDepartment] = useState(existing?.department || 'Platform Operations')
-  const [role, setRole] = useState<PlatformAdminRole>(existing?.role || 'Operations Staff')
-  const [mfaEnabled, setMfaEnabled] = useState(existing?.mfaEnabled ?? true)
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [jobTitle, setJobTitle] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(true)
+  const [copiedPassword, setCopiedPassword] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [createdOperator, setCreatedOperator] = useState<{
+    operator: PlatformOperator
+    temporaryPassword: string
+  } | null>(null)
 
-  if (isEdit && !existing) {
+  // Backend does not expose PATCH /superadmin/admins/:id — operators edit their own profile via PATCH /me.
+  if (id) {
     return (
-      <div className="space-y-4 pb-8">
-        <Alert variant="warning">Platform staff member not found.</Alert>
+      <div className="space-y-4 pb-8 max-w-xl">
+        <Alert variant="info">
+          Platform operators update their own name, phone, and job title from their Account Profile
+          page. You can suspend or restore operator access directly from the Platform Operators
+          table.
+        </Alert>
         <Link
           to="/platform/users"
-          className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary"
+          className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
         >
           <ArrowLeftIcon className="h-4 w-4" />
-          <span>Back to Super Admin &amp; Staff</span>
+          <span>Back to Platform Operators</span>
         </Link>
       </div>
     )
   }
 
-  const roleMeta = PLATFORM_ADMIN_ROLE_META[role]
+  const policy = checkPasswordPolicy(password)
+  const isPasswordValid =
+    policy.length && policy.lower && policy.upper && policy.digit && policy.symbol
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedPassword(true)
+      window.setTimeout(() => setCopiedPassword(false), 2000)
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
-    if (!name.trim() || !email.trim()) {
-      setError('Enter full name and work email.')
+    setFieldErrors({})
+
+    const nextFieldErrors: Record<string, string> = {}
+    if (!fullName.trim() || fullName.trim().length > 120) {
+      nextFieldErrors.fullName = 'Full name must be between 1 and 120 characters.'
+    }
+    if (!email.trim()) {
+      nextFieldErrors.email = 'Enter a valid work email address.'
+    }
+    if (jobTitle.trim().length > 80) {
+      nextFieldErrors.jobTitle = 'Job title must be 80 characters or fewer.'
+    }
+    if (!isPasswordValid) {
+      nextFieldErrors.password =
+        'Password must be 8–72 characters with lowercase, uppercase, a number, and a symbol.'
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors)
       return
     }
 
-    if (isEdit && existing) {
-      updatePlatformAdmin(existing.id, {
-        name,
-        email,
-        phone,
-        department,
-        role: existing.isRoot ? 'Super Admin' : role,
-        mfaEnabled,
-      })
-      navigate('/platform/users', {
-        state: { notice: `Updated ${name.trim()} (${existing.isRoot ? 'Super Admin' : role}).` },
-      })
+    const token = session?.token
+    if (!token) {
+      setError('Your session expired. Please sign in again.')
       return
     }
 
-    const created = addPlatformAdmin({
-      name,
-      email,
-      phone,
-      department,
-      role,
-      mfaEnabled,
-      status: 'Active',
-    })
-    navigate('/platform/users', {
-      state: { notice: `Added ${created.name} (${created.role}) to the Super Admin team.` },
-    })
+    setIsSubmitting(true)
+    try {
+      const created = await createPlatformOperator(token, {
+        fullName: fullName.trim(),
+        email: email.trim().toLowerCase(),
+        phone: phone.trim() || undefined,
+        jobTitle: jobTitle.trim() || undefined,
+        password,
+      })
+      setCreatedOperator({
+        operator: created,
+        temporaryPassword: password,
+      })
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'EMAIL_IN_USE' || err.code === 'EMAIL_UNAVAILABLE') {
+          setFieldErrors({ email: err.message })
+        } else if (err.code === 'VALIDATION_ERROR' && Array.isArray(err.details?.fields)) {
+          const mapped: Record<string, string> = {}
+          for (const field of err.details.fields) {
+            if (field.path) mapped[field.path] = field.message
+          }
+          setFieldErrors(mapped)
+        }
+      }
+      setError(extractErrorMessage(err, 'Could not create platform operator.'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  if (createdOperator) {
+    const { operator, temporaryPassword } = createdOperator
+    return (
+      <div className="max-w-2xl space-y-5 pb-12">
+        <Alert variant="success" className="text-sm">
+          Platform operator <strong>{operator.fullName}</strong> ({operator.email}) has been
+          created.
+        </Alert>
+
+        <section className="rounded-2xl border border-divider bg-surface p-6 space-y-4">
+          <div>
+            <h1 className="font-heading text-lg font-bold text-ink">
+              Hand Over Initial Credentials
+            </h1>
+            <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+              For security, RetailPOS sends an account-created email <strong>without</strong> the
+              password. Share this temporary password securely with {operator.fullName}. On their
+              first sign-in they will enter an emailed 6-digit code and be forced to set their own
+              password.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-divider bg-app/60 p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Sign-in Email</span>
+              <span className="font-mono font-semibold text-ink">{operator.email}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Temporary Password</span>
+              <div className="flex items-center gap-2">
+                <code className="rounded-md bg-surface border border-divider px-2.5 py-1 font-mono text-xs font-bold text-ink">
+                  {temporaryPassword}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(temporaryPassword)}
+                  className="inline-flex h-7 items-center rounded-lg border border-divider bg-surface px-2.5 text-[11px] font-semibold text-ink hover:bg-app transition cursor-pointer"
+                >
+                  {copiedPassword ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">First-Login Requirement</span>
+              <span className="font-semibold text-ink">
+                Email OTP verification + mandatory password change
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <Link
+              to="/platform/users"
+              state={{ notice: `Added platform operator ${operator.fullName}.` }}
+              className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
+            >
+              <CheckCircleIcon className="h-4 w-4" />
+              <span>Done — Back to Platform Operators</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatedOperator(null)
+                setFullName('')
+                setEmail('')
+                setPhone('')
+                setJobTitle('')
+                setPassword('')
+                setError(null)
+                setFieldErrors({})
+              }}
+              className="inline-flex h-9.5 items-center justify-center rounded-lg border border-divider bg-surface px-4 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
+            >
+              Add Another Operator
+            </button>
+          </div>
+        </section>
+      </div>
+    )
   }
 
   return (
@@ -92,18 +249,17 @@ export function PlatformAdminFormPage() {
         <Link
           to="/platform/users"
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-divider bg-surface text-ink hover:bg-app transition"
-          aria-label="Back to Super Admin & Staff"
+          aria-label="Back to Platform Operators"
         >
           <ArrowLeftIcon className="h-4 w-4" />
         </Link>
         <div>
           <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-            {isEdit ? `Edit ${existing?.name}` : 'Add Super Admin or Platform Staff'}
+            Add Platform Operator
           </h1>
           <p className="text-xs text-ink-muted mt-0.5">
-            {isEdit
-              ? 'Update internal platform team role, department, and security settings'
-              : 'Create an internal platform administrator or staff account (not a merchant company user)'}
+            Create an internal RetailPOS Super Admin account (existing retail accounts cannot be
+            promoted to operators)
           </p>
         </div>
       </div>
@@ -116,14 +272,14 @@ export function PlatformAdminFormPage() {
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8 space-y-5">
-          {/* 1. Staff Details */}
+          {/* 1. Operator Information */}
           <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
             <div className="border-b border-divider/70 pb-3">
               <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                1. Staff Information
+                1. Operator Information
               </h2>
               <p className="text-xs text-ink-muted mt-0.5">
-                Contact and department details for this internal team member
+                Contact and role title for this internal RetailPOS team member
               </p>
             </div>
 
@@ -136,11 +292,15 @@ export function PlatformAdminFormPage() {
                   id="adm-name"
                   type="text"
                   required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Efua Mensah"
+                  maxLength={120}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Kojo Asante"
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                 />
+                {fieldErrors.fullName && (
+                  <p className="text-xs text-rose-700">{fieldErrors.fullName}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -153,114 +313,146 @@ export function PlatformAdminFormPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="efua@retailpos.gh"
+                  placeholder="kojo@retailpos.dev"
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                 />
+                {fieldErrors.email && <p className="text-xs text-rose-700">{fieldErrors.email}</p>}
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="adm-phone" className="text-xs font-semibold text-ink">
-                  Phone Number
+                  Phone Number <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
                 <input
                   id="adm-phone"
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+233 24 000 0000"
+                  placeholder="+233 20 123 4567"
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                 />
+                {fieldErrors.phone && <p className="text-xs text-rose-700">{fieldErrors.phone}</p>}
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="adm-dept" className="text-xs font-semibold text-ink">
-                  Department
+                <label htmlFor="adm-job-title" className="text-xs font-semibold text-ink">
+                  Job Title <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
-                <select
-                  id="adm-dept"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-                >
-                  <option value="Executive Platform">Executive Platform</option>
-                  <option value="Platform Operations">Platform Operations</option>
-                  <option value="Merchant Onboarding">Merchant Onboarding</option>
-                  <option value="Revenue & Subscriptions">Revenue &amp; Subscriptions</option>
-                  <option value="Merchant Support">Merchant Support</option>
-                  <option value="Risk & Compliance">Risk &amp; Compliance</option>
-                </select>
+                <input
+                  id="adm-job-title"
+                  type="text"
+                  maxLength={80}
+                  value={jobTitle}
+                  onChange={(e) => setJobTitle(e.target.value)}
+                  placeholder="e.g. Support engineer"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
+                />
+                {fieldErrors.jobTitle && (
+                  <p className="text-xs text-rose-700">{fieldErrors.jobTitle}</p>
+                )}
               </div>
             </div>
           </section>
 
-          {/* 2. Platform Role */}
+          {/* 2. Initial Password */}
           <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
-            <div className="border-b border-divider/70 pb-3">
-              <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                2. Platform Role
-              </h2>
-              <p className="text-xs text-ink-muted mt-0.5">
-                Choose the access level inside the Super Admin console
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {ROLES.map((r) => {
-                const active = role === r
-                const locked = Boolean(existing?.isRoot && r !== 'Super Admin')
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    disabled={locked}
-                    onClick={() => setRole(r)}
-                    className={`rounded-xl border p-4 text-left transition ${
-                      locked
-                        ? 'opacity-45 cursor-not-allowed border-divider bg-app/40'
-                        : active
-                          ? 'border-primary bg-selected/35 ring-2 ring-primary/15 cursor-pointer'
-                          : 'border-divider bg-surface hover:border-primary/40 cursor-pointer'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-heading text-sm font-bold text-black">{r}</span>
-                      {active && (
-                        <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">
-                          Selected
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-ink-muted mt-1.5 leading-relaxed">
-                      {PLATFORM_ADMIN_ROLE_META[r].summary}
-                    </p>
-                  </button>
-                )
-              })}
-            </div>
-          </section>
-
-          {/* 3. Security */}
-          <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
-            <div className="border-b border-divider/70 pb-3">
-              <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                3. Security
-              </h2>
-            </div>
-
-            <label className="flex items-start justify-between gap-3 cursor-pointer">
+            <div className="border-b border-divider/70 pb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-sm font-semibold text-ink">Require 2-Step Verification (MFA)</p>
-                <p className="text-xs text-ink-muted">
-                  Recommended for all Super Admin and platform staff accounts
+                <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+                  2. Initial Temporary Password
+                </h2>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Never emailed — hand this password over securely. They must change it on first
+                  sign-in.
                 </p>
               </div>
-              <input
-                type="checkbox"
-                checked={mfaEnabled}
-                onChange={(e) => setMfaEnabled(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-primary cursor-pointer"
-              />
-            </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setPassword(generateTemporaryPassword())
+                  setShowPassword(true)
+                }}
+                className="inline-flex h-8.5 shrink-0 items-center justify-center rounded-lg border border-divider bg-app px-3 text-xs font-semibold text-ink hover:bg-selected/40 transition cursor-pointer"
+              >
+                Generate Password
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="adm-password" className="text-xs font-semibold text-ink">
+                First Password *
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="adm-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Temp#Pass2026"
+                  autoComplete="new-password"
+                  className="h-10 flex-1 rounded-lg border border-divider bg-surface px-3.5 font-mono text-sm text-ink focus:border-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="inline-flex h-10 items-center justify-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              {fieldErrors.password && (
+                <p className="text-xs text-rose-700">{fieldErrors.password}</p>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-2 text-[11px]">
+                {[
+                  { ok: policy.length, label: '8–72 characters' },
+                  { ok: policy.lower, label: 'Lowercase letter' },
+                  { ok: policy.upper, label: 'Uppercase letter' },
+                  { ok: policy.digit, label: 'Number' },
+                  { ok: policy.symbol, label: 'Symbol' },
+                ].map((rule) => (
+                  <div
+                    key={rule.label}
+                    className={`flex items-center gap-1.5 ${
+                      rule.ok ? 'text-emerald-700 font-semibold' : 'text-ink-muted'
+                    }`}
+                  >
+                    <CheckCircleIcon
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        rule.ok ? 'text-emerald-600' : 'text-divider'
+                      }`}
+                    />
+                    <span>{rule.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* 3. Enforced Security Policy */}
+          <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-3">
+            <div className="border-b border-divider/70 pb-3">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+                3. Security &amp; Access Policy
+              </h2>
+            </div>
+
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-ink">
+                  Email OTP 2-Step Verification (Always On)
+                </p>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Every platform operator signs in with a 6-digit emailed verification code. Their
+                  first sign-in verifies their email and requires choosing a personal password.
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                Enforced
+              </span>
+            </div>
           </section>
         </div>
 
@@ -268,53 +460,46 @@ export function PlatformAdminFormPage() {
         <aside className="xl:col-span-4 rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-5 xl:sticky xl:top-20">
           <div className="border-b border-divider/70 pb-3.5">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Access Summary
+              Operator Summary
             </h2>
             <p className="text-xs text-ink-muted mt-0.5">
-              Permissions granted to <strong>{role}</strong>
+              Role: <strong>Platform Operator (Super Admin)</strong>
             </p>
           </div>
 
           <div className="space-y-2 text-xs">
             <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Name</span>
-              <span className="font-semibold text-ink truncate">{name.trim() || '—'}</span>
+              <span className="text-ink-muted">Full Name</span>
+              <span className="font-semibold text-ink truncate">{fullName.trim() || '—'}</span>
             </div>
             <div className="flex justify-between gap-2">
               <span className="text-ink-muted">Email</span>
               <span className="font-semibold text-ink truncate">{email.trim() || '—'}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Department</span>
-              <span className="font-semibold text-ink">{department}</span>
+              <span className="text-ink-muted">Job Title</span>
+              <span className="font-semibold text-ink truncate">
+                {jobTitle.trim() || 'Platform Operator'}
+              </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">MFA Required</span>
-              <span className="font-semibold text-ink">{mfaEnabled ? 'Yes' : 'Optional'}</span>
+              <span className="text-ink-muted">MFA</span>
+              <span className="font-semibold text-emerald-700">Always On (Email OTP)</span>
             </div>
-          </div>
-
-          <div className="rounded-lg bg-app/70 p-3.5 space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-              Included Permissions
-            </p>
-            <ul className="space-y-1.5 text-xs text-ink">
-              {roleMeta.permissions.map((perm) => (
-                <li key={perm} className="flex items-center gap-2">
-                  <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                  <span>{perm}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="flex justify-between gap-2">
+              <span className="text-ink-muted">Password Change</span>
+              <span className="font-semibold text-ink">Required on first login</span>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2 pt-1">
             <button
               type="submit"
-              className="inline-flex h-10.5 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+              disabled={isSubmitting}
+              className="inline-flex h-10.5 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer disabled:opacity-50"
             >
               <CheckCircleIcon className="h-4 w-4" />
-              <span>{isEdit ? 'Save Changes' : 'Add Platform Staff'}</span>
+              <span>{isSubmitting ? 'Creating Operator...' : 'Create Platform Operator'}</span>
             </button>
             <Link
               to="/platform/users"
