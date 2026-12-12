@@ -10,6 +10,7 @@ export interface BranchAssignment {
   id: string
   name: string
   code: string
+  timezone?: string
   isHeadquarters?: boolean
 }
 
@@ -19,10 +20,36 @@ export interface BusinessMembership {
   businessName: string
   businessStatus?: 'active' | 'suspended' | 'closed'
   currency: string
+  currencyExponent?: number
   timezone: string
   role: UserRole
   branches: BranchAssignment[]
   capabilities?: string[]
+}
+
+export interface SessionSubscriptionSummary {
+  status: 'trialing' | 'active' | 'past_due' | 'suspended' | 'cancelled' | string
+  restricted: boolean
+  plan?: {
+    code: string
+    name: string
+  }
+  trialEndsAt?: string | null
+  currentPeriodEndsAt?: string | null
+  limits?: {
+    branches: number
+    staff: number
+    tills: number
+  }
+  usage?: {
+    branches: number
+    staff: number
+  }
+}
+
+export interface ActiveSupportSession {
+  id: string
+  expiresAt: string
 }
 
 export interface User {
@@ -37,8 +64,12 @@ export interface User {
   passwordChangeRequired?: boolean
   platformRole?: 'platform_operator' | null
   passwordUpdatedAt?: string
+  lastLoginAt?: string | null
+  createdAt?: string
+  version?: number
   memberships: BusinessMembership[]
   mfaEnabled?: boolean
+  mfaMethods?: string[]
 }
 
 export interface AuthSession {
@@ -46,6 +77,8 @@ export interface AuthSession {
   user: User
   activeBusiness: BusinessMembership
   activeBranch?: BranchAssignment
+  subscription?: SessionSubscriptionSummary
+  supportSession?: ActiveSupportSession | null
   token: string
   expiresAt?: string
 }
@@ -94,4 +127,14 @@ export interface ResendCodeResult {
 export interface AuthActionResult {
   ok: boolean
   message: string
+}
+
+export interface EmailChangeActionResult {
+  ok: boolean
+  message: string
+  pendingEmail?: string
+  expiresAt?: string
+  resendAvailableAt?: string
+  retryAfterSeconds?: number
+  code?: string
 }

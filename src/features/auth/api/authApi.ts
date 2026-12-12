@@ -5,10 +5,12 @@ import {
   type ApiSuccessEnvelope,
 } from '../../../shared/api/httpClient'
 import type {
+  ActiveSupportSession,
   AuthSession,
   BranchAssignment,
   BusinessMembership,
   EmailOtpChallenge,
+  SessionSubscriptionSummary,
   User,
   UserRole,
 } from '../types'
@@ -27,8 +29,15 @@ export const AUTH_ENDPOINTS = {
   emailVerificationRequest: '/auth/email-verification/request',
   emailVerificationConfirm: '/auth/email-verification/confirm',
   me: '/me',
+  avatar: '/me/avatar',
   changePassword: '/me/password/change',
+  changeEmail: '/me/email',
+  mfaStatus: '/me/mfa',
   activeContext: '/me/active-context',
+  pushConfig: '/me/push-subscriptions/config',
+  pushSubscribe: '/me/push-subscriptions',
+  pushUnsubscribe: '/me/push-subscriptions/unsubscribe',
+  memberships: '/memberships',
 } as const
 
 export const ACCEPTED_TERMS_VERSION = '2026-12-01'
@@ -37,16 +46,25 @@ export interface BackendUser {
   id: string
   email: string
   fullName: string
-  phone?: string
-  jobTitle?: string
-  bio?: string
-  avatarUrl?: string
+  phone?: string | null
+  jobTitle?: string | null
+  bio?: string | null
+  avatarUrl?: string | null
   emailVerified?: boolean
   passwordChangeRequired?: boolean
   platformRole?: 'platform_operator' | null
-  passwordUpdatedAt?: string
+  passwordUpdatedAt?: string | null
+  lastLoginAt?: string | null
+  createdAt?: string
+  version?: number
   mfaEnabled?: boolean
+  mfa?: {
+    enabled: boolean
+    methods: string[]
+  }
 }
+
+export type BackendProfileData = BackendUser
 
 export interface BackendMembership {
   membershipId?: string
@@ -64,6 +82,26 @@ export interface BackendMembership {
 export interface BackendActiveContext {
   businessId: string
   branchId: string | null
+}
+
+export interface BackendBusinessContext {
+  business: {
+    id: string
+    name: string
+    status: 'active' | 'suspended' | 'closed'
+    currency: string
+    currencyExponent?: number
+    timezone: string
+  }
+  membership: {
+    id: string | null
+    role: UserRole
+    capabilities: string[]
+  }
+  supportSession: ActiveSupportSession | null
+  branches: BranchAssignment[]
+  activeBranchId: string | null
+  subscription?: SessionSubscriptionSummary
 }
 
 export interface BackendSessionData {
@@ -129,11 +167,9 @@ export interface ResendChallengeRequest {
 
 export interface ProfileUpdatePayload {
   fullName?: string
-  phone?: string
-  jobTitle?: string
-  bio?: string
-  avatarUrl?: string
-  mfaEnabled?: boolean
+  phone?: string | null
+  jobTitle?: string | null
+  bio?: string | null
 }
 
 export interface ChangePasswordPayload {
@@ -141,16 +177,24 @@ export interface ChangePasswordPayload {
   newPassword: string
 }
 
-export interface ActiveContextPayload {
-  businessId: string
-  branchId?: string
+export interface ChangePasswordResponse {
+  revokedSessions?: number
 }
 
-export interface ActiveContextApiResponse {
-  activeBusiness?: BusinessMembership
-  activeBranch?: BranchAssignment
-  activeContext?: BackendActiveContext
-  accessToken?: string
+export interface ChangeEmailPayload {
+  newEmail: string
+  currentPassword: string
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean
+  required: boolean
+  methods: string[]
+}
+
+export interface ActiveContextPayload {
+  businessId: string
+  branchId: string
 }
 
 export interface PasswordResetVerifyResponse {
@@ -169,6 +213,34 @@ export interface EmailVerificationConfirmResponse {
   emailVerified: boolean
 }
 
+export interface PushConfigResponse {
+  enabled: boolean
+  publicKey: string | null
+}
+
+export interface PushSubscriptionPayload {
+  endpoint: string
+  keys: {
+    p256dh: string
+    auth: string
+  }
+}
+
+export interface MembershipListItem {
+  id: string
+  name: string
+  status: 'active' | 'suspended' | 'closed'
+  currency: string
+  timezone: string
+  role: UserRole
+}
+
+export interface PaginatedMembershipsResponse {
+  items: MembershipListItem[]
+  nextCursor: string | null
+  hasMore: boolean
+}
+
 export interface AuthApi {
   getCsrfToken: (forceRefresh?: boolean) => Promise<string>
   registerBusiness: (payload: RegisterBusinessRequest) => Promise<BackendChallengeResponse>
@@ -182,10 +254,18 @@ export interface AuthApi {
   completePasswordReset: (payload: { resetToken: string; newPassword: string }) => Promise<void>
   requestEmailVerification: (token: string) => Promise<EmailVerificationRequestResponse>
   confirmEmailVerification: (token: string) => Promise<EmailVerificationConfirmResponse>
-  getCurrentUser: (token: string) => Promise<{ user: User; activeBusiness?: BusinessMembership; activeBranch?: BranchAssignment }>
-  updateProfile: (token: string, updates: ProfileUpdatePayload) => Promise<{ user: User; message?: string }>
-  changePassword: (token: string, payload: ChangePasswordPayload) => Promise<{ passwordUpdatedAt?: string; message?: string }>
-  setActiveContext: (token: string, payload: ActiveContextPayload) => Promise<ActiveContextApiResponse>
+  getProfile: (token: string) => Promise<BackendProfileData>
+  updateProfile: (token: string, updates: ProfileUpdatePayload, ifMatch: string | number) => Promise<BackendProfileData>
+  uploadAvatar: (token: string, file: File) => Promise<BackendProfileData>
+  deleteAvatar: (token: string) => Promise<void>
+  changePassword: (token: string, payload: ChangePasswordPayload) => Promise<ChangePasswordResponse>
+  requestEmailChange: (token: string, payload: ChangeEmailPayload) => Promise<EmailVerificationRequestResponse>
+  getMfaStatus: (token: string) => Promise<MfaStatusResponse>
+  setActiveContext: (token: string, payload: ActiveContextPayload) => Promise<BackendBusinessContext>
+  getMemberships: (token: string, params?: { cursor?: string; limit?: number }) => Promise<PaginatedMembershipsResponse>
+  getPushConfig: (token: string) => Promise<PushConfigResponse>
+  subscribePush: (token: string, payload: PushSubscriptionPayload) => Promise<{ endpoint: string; createdAt: string }>
+  unsubscribePush: (token: string, endpoint: string) => Promise<void>
 }
 
 export function isMembershipUsable(membership: BusinessMembership): boolean {
@@ -235,6 +315,71 @@ export function generateIdempotencyKey(): string {
     return crypto.randomUUID()
   }
   return `reg_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`
+}
+
+export function mergeProfileIntoUser(existing: User, profile: BackendProfileData): User {
+  return {
+    ...existing,
+    id: profile.id || existing.id,
+    email: profile.email || existing.email,
+    fullName: profile.fullName || existing.fullName,
+    phone: profile.phone ?? undefined,
+    jobTitle: profile.jobTitle ?? undefined,
+    bio: profile.bio ?? undefined,
+    avatarUrl: profile.avatarUrl ?? undefined,
+    passwordUpdatedAt: profile.passwordUpdatedAt ?? existing.passwordUpdatedAt,
+    emailVerified: profile.emailVerified ?? existing.emailVerified,
+    passwordChangeRequired: profile.passwordChangeRequired ?? existing.passwordChangeRequired,
+    platformRole: profile.platformRole !== undefined ? profile.platformRole : existing.platformRole,
+    mfaEnabled: profile.mfaEnabled ?? profile.mfa?.enabled ?? true,
+    mfaMethods: profile.mfa?.methods ?? existing.mfaMethods ?? ['email_otp'],
+    lastLoginAt: profile.lastLoginAt !== undefined ? profile.lastLoginAt : existing.lastLoginAt,
+    createdAt: profile.createdAt ?? existing.createdAt,
+    version: profile.version !== undefined ? profile.version : existing.version,
+    memberships: existing.memberships,
+  }
+}
+
+export function applyBusinessContextToSession(
+  session: AuthSession,
+  ctx: BackendBusinessContext,
+): AuthSession {
+  const updatedMembership: BusinessMembership = {
+    membershipId: ctx.membership.id ?? undefined,
+    businessId: ctx.business.id,
+    businessName: ctx.business.name,
+    businessStatus: ctx.business.status,
+    currency: ctx.business.currency,
+    currencyExponent: ctx.business.currencyExponent,
+    timezone: ctx.business.timezone,
+    role: ctx.membership.role,
+    branches: ctx.branches,
+    capabilities: ctx.membership.capabilities,
+  }
+
+  const hasExisting = session.user.memberships.some((m) => m.businessId === ctx.business.id)
+  const nextMemberships = hasExisting
+    ? session.user.memberships.map((m) =>
+        m.businessId === ctx.business.id ? updatedMembership : m,
+      )
+    : [...session.user.memberships, updatedMembership]
+
+  const activeBranch =
+    (ctx.activeBranchId
+      ? ctx.branches.find((b) => b.id === ctx.activeBranchId)
+      : undefined) ?? ctx.branches[0]
+
+  return {
+    ...session,
+    user: {
+      ...session.user,
+      memberships: nextMemberships,
+    },
+    activeBusiness: updatedMembership,
+    activeBranch,
+    subscription: ctx.subscription ?? session.subscription,
+    supportSession: ctx.supportSession,
+  }
 }
 
 function mapBranches(
@@ -290,19 +435,24 @@ export function mapBackendSessionToAuthSession(
     })
   }
 
+  const prevUser = previousSession?.user
   const user: User = {
     id: data.user.id,
     email: data.user.email,
     fullName: data.user.fullName,
-    phone: data.user.phone,
-    jobTitle: data.user.jobTitle,
-    bio: data.user.bio,
-    avatarUrl: data.user.avatarUrl,
+    phone: (data.user.phone ?? prevUser?.phone) || undefined,
+    jobTitle: (data.user.jobTitle ?? prevUser?.jobTitle) || undefined,
+    bio: (data.user.bio ?? prevUser?.bio) || undefined,
+    avatarUrl: (data.user.avatarUrl ?? prevUser?.avatarUrl) || undefined,
     emailVerified: data.user.emailVerified,
     passwordChangeRequired: data.user.passwordChangeRequired,
     platformRole: data.user.platformRole,
-    passwordUpdatedAt: data.user.passwordUpdatedAt,
-    mfaEnabled: data.user.mfaEnabled,
+    passwordUpdatedAt: (data.user.passwordUpdatedAt ?? prevUser?.passwordUpdatedAt) || undefined,
+    lastLoginAt: data.user.lastLoginAt !== undefined ? data.user.lastLoginAt : prevUser?.lastLoginAt,
+    createdAt: data.user.createdAt ?? prevUser?.createdAt,
+    version: data.user.version ?? prevUser?.version,
+    mfaEnabled: data.user.mfaEnabled ?? data.user.mfa?.enabled ?? true,
+    mfaMethods: data.user.mfa?.methods ?? ['email_otp'],
     memberships: mappedMemberships,
   }
 
@@ -318,7 +468,6 @@ export function mapBackendSessionToAuthSession(
   } else if (contextMatch && isMembershipUsable(contextMatch)) {
     activeBusiness = contextMatch
   } else {
-    // Prefer an active business over a suspended/closed default context.
     activeBusiness = firstUsable ?? contextMatch ?? mappedMemberships[0]
   }
 
@@ -342,8 +491,10 @@ export function mapBackendSessionToAuthSession(
   return {
     sessionId: data.sessionId,
     user,
-    activeBusiness,
+    activeBusiness: resolvedBusiness,
     activeBranch,
+    subscription: previousSession?.subscription,
+    supportSession: previousSession?.supportSession ?? null,
     token: data.accessToken,
     expiresAt: data.accessTokenExpiresAt,
   }
@@ -368,8 +519,6 @@ export function extractDirectSession(
 }
 
 // Module-level CSRF cache and single-flight refresh lock.
-// Backend refresh tokens are single-use: concurrent refreshes trigger 401 REFRESH_TOKEN_REUSED
-// and revoke every session of the user, so all callers share one in-flight promise.
 let cachedCsrfToken: string | null = null
 let inFlightCsrf: Promise<string> | null = null
 let inFlightRefresh: Promise<BackendSessionData> | null = null
@@ -587,43 +736,45 @@ export const authApi: AuthApi = {
     return unwrapEnvelope(raw)
   },
 
-  getCurrentUser: async (token) => {
-    const raw = await apiRequest<
-      ApiSuccessEnvelope<{
-        user: User
-        activeBusiness?: BusinessMembership
-        activeBranch?: BranchAssignment
-      }>
-    >(AUTH_ENDPOINTS.me, { method: 'GET', token })
-    return unwrapEnvelope(raw)
-  },
-
-  updateProfile: async (token, updates) => {
-    const raw = await apiRequest<ApiSuccessEnvelope<{ user: User; message?: string }>>(
-      AUTH_ENDPOINTS.me,
-      {
-        method: 'PATCH',
-        token,
-        body: updates,
-      },
-    )
-    return unwrapEnvelope(raw)
-  },
-
-  changePassword: async (token, payload) => {
-    const raw = await apiRequest<
-      ApiSuccessEnvelope<{ passwordUpdatedAt?: string; message?: string }>
-    >(AUTH_ENDPOINTS.changePassword, {
-      method: 'POST',
+  getProfile: async (token) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<BackendProfileData>>(AUTH_ENDPOINTS.me, {
+      method: 'GET',
       token,
-      body: payload,
     })
     return unwrapEnvelope(raw)
   },
 
-  setActiveContext: async (token, payload) => {
-    const raw = await apiRequest<ApiSuccessEnvelope<ActiveContextApiResponse>>(
-      AUTH_ENDPOINTS.activeContext,
+  updateProfile: async (token, updates, ifMatch) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<BackendProfileData>>(AUTH_ENDPOINTS.me, {
+      method: 'PATCH',
+      token,
+      ifMatch,
+      body: updates,
+    })
+    return unwrapEnvelope(raw)
+  },
+
+  uploadAvatar: async (token, file) => {
+    const formData = new FormData()
+    formData.append('image', file)
+    const raw = await apiRequest<ApiSuccessEnvelope<BackendProfileData>>(AUTH_ENDPOINTS.avatar, {
+      method: 'PUT',
+      token,
+      body: formData,
+    })
+    return unwrapEnvelope(raw)
+  },
+
+  deleteAvatar: async (token) => {
+    await apiRequest<void>(AUTH_ENDPOINTS.avatar, {
+      method: 'DELETE',
+      token,
+    })
+  },
+
+  changePassword: async (token, payload) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<ChangePasswordResponse>>(
+      AUTH_ENDPOINTS.changePassword,
       {
         method: 'POST',
         token,
@@ -631,5 +782,91 @@ export const authApi: AuthApi = {
       },
     )
     return unwrapEnvelope(raw)
+  },
+
+  requestEmailChange: async (token, payload) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<EmailVerificationRequestResponse>>(
+      AUTH_ENDPOINTS.changeEmail,
+      {
+        method: 'POST',
+        token,
+        body: {
+          newEmail: payload.newEmail.trim().toLowerCase(),
+          currentPassword: payload.currentPassword,
+        },
+      },
+    )
+    return unwrapEnvelope(raw)
+  },
+
+  getMfaStatus: async (token) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<MfaStatusResponse>>(AUTH_ENDPOINTS.mfaStatus, {
+      method: 'GET',
+      token,
+    })
+    return unwrapEnvelope(raw)
+  },
+
+  setActiveContext: async (token, payload) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<BackendBusinessContext>>(
+      AUTH_ENDPOINTS.activeContext,
+      {
+        method: 'PUT',
+        token,
+        body: payload,
+      },
+    )
+    return unwrapEnvelope(raw)
+  },
+
+  getMemberships: async (token, params) => {
+    const query = new URLSearchParams()
+    if (params?.cursor) query.set('cursor', params.cursor)
+    if (params?.limit) query.set('limit', String(params.limit))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    const raw = await apiRequest<
+      ApiSuccessEnvelope<MembershipListItem[]> & {
+        meta?: { nextCursor?: string | null; hasMore?: boolean }
+      }
+    >(`${AUTH_ENDPOINTS.memberships}${suffix}`, {
+      method: 'GET',
+      token,
+    })
+    return {
+      items: unwrapEnvelope(raw),
+      nextCursor: raw?.meta?.nextCursor ?? null,
+      hasMore: Boolean(raw?.meta?.hasMore),
+    }
+  },
+
+  getPushConfig: async (token) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<PushConfigResponse>>(
+      AUTH_ENDPOINTS.pushConfig,
+      {
+        method: 'GET',
+        token,
+      },
+    )
+    return unwrapEnvelope(raw)
+  },
+
+  subscribePush: async (token, payload) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<{ endpoint: string; createdAt: string }>>(
+      AUTH_ENDPOINTS.pushSubscribe,
+      {
+        method: 'POST',
+        token,
+        body: payload,
+      },
+    )
+    return unwrapEnvelope(raw)
+  },
+
+  unsubscribePush: async (token, endpoint) => {
+    await apiRequest<void>(AUTH_ENDPOINTS.pushUnsubscribe, {
+      method: 'POST',
+      token,
+      body: { endpoint },
+    })
   },
 }

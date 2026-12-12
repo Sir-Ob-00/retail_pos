@@ -73,6 +73,7 @@ export interface ApiRequestOptions {
   token?: string
   csrfToken?: string
   idempotencyKey?: string
+  ifMatch?: string | number
   headers?: Record<string, string>
   signal?: AbortSignal
 }
@@ -121,6 +122,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     token,
     csrfToken,
     idempotencyKey,
+    ifMatch,
     headers = {},
     signal,
   } = options
@@ -144,6 +146,9 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   }
   if (idempotencyKey) {
     requestHeaders['Idempotency-Key'] = idempotencyKey
+  }
+  if (ifMatch !== undefined && ifMatch !== null && String(ifMatch).trim() !== '') {
+    requestHeaders['If-Match'] = String(ifMatch)
   }
 
   let response: Response

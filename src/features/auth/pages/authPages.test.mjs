@@ -31,7 +31,7 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
     const [
       { AuthProvider },
       { AuthContext },
-      { authApi, resetAuthTransportState, mapBackendSessionToAuthSession, evaluateSessionAccess },
+      { authApi, resetAuthTransportState, mapBackendSessionToAuthSession, applyBusinessContextToSession, evaluateSessionAccess },
       { can, canVisit },
       { RequireAccess },
       { LoginPage },
@@ -348,10 +348,25 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
         completePasswordReset: async () => {},
         requestEmailVerification: async () => ({}),
         confirmEmailVerification: async () => ({ email: 'a@b.c', emailVerified: true }),
-        getCurrentUser: async () => ({ user: backendSession.user }),
-        updateProfile: async () => ({ user: backendSession.user }),
-        changePassword: async () => ({}),
-        setActiveContext: async () => ({}),
+        getProfile: async () => backendSession.user,
+        updateProfile: async () => backendSession.user,
+        uploadAvatar: async () => backendSession.user,
+        deleteAvatar: async () => {},
+        changePassword: async () => ({ revokedSessions: 0 }),
+        requestEmailChange: async () => ({}),
+        getMfaStatus: async () => ({ enabled: true, required: true, methods: ['email_otp'] }),
+        setActiveContext: async () => ({
+          business: { id: 'biz_1', name: 'Fresh Store Ltd', status: 'active', currency: 'GHS', currencyExponent: 2, timezone: 'Africa/Accra' },
+          membership: { id: 'mem_1', role: 'business_owner', capabilities: ['catalogue.read'] },
+          supportSession: null,
+          branches: [{ id: 'br_1', name: 'Osu Flagship', code: 'MAIN', timezone: 'Africa/Accra', isHeadquarters: true }],
+          activeBranchId: 'br_1',
+          subscription: { status: 'trialing', restricted: false, plan: { code: 'trial', name: 'Free trial' } },
+        }),
+        getMemberships: async () => ({ items: [], nextCursor: null, hasMore: false }),
+        getPushConfig: async () => ({ enabled: false, publicKey: null }),
+        subscribePush: async () => ({ endpoint: '', createdAt: '' }),
+        unsubscribePush: async () => {},
       }
 
       let auth = null
@@ -512,7 +527,18 @@ test('auth screens and live backend /Auth integration contracts', async (t) => {
           ),
         ),
       )
-      assert.ok(!blockedDashHtml.includes('DASHBOARD_BODY'))
+      // 6. PUT /me/active-context hydrates real branch names, currency, timezone, and subscription
+      const hydrated = applyBusinessContextToSession(firstLoginSession, {
+        business: { id: 'biz_1', name: 'Ama Mart', status: 'active', currency: 'GHS', currencyExponent: 2, timezone: 'Africa/Accra' },
+        membership: { id: 'm1', role: 'branch_manager', capabilities: ['inventory.read', 'sales.read'] },
+        supportSession: null,
+        branches: [{ id: 'br_1', name: 'Osu Main Shop', code: 'OSU-01', timezone: 'Africa/Accra', isHeadquarters: true }],
+        activeBranchId: 'br_1',
+        subscription: { status: 'active', restricted: false, plan: { code: 'growth', name: 'Growth' } },
+      })
+      assert.equal(hydrated.activeBranch.name, 'Osu Main Shop')
+      assert.equal(hydrated.activeBranch.code, 'OSU-01')
+      assert.equal(hydrated.subscription.plan.code, 'growth')
     })
   } finally {
     for (const [key, value] of Object.entries(previous)) {

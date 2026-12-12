@@ -1,11 +1,13 @@
 import { createContext } from 'react'
 import type {
+  ChangeEmailPayload,
   ProfileUpdatePayload,
   RegisterBusinessRequest,
 } from '../api/authApi'
 import type {
   AuthActionResult,
   AuthSession,
+  EmailChangeActionResult,
   LoginResult,
   PendingAuthChallenge,
   ResendCodeResult,
@@ -35,8 +37,13 @@ export interface AuthContextValue {
   cancelAuthChallenge: () => void
   logout: () => Promise<void>
   setActiveTenant: (businessId: string, branchId?: string) => Promise<void>
+  loadProfile: () => Promise<void>
   updateProfile: (updates: ProfileUpdateInput) => Promise<AuthActionResult>
+  uploadAvatar: (file: File) => Promise<AuthActionResult>
+  removeAvatar: () => Promise<AuthActionResult>
   changePassword: (input: PasswordChangeInput) => Promise<AuthActionResult>
+  requestEmailChange: (input: ChangeEmailPayload) => Promise<EmailChangeActionResult>
+  resendEmailChange: () => Promise<EmailChangeActionResult>
   refreshSession: () => Promise<boolean>
 }
 

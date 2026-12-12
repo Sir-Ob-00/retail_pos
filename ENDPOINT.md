@@ -197,16 +197,16 @@ Session payload (`{ data, meta }`): `user` (`id`, `email`, `fullName`, `emailVer
 
 | Method | Path | Access | Request / response and behaviour | Stage |
 | --- | --- | --- | --- | --- |
-| GET | `/me` | U | User ID, `fullName`, `email`, `phone`, `jobTitle`, `bio`, `avatarUrl`, `mfaEnabled`, `passwordUpdatedAt`, verification status and memberships. Powers `/profile` and header `UserMenu`. | C |
-| PATCH | `/me` | U | `{fullName?,phone?,jobTitle?,bio?,avatarUrl?,mfaEnabled?}`; editable personal profile fields only; role/branch changes are not personal profile edits. | C |
-| POST | `/me/avatar` | U | Multipart image upload (PNG/JPG/WebP up to 2 MB) → private/CDN `avatarUrl`; replaces client data-URL storage. | P |
-| DELETE | `/me/avatar` | U | Remove personal profile photo and revert to initials fallback. | P |
-| POST | `/me/password/change` | U + recent authentication | `{currentPassword,newPassword}`; validate current credential and password strength (8+ chars, letter + number, distinct from current), update credential, set `passwordUpdatedAt`, and apply session revocation policy. | C |
-| GET | `/me/mfa` | U | Enrolment status and permitted methods; never the existing secret. | P |
-| POST | `/me/mfa/setup` | U + recent authentication | Create pending TOTP enrolment; return one-time setup secret/QR data and enrolment ID. | P |
-| POST | `/me/mfa/confirm` | U | `{enrollmentId,code}`; verify enrolment, enable MFA and return recovery codes once. | P |
-| POST | `/me/mfa/disable` | U + recent authentication + MFA | Reject when applicable business/platform policy requires MFA. | P |
-| POST | `/me/mfa/recovery-codes/regenerate` | U + recent authentication + MFA | Replace recovery codes; return new codes once and invalidate old codes. | P |
+| GET | `/me` | U | Returns flat profile `{ data: { id, email, fullName, phone, avatarUrl, jobTitle, bio, passwordUpdatedAt, emailVerified, passwordChangeRequired, mfaEnabled, mfa, platformRole, lastLoginAt, createdAt, version } }` plus `ETag` header. | C |
+| PATCH | `/me` | U + `If-Match` | Requires `If-Match: <version>` (`428 PRECONDITION_REQUIRED` / `412 PRECONDITION_FAILED` with `currentVersion`). Updates `fullName`, `phone`, `jobTitle`, `bio` (`null` clears optional fields); `mfaEnabled: false` returns `422`. Returns updated profile with new `version`. | C |
+| PUT | `/me/avatar` | U | `multipart/form-data` with field `image` (JPG/PNG/WebP ≤ 2 MB) → returns updated profile with Cloudinary `avatarUrl` and new `version`. | C |
+| DELETE | `/me/avatar` | U | Removes stored profile picture (`avatarUrl` becomes `null`), returns `204`. | C |
+| POST | `/me/password/change` | U | `{currentPassword,newPassword}` (8–72 chars, upper + lower + number + symbol, distinct from current) → `200` `{ data: { revokedSessions } }`; clears `passwordChangeRequired` and signs out other sessions. `403 REAUTHENTICATION_FAILED`; `422 PASSWORD_UNCHANGED`. | C |
+| POST | `/me/email` | U | `{newEmail,currentPassword}` → `202` `{ data: { pendingEmail, expiresAt, resendAvailableAt } }`; sends 24h confirmation link (`FRONTEND_URL/verify-email#token=...`). `403 REAUTHENTICATION_FAILED`; `422 EMAIL_UNCHANGED`; `429 CODE_RESEND_TOO_SOON`. | C |
+| GET | `/me/mfa` | U | Always returns `{ data: { enabled: true, required: true, methods: ["email_otp"] } }` (email OTP is mandatory on every sign-in and cannot be disabled). | C |
+| GET | `/me/push-subscriptions/config` | U | Returns `{ data: { enabled, publicKey } }` for browser Web Push VAPID registration. | C |
+| POST | `/me/push-subscriptions` | U | `{endpoint,keys:{p256dh,auth}}` → saves browser PushSubscription (max 10 per user). | C |
+| POST | `/me/push-subscriptions/unsubscribe` | U | `{endpoint}` → `204`; called on sign-out or when notifications are disabled. | C |
 
 Demo shortcuts (`previewDemoAccount`, demo OTP/MFA autofill, `/demo/roles`) have been removed from the auth UI and are **not production API endpoints**.
 

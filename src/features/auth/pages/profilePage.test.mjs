@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
-test('user profile helpers, backend password rules, API profile/password updates, and ProfilePage UI', async (t) => {
+test('user profile helpers, /Account API integration (If-Match, avatar, email change, password), and ProfilePage UI', async (t) => {
   const server = await createServer({
     server: { middlewareMode: true, ws: false },
     optimizeDeps: { noDiscovery: true },
@@ -117,7 +117,7 @@ test('user profile helpers, backend password rules, API profile/password updates
       assert.equal(helpers.getPasswordStrength('abc').label, 'Weak')
     })
 
-    await t.test('AuthProvider updateProfile and changePassword delegate to authApi', async () => {
+    await t.test('AuthProvider sends If-Match on PATCH /me, handles avatar upload/remove, email change, and password revokedSessions', async () => {
       globalThis.localStorage = memory()
       globalThis.sessionStorage = memory()
       globalThis.window = {
@@ -136,7 +136,7 @@ test('user profile helpers, backend password rules, API profile/password updates
           email: 'owner@company.example',
           fullName: 'Kwame Mensah',
           phone: '+233 24 123 4567',
-          mfaEnabled: false,
+          mfaEnabled: true,
           passwordChangeRequired: true,
           memberships: [
             {
@@ -165,20 +165,60 @@ test('user profile helpers, backend password rules, API profile/password updates
         token: 'tok_1',
       }
 
+      let receivedIfMatch = null
+      let avatarDeleted = false
       const mockApi = {
-        updateProfile: async (_token, patch) => ({
-          user: { ...baseSession.user, ...patch },
-          message: 'Your profile has been updated.',
+        getProfile: async () => ({
+          id: 'usr_owner_01',
+          email: 'owner@company.example',
+          fullName: 'Kwame Mensah',
+          phone: '+233 24 123 4567',
+          jobTitle: null,
+          bio: null,
+          avatarUrl: null,
+          version: 3,
+          emailVerified: true,
+          mfaEnabled: true,
         }),
-        changePassword: async (_token, payload) => {
-          if (payload.currentPassword !== 'CurrentPass1!') {
-            throw new Error('Current password is incorrect.')
-          }
+        updateProfile: async (_token, patch, ifMatch) => {
+          receivedIfMatch = ifMatch
           return {
-            passwordUpdatedAt: '2026-12-11T10:00:00Z',
-            message: 'Password updated successfully.',
+            id: 'usr_owner_01',
+            email: 'owner@company.example',
+            fullName: patch.fullName || 'Kwame Mensah',
+            phone: patch.phone ?? null,
+            jobTitle: patch.jobTitle ?? null,
+            bio: patch.bio ?? null,
+            avatarUrl: null,
+            version: 4,
           }
         },
+        uploadAvatar: async () => ({
+          id: 'usr_owner_01',
+          email: 'owner@company.example',
+          fullName: 'Kwame Asante',
+          avatarUrl: 'https://res.cloudinary.com/demo/avatars/usr_owner_01.jpg',
+          version: 5,
+        }),
+        deleteAvatar: async () => {
+          avatarDeleted = true
+        },
+        changePassword: async (_token, payload) => {
+          if (payload.currentPassword !== 'CurrentPass1!') {
+            throw new Error('The password is incorrect')
+          }
+          return { revokedSessions: 2 }
+        },
+        requestEmailChange: async (_token, payload) => ({
+          pendingEmail: `n**@${payload.newEmail.split('@')[1]}`,
+          expiresAt: '2099-01-02T00:00:00.000Z',
+          resendAvailableAt: '2099-01-01T00:01:00.000Z',
+        }),
+        requestEmailVerification: async () => ({
+          pendingEmail: 'n**@company.example',
+          expiresAt: '2099-01-02T00:00:00.000Z',
+          resendAvailableAt: '2099-01-01T00:02:00.000Z',
+        }),
       }
 
       let auth = null
@@ -191,14 +231,32 @@ test('user profile helpers, backend password rules, API profile/password updates
       )
       assert.ok(auth)
 
+      // Should auto-fetch GET /me to acquire version 3, then pass If-Match: 3 to PATCH /me
       const profRes = await auth.updateProfile({
         fullName: 'Kwame Asante',
         phone: '+233 55 000 9999',
         jobTitle: 'Managing Director',
         bio: 'Oversees Accra retail branches.',
-        mfaEnabled: false,
       })
       assert.equal(profRes.ok, true)
+      assert.equal(receivedIfMatch, 3)
+
+      const avatarRes = await auth.uploadAvatar(new File(['img'], 'avatar.png', { type: 'image/png' }))
+      assert.equal(avatarRes.ok, true)
+
+      const removeRes = await auth.removeAvatar()
+      assert.equal(removeRes.ok, true)
+      assert.equal(avatarDeleted, true)
+
+      const emailRes = await auth.requestEmailChange({
+        newEmail: 'new.owner@company.example',
+        currentPassword: 'CurrentPass1!',
+      })
+      assert.equal(emailRes.ok, true)
+      assert.equal(emailRes.pendingEmail, 'n**@company.example')
+
+      const resendRes = await auth.resendEmailChange()
+      assert.equal(resendRes.ok, true)
 
       const badPw = await auth.changePassword({
         currentPassword: 'wrong',
@@ -214,17 +272,22 @@ test('user profile helpers, backend password rules, API profile/password updates
         confirmPassword: 'UpdatedPass1!',
       })
       assert.equal(pwRes.ok, true)
+      assert.match(pwRes.message, /2 other active sessions/)
     })
 
-    await t.test('ProfilePage renders Personal Info, Change Password, passwordChangeRequired notice, and Overview', () => {
+    await t.test('ProfilePage renders Personal Info, Change Sign-In Email, Change Password, read-only Always On MFA, and Overview', () => {
       const user = {
         id: 'usr_owner_01',
         email: 'owner@company.example',
         fullName: 'Kwame Asante',
         phone: '+233 55 000 9999',
         jobTitle: 'Managing Director',
+        emailVerified: true,
         mfaEnabled: true,
         passwordChangeRequired: true,
+        version: 4,
+        lastLoginAt: '2026-12-12T10:00:00Z',
+        createdAt: '2026-01-01T10:00:00Z',
         memberships: [
           {
             businessId: 'biz_01',
@@ -255,8 +318,13 @@ test('user profile helpers, backend password rules, API profile/password updates
               value: {
                 user,
                 session,
+                loadProfile: async () => {},
                 updateProfile: async () => ({ ok: true, message: 'Saved' }),
+                uploadAvatar: async () => ({ ok: true, message: 'Uploaded' }),
+                removeAvatar: async () => ({ ok: true, message: 'Removed' }),
                 changePassword: async () => ({ ok: true, message: 'Changed' }),
+                requestEmailChange: async () => ({ ok: true, message: 'Sent' }),
+                resendEmailChange: async () => ({ ok: true, message: 'Resent' }),
                 logout: async () => {},
               },
             },
@@ -267,9 +335,14 @@ test('user profile helpers, backend password rules, API profile/password updates
 
       assert.ok(html.includes('Profile &amp; Account'))
       assert.ok(html.includes('Personal Information'))
+      assert.ok(html.includes('Change Sign-In Email'))
+      assert.ok(html.includes('Send Confirmation Link'))
       assert.ok(html.includes('Change Password'))
+      assert.ok(html.includes('Always On'))
+      assert.ok(!html.includes('role="switch"'), 'MFA switch should be read-only Always On')
       assert.ok(html.includes('Account Overview'))
       assert.ok(html.includes('Kwame Asante'))
+      assert.ok(html.includes('Verified'))
       assert.ok(html.includes('requires you to set a new password'))
       assert.ok(!html.includes('Default password'))
 

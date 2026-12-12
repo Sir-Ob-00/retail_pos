@@ -8,12 +8,15 @@ import {
 } from '../../settings/context/settingsUtils'
 import type { SystemSettings } from '../../settings/types'
 import {
+  applyBusinessContextToSession,
   authApi,
   evaluateSessionAccess,
   extractDirectSession,
   isMembershipUsable,
   mapBackendSessionToAuthSession,
+  mergeProfileIntoUser,
   type AuthApi,
+  type ChangeEmailPayload,
   type RegisterBusinessRequest,
 } from '../api/authApi'
 import { validatePasswordChange } from '../lib/passwordHelpers'
@@ -21,10 +24,10 @@ import type {
   AuthActionResult,
   AuthSession,
   BranchAssignment,
+  EmailChangeActionResult,
   LoginResult,
   PendingAuthChallenge,
   ResendCodeResult,
-  User,
   VerifyCodeResult,
 } from '../types'
 import { AuthContext, type PasswordChangeInput, type ProfileUpdateInput } from './authContextDef'
@@ -121,6 +124,49 @@ export function AuthProvider({
     setPendingChallenge(challenge)
   }, [])
 
+  // Best-effort hydration of full profile (version, phone, jobTitle, bio, avatarUrl)
+  // and full business context (real branch names, codes, currency, timezone, subscription).
+  const hydrateAccountDetails = useCallback(
+    async (baseSession: AuthSession) => {
+      if (baseSession.user.passwordChangeRequired) return
+      let enriched = baseSession
+
+      if (typeof api.getProfile === 'function') {
+        try {
+          const profile = await api.getProfile(baseSession.token)
+          enriched = {
+            ...enriched,
+            user: mergeProfileIntoUser(enriched.user, profile),
+          }
+        } catch {
+          // Non-fatal: keep base session details from auth response.
+        }
+      }
+
+      if (
+        typeof api.setActiveContext === 'function' &&
+        enriched.activeBusiness.role !== 'platform_operator' &&
+        enriched.activeBusiness.businessId !== 'unassigned' &&
+        enriched.activeBranch?.id
+      ) {
+        try {
+          const ctx = await api.setActiveContext(baseSession.token, {
+            businessId: enriched.activeBusiness.businessId,
+            branchId: enriched.activeBranch.id,
+          })
+          enriched = applyBusinessContextToSession(enriched, ctx)
+        } catch {
+          // Non-fatal: retain base membership details.
+        }
+      }
+
+      if (sessionRef.current?.token === baseSession.token) {
+        applySession(enriched)
+      }
+    },
+    [api, applySession],
+  )
+
   /**
    * Validates role + business membership before accepting a session.
    * Rejected sessions are revoked on the server so no usable token lingers.
@@ -132,6 +178,7 @@ export function AuthProvider({
       const access = evaluateSessionAccess(nextSession)
       if (access.ok) {
         applySession(nextSession)
+        void hydrateAccountDetails(nextSession)
         return { ok: true }
       }
       applySession(null)
@@ -146,7 +193,7 @@ export function AuthProvider({
         code: (access.issue || 'NO_BUSINESS').toUpperCase(),
       }
     },
-    [api, applySession],
+    [api, applySession, hydrateAccountDetails],
   )
 
   const buildSuccessResult = (nextSession: AuthSession) => ({
@@ -437,6 +484,25 @@ export function AuthProvider({
     applySession(null)
     applyPendingChallenge(null)
     clearLegacyTokenStorage()
+
+    // Best-effort unsubscribe browser Web Push subscription on sign-out.
+    if (
+      token &&
+      typeof api.unsubscribePush === 'function' &&
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator
+    ) {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration()
+        const subscription = await registration?.pushManager?.getSubscription()
+        if (subscription?.endpoint) {
+          await api.unsubscribePush(token, subscription.endpoint)
+        }
+      } catch {
+        // Ignore push unsubscribe errors during sign-out.
+      }
+    }
+
     try {
       await api.logout(token)
     } catch {
@@ -461,6 +527,15 @@ export function AuthProvider({
         )
       }
 
+      if (membership.role === 'platform_operator') {
+        applySession({
+          ...current,
+          activeBusiness: membership,
+          activeBranch: undefined,
+        })
+        return
+      }
+
       let selectedBranch: BranchAssignment | undefined
       if (branchId) {
         selectedBranch = membership.branches.find((b) => b.id === branchId)
@@ -471,23 +546,37 @@ export function AuthProvider({
         selectedBranch = membership.branches[0]
       }
 
-      const response = await api.setActiveContext(current.token, {
+      if (!selectedBranch) {
+        throw new Error('No active branch is available for this business.')
+      }
+
+      const ctx = await api.setActiveContext(current.token, {
         businessId,
-        branchId: selectedBranch?.id,
+        branchId: selectedBranch.id,
       })
 
       const latest = sessionRef.current ?? current
-      const updatedSession: AuthSession = {
-        ...latest,
-        activeBusiness: response.activeBusiness ?? membership,
-        activeBranch: response.activeBranch ?? selectedBranch,
-        token: response.accessToken ?? latest.token,
-      }
-
-      applySession(updatedSession)
+      applySession(applyBusinessContextToSession(latest, ctx))
     },
     [api, applySession],
   )
+
+  const loadProfile = useCallback(async () => {
+    const current = sessionRef.current
+    if (!current?.token) return
+    try {
+      const profile = await api.getProfile(current.token)
+      const latest = sessionRef.current ?? current
+      applySession({
+        ...latest,
+        user: mergeProfileIntoUser(latest.user, profile),
+      })
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        applySession(null)
+      }
+    }
+  }, [api, applySession])
 
   const updateProfile = useCallback(
     async (updates: ProfileUpdateInput): Promise<AuthActionResult> => {
@@ -502,22 +591,49 @@ export function AuthProvider({
         if (!trimmed) return { ok: false, message: 'Full name is required.' }
         cleanPatch.fullName = trimmed
       }
-      if (updates.phone !== undefined) cleanPatch.phone = updates.phone.trim()
-      if (updates.jobTitle !== undefined) cleanPatch.jobTitle = updates.jobTitle.trim()
-      if (updates.bio !== undefined) cleanPatch.bio = updates.bio.trim()
-      if (updates.avatarUrl !== undefined) cleanPatch.avatarUrl = updates.avatarUrl
-      if (updates.mfaEnabled !== undefined) cleanPatch.mfaEnabled = updates.mfaEnabled
+      if (updates.phone !== undefined) {
+        cleanPatch.phone = updates.phone ? updates.phone.trim() || null : null
+      }
+      if (updates.jobTitle !== undefined) {
+        cleanPatch.jobTitle = updates.jobTitle ? updates.jobTitle.trim() || null : null
+      }
+      if (updates.bio !== undefined) {
+        cleanPatch.bio = updates.bio ? updates.bio.trim() || null : null
+      }
 
       setIsLoading(true)
       try {
-        const response = await api.updateProfile(current.token, cleanPatch)
+        let version = current.user.version
+        if (version === undefined && typeof api.getProfile === 'function') {
+          const fresh = await api.getProfile(current.token)
+          version = fresh.version
+          const latestBeforePatch = sessionRef.current ?? current
+          applySession({
+            ...latestBeforePatch,
+            user: mergeProfileIntoUser(latestBeforePatch.user, fresh),
+          })
+        }
+
+        const updatedProfile = await api.updateProfile(
+          current.token,
+          cleanPatch,
+          version ?? 1,
+        )
         const latest = sessionRef.current ?? current
-        const updatedUser: User = response.user
-          ? { ...latest.user, ...response.user, memberships: latest.user.memberships }
-          : { ...latest.user, ...cleanPatch }
-        applySession({ ...latest, user: updatedUser })
-        return { ok: true, message: response.message || 'Your profile has been updated.' }
+        applySession({
+          ...latest,
+          user: mergeProfileIntoUser(latest.user, updatedProfile),
+        })
+        return { ok: true, message: 'Your profile has been updated.' }
       } catch (cause) {
+        if (cause instanceof ApiError && cause.status === 412) {
+          void loadProfile()
+          return {
+            ok: false,
+            message:
+              'Your profile was updated elsewhere. We refreshed your latest details — please review and save again.',
+          }
+        }
         return {
           ok: false,
           message: extractErrorMessage(cause, 'Unable to update your profile. Please try again.'),
@@ -526,8 +642,60 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
+    [api, applySession, loadProfile],
+  )
+
+  const uploadAvatar = useCallback(
+    async (file: File): Promise<AuthActionResult> => {
+      const current = sessionRef.current
+      if (!current) {
+        return { ok: false, message: 'Sign in before uploading a profile photo.' }
+      }
+      setIsLoading(true)
+      try {
+        const updatedProfile = await api.uploadAvatar(current.token, file)
+        const latest = sessionRef.current ?? current
+        applySession({
+          ...latest,
+          user: mergeProfileIntoUser(latest.user, updatedProfile),
+        })
+        return { ok: true, message: 'Profile photo updated.' }
+      } catch (cause) {
+        return {
+          ok: false,
+          message: extractErrorMessage(cause, 'Unable to upload profile photo. Please try again.'),
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    },
     [api, applySession],
   )
+
+  const removeAvatar = useCallback(async (): Promise<AuthActionResult> => {
+    const current = sessionRef.current
+    if (!current) {
+      return { ok: false, message: 'Sign in before removing your profile photo.' }
+    }
+    setIsLoading(true)
+    try {
+      await api.deleteAvatar(current.token)
+      const latest = sessionRef.current ?? current
+      applySession({
+        ...latest,
+        user: { ...latest.user, avatarUrl: undefined },
+      })
+      void loadProfile()
+      return { ok: true, message: 'Profile photo removed.' }
+    } catch (cause) {
+      return {
+        ok: false,
+        message: extractErrorMessage(cause, 'Unable to remove profile photo. Please try again.'),
+      }
+    } finally {
+      setIsLoading(false)
+    }
+  }, [api, applySession, loadProfile])
 
   const changePassword = useCallback(
     async (input: PasswordChangeInput): Promise<AuthActionResult> => {
@@ -546,17 +714,26 @@ export function AuthProvider({
           newPassword: input.newPassword,
         })
         const latest = sessionRef.current ?? current
-        const updatedUser: User = {
-          ...latest.user,
-          passwordChangeRequired: false,
-          passwordUpdatedAt: response.passwordUpdatedAt ?? new Date().toISOString(),
+        const nextSession: AuthSession = {
+          ...latest,
+          user: {
+            ...latest.user,
+            passwordChangeRequired: false,
+            passwordUpdatedAt: new Date().toISOString(),
+          },
         }
-        applySession({ ...latest, user: updatedUser })
+        applySession(nextSession)
+        // Hydrate full account details now that passwordChangeRequired has been cleared.
+        void hydrateAccountDetails(nextSession)
+
+        const revoked = response?.revokedSessions ?? 0
+        const suffix =
+          revoked > 0
+            ? ` ${revoked} other active ${revoked === 1 ? 'session was' : 'sessions were'} signed out.`
+            : ''
         return {
           ok: true,
-          message:
-            response.message ||
-            'Password updated successfully. Use your new password on next sign-in.',
+          message: `Password updated successfully.${suffix}`,
         }
       } catch (cause) {
         return {
@@ -567,8 +744,79 @@ export function AuthProvider({
         setIsLoading(false)
       }
     },
-    [api, applySession],
+    [api, applySession, hydrateAccountDetails],
   )
+
+  const requestEmailChange = useCallback(
+    async (input: ChangeEmailPayload): Promise<EmailChangeActionResult> => {
+      const current = sessionRef.current
+      if (!current) {
+        return { ok: false, message: 'Sign in before changing your email address.' }
+      }
+
+      const trimmedEmail = input.newEmail.trim().toLowerCase()
+      if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        return { ok: false, message: 'Enter a valid new email address.' }
+      }
+      if (!input.currentPassword) {
+        return { ok: false, message: 'Enter your current password to confirm this change.' }
+      }
+
+      setIsLoading(true)
+      try {
+        const data = await api.requestEmailChange(current.token, {
+          newEmail: trimmedEmail,
+          currentPassword: input.currentPassword,
+        })
+        return {
+          ok: true,
+          message: `Confirmation link sent to ${data.pendingEmail}. Open the link within 24 hours to finish updating your email.`,
+          pendingEmail: data.pendingEmail,
+          expiresAt: data.expiresAt,
+          resendAvailableAt: data.resendAvailableAt,
+        }
+      } catch (cause) {
+        const apiErr = cause instanceof ApiError ? cause : null
+        return {
+          ok: false,
+          message: extractErrorMessage(cause, 'Unable to start email change. Please try again.'),
+          retryAfterSeconds: apiErr?.details?.retryAfterSeconds,
+          code: apiErr?.code,
+        }
+      } finally {
+        setIsLoading(false)
+      }
+    },
+    [api],
+  )
+
+  const resendEmailChange = useCallback(async (): Promise<EmailChangeActionResult> => {
+    const current = sessionRef.current
+    if (!current) {
+      return { ok: false, message: 'Sign in before resending the email confirmation link.' }
+    }
+    setIsLoading(true)
+    try {
+      const data = await api.requestEmailVerification(current.token)
+      return {
+        ok: true,
+        message: `A new confirmation link was sent to ${data.pendingEmail}.`,
+        pendingEmail: data.pendingEmail,
+        expiresAt: data.expiresAt,
+        resendAvailableAt: data.resendAvailableAt,
+      }
+    } catch (cause) {
+      const apiErr = cause instanceof ApiError ? cause : null
+      return {
+        ok: false,
+        message: extractErrorMessage(cause, 'Unable to resend confirmation link right now.'),
+        retryAfterSeconds: apiErr?.details?.retryAfterSeconds,
+        code: apiErr?.code,
+      }
+    } finally {
+      setIsLoading(false)
+    }
+  }, [api])
 
   return (
     <AuthContext.Provider
@@ -586,8 +834,13 @@ export function AuthProvider({
         cancelAuthChallenge,
         logout,
         setActiveTenant,
+        loadProfile,
         updateProfile,
+        uploadAvatar,
+        removeAvatar,
         changePassword,
+        requestEmailChange,
+        resendEmailChange,
         refreshSession,
       }}
     >
