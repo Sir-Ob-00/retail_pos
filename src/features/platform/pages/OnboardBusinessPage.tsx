@@ -1,10 +1,30 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type { SubscriptionPlanId } from '../../../app/context/workspaceDataDef'
+import { useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
+import { useAuth } from '../../auth/context/useAuth'
+import {
+  generateBusinessIdempotencyKey,
+  onboardBusiness,
+  type OnboardBusinessResponse,
+} from '../api/platformBusinessesApi'
+import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
-import { formatMoney } from '../../sales/data/mockSales'
+
+const TIMEZONE_OPTIONS = [
+  'Africa/Accra',
+  'Africa/Lagos',
+  'Africa/Nairobi',
+  'Africa/Johannesburg',
+  'Europe/London',
+  'UTC',
+]
+
+const PLAN_PRESETS = [
+  { code: 'trial', label: 'Trial (Default)' },
+  { code: 'starter', label: 'Starter' },
+  { code: 'growth', label: 'Growth' },
+  { code: 'enterprise', label: 'Enterprise' },
+]
 
 function companyInitials(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -16,82 +36,350 @@ function companyInitials(name: string) {
     .toUpperCase()
 }
 
-export function OnboardBusinessPage() {
-  const navigate = useNavigate()
-  const { plans, onboardPlatformBusiness } = useWorkspaceData()
+function generateTemporaryPassword(): string {
+  const lower = 'abcdefghjkmnpqrstuvwxyz'
+  const upper = 'ABCDEFGHJKMNPQRSTUVWXYZ'
+  const digits = '23456789'
+  const symbols = '!@#$%^&*'
+  const all = lower + upper + digits + symbols
 
-  const [name, setName] = useState('')
-  const [slug, setSlug] = useState('')
-  const [slugEdited, setSlugEdited] = useState(false)
-  const [industry, setIndustry] = useState('Electronics & IT')
-  const [country, setCountry] = useState('Ghana')
-  const [currency, setCurrency] = useState('GHS')
-  const [ownerName, setOwnerName] = useState('')
+  const pick = (pool: string) => {
+    const array = new Uint32Array(1)
+    crypto.getRandomValues(array)
+    return pool[array[0] % pool.length]
+  }
+
+  const chars = [pick(lower), pick(upper), pick(digits), pick(symbols)]
+  for (let i = 0; i < 10; i += 1) {
+    chars.push(pick(all))
+  }
+
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const array = new Uint32Array(1)
+    crypto.getRandomValues(array)
+    const j = array[0] % (i + 1)
+    ;[chars[i], chars[j]] = [chars[j], chars[i]]
+  }
+  return chars.join('')
+}
+
+function checkPasswordPolicy(value: string) {
+  return {
+    length: value.length >= 8 && value.length <= 72,
+    lower: /[a-z]/.test(value),
+    upper: /[A-Z]/.test(value),
+    digit: /\d/.test(value),
+    symbol: /[^A-Za-z0-9]/.test(value),
+  }
+}
+
+function formatDate(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)
+}
+
+export function OnboardBusinessPage() {
+  const { session } = useAuth()
+
+  // 1. Business fields
+  const [businessName, setBusinessName] = useState('')
+  const [legalName, setLegalName] = useState('')
+  const [businessPhone, setBusinessPhone] = useState('')
+  const [businessAddress, setBusinessAddress] = useState('')
+  const [businessCity, setBusinessCity] = useState('Accra')
+  const [businessCountry, setBusinessCountry] = useState('Ghana')
+
+  // 2. Head-office branch fields
+  const [branchName, setBranchName] = useState('')
+  const [branchCode, setBranchCode] = useState('MAIN')
+  const [branchAddress, setBranchAddress] = useState('')
+  const [branchCity, setBranchCity] = useState('Accra')
+  const [timezone, setTimezone] = useState('Africa/Accra')
+
+  // 3. Owner fields
+  const [ownerFullName, setOwnerFullName] = useState('')
   const [ownerEmail, setOwnerEmail] = useState('')
   const [ownerPhone, setOwnerPhone] = useState('')
-  const [hqBranchName, setHqBranchName] = useState('')
-  const [hqBranchCode, setHqBranchCode] = useState('HQ-01')
-  const [hqCity, setHqCity] = useState('Accra')
-  const [planId, setPlanId] = useState<SubscriptionPlanId>('growth')
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly')
-  const [trialDays, setTrialDays] = useState(14)
-  const [status, setStatus] = useState<'Trial' | 'Active'>('Trial')
+  const [ownerPassword, setOwnerPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(true)
+
+  // 4. Trial subscription fields
+  const [planCode, setPlanCode] = useState('trial')
+  const [trialDays, setTrialDays] = useState('30')
+
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [copiedPassword, setCopiedPassword] = useState(false)
+  const [createdResult, setCreatedResult] = useState<{
+    response: OnboardBusinessResponse
+    temporaryPassword: string
+  } | null>(null)
 
-  const selectedPlan = plans.find((p) => p.id === planId) || plans[1]
-  const effectiveMonthly =
-    billingCycle === 'annual'
-      ? Math.round(selectedPlan.monthlyPrice * 0.85)
-      : selectedPlan.monthlyPrice
-  const dueToday =
-    status === 'Trial'
-      ? 0
-      : billingCycle === 'annual'
-        ? Math.round(selectedPlan.monthlyPrice * 0.85 * 12)
-        : selectedPlan.monthlyPrice
+  // Stable Idempotency-Key per onboarding attempt (reused on retries of the same payload).
+  const idempotencyKeyRef = useRef<string>(generateBusinessIdempotencyKey())
 
-  const step1Done = Boolean(name.trim() && country.trim())
-  const step2Done = Boolean(ownerName.trim() && ownerEmail.trim() && hqBranchName.trim())
-  const step3Done = Boolean(selectedPlan)
-  const completedRequired = [name, ownerName, ownerEmail, hqBranchName].filter((v) => v.trim()).length
+  const policy = checkPasswordPolicy(ownerPassword)
+  const isPasswordValid =
+    policy.length && policy.lower && policy.upper && policy.digit && policy.symbol
 
-  const handleNameChange = (val: string) => {
-    setName(val)
-    if (!slugEdited) {
-      setSlug(
-        val
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, ''),
-      )
+  const parsedTrialDays = trialDays.trim() ? Number(trialDays) : undefined
+  const isTrialDaysValid =
+    parsedTrialDays === undefined ||
+    (Number.isInteger(parsedTrialDays) && parsedTrialDays >= 1 && parsedTrialDays <= 365)
+
+  const step1Done = Boolean(businessName.trim())
+  const step2Done = Boolean(
+    ownerFullName.trim() && ownerEmail.trim() && isPasswordValid && branchName.trim(),
+  )
+  const step3Done = Boolean(planCode.trim() && isTrialDaysValid)
+  const completedRequired = [
+    businessName.trim(),
+    branchName.trim(),
+    ownerFullName.trim(),
+    ownerEmail.trim(),
+    isPasswordValid ? 'ok' : '',
+  ].filter(Boolean).length
+
+  const handleCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedPassword(true)
+      window.setTimeout(() => setCopiedPassword(false), 2000)
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
     }
   }
 
-  const handleSubmit = (e: FormEvent) => {
+  const resetFormForNextBusiness = () => {
+    idempotencyKeyRef.current = generateBusinessIdempotencyKey()
+    setCreatedResult(null)
+    setBusinessName('')
+    setLegalName('')
+    setBusinessPhone('')
+    setBusinessAddress('')
+    setBusinessCity('Accra')
+    setBusinessCountry('Ghana')
+    setBranchName('')
+    setBranchCode('MAIN')
+    setBranchAddress('')
+    setBranchCity('Accra')
+    setTimezone('Africa/Accra')
+    setOwnerFullName('')
+    setOwnerEmail('')
+    setOwnerPhone('')
+    setOwnerPassword('')
+    setPlanCode('trial')
+    setTrialDays('30')
+    setError(null)
+    setFieldErrors({})
+  }
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
-    if (!name.trim() || !ownerName.trim() || !ownerEmail.trim() || !hqBranchName.trim()) {
-      setError('Complete all required company, owner, and main shop fields.')
+    setFieldErrors({})
+
+    const nextFieldErrors: Record<string, string> = {}
+    if (!businessName.trim() || businessName.trim().length > 120) {
+      nextFieldErrors['business.name'] = 'Business name must be between 1 and 120 characters.'
+    }
+    if (!branchName.trim() || branchName.trim().length > 120) {
+      nextFieldErrors['branch.name'] = 'Head-office branch name must be 1–120 characters.'
+    }
+    if (branchCode.trim() && !/^[A-Za-z0-9-]{1,20}$/.test(branchCode.trim())) {
+      nextFieldErrors['branch.code'] = 'Use up to 20 letters, digits, or hyphens (e.g. MAIN).'
+    }
+    if (!ownerFullName.trim()) {
+      nextFieldErrors['owner.fullName'] = 'Enter the owner full name.'
+    }
+    if (!ownerEmail.trim()) {
+      nextFieldErrors['owner.email'] = 'Enter a valid owner sign-in email.'
+    }
+    if (!isPasswordValid) {
+      nextFieldErrors['owner.password'] =
+        'Password must be 8–72 characters with lowercase, uppercase, a number, and a symbol.'
+    }
+    if (!isTrialDaysValid) {
+      nextFieldErrors.trialDays = 'Trial length must be a whole number between 1 and 365 days.'
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors)
+      setError('Please fix the highlighted fields before onboarding this business.')
       return
     }
 
-    const created = onboardPlatformBusiness({
-      name,
-      slug: slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      ownerName,
-      ownerEmail,
-      country,
-      currency,
-      planId,
-      billingCycle,
-      trialDays,
-      status,
-      hqBranchName,
-      hqBranchCode,
-      hqCity,
-    })
+    const token = session?.token
+    if (!token) {
+      setError('Your session expired. Please sign in again.')
+      return
+    }
 
-    navigate(`/platform/businesses/${created.id}`)
+    setIsSubmitting(true)
+    try {
+      const response = await onboardBusiness(
+        token,
+        {
+          business: {
+            name: businessName,
+            legalName,
+            phone: businessPhone,
+            address: businessAddress,
+            city: businessCity,
+            country: businessCountry,
+          },
+          branch: {
+            name: branchName,
+            code: branchCode,
+            address: branchAddress,
+            city: branchCity,
+            timezone,
+          },
+          owner: {
+            fullName: ownerFullName,
+            email: ownerEmail,
+            phone: ownerPhone,
+            password: ownerPassword,
+          },
+          planCode: planCode.trim() || 'trial',
+          trialDays: parsedTrialDays,
+        },
+        idempotencyKeyRef.current,
+      )
+
+      setCreatedResult({
+        response,
+        temporaryPassword: ownerPassword,
+      })
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'IDEMPOTENCY_CONFLICT') {
+          // Body changed vs previous attempt with this key — rotate key so next click succeeds.
+          idempotencyKeyRef.current = generateBusinessIdempotencyKey()
+        } else if (err.code === 'EMAIL_UNAVAILABLE' || err.code === 'ACCOUNT_UNAVAILABLE') {
+          setFieldErrors({ 'owner.email': err.message })
+        } else if (err.code === 'PLAN_UNAVAILABLE') {
+          setFieldErrors({ planCode: err.message })
+        } else if (err.code === 'VALIDATION_ERROR' && Array.isArray(err.details?.fields)) {
+          const mapped: Record<string, string> = {}
+          for (const field of err.details.fields) {
+            if (field.path) mapped[field.path] = field.message
+          }
+          setFieldErrors(mapped)
+        }
+      }
+      setError(extractErrorMessage(err, 'Could not onboard the business. Please try again.'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  if (createdResult) {
+    const { response, temporaryPassword } = createdResult
+    return (
+      <div className="max-w-2xl space-y-5 pb-12">
+        <Alert variant="success" className="text-sm">
+          Business <strong>{response.business.name}</strong> and head-office branch{' '}
+          <strong>{response.branch.name}</strong> ({response.branch.code}) are live.
+        </Alert>
+
+        <section className="rounded-2xl border border-divider bg-surface p-6 space-y-5">
+          <div>
+            <h1 className="font-heading text-lg font-bold text-ink">
+              {response.owner.accountCreated
+                ? 'Hand Over Owner Credentials'
+                : 'Existing Owner Linked to Business'}
+            </h1>
+            <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+              {response.owner.accountCreated ? (
+                <>
+                  A new owner account was created for <strong>{response.owner.email}</strong>.
+                  RetailPOS emailed an account-created notice <strong>without</strong> the password.
+                  Share the temporary password below securely — on first sign-in they will enter an
+                  emailed 6-digit code and choose their own password.
+                </>
+              ) : (
+                <>
+                  <strong>{response.owner.email}</strong> already had an active RetailPOS account.
+                  They have been attached as the business owner and keep their existing password
+                  (the temporary password entered was ignored).
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-divider bg-app/60 p-4 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Business</span>
+              <span className="font-semibold text-ink">
+                {response.business.name}{' '}
+                <span className="font-mono text-[11px] text-ink-muted">
+                  ({response.business.id})
+                </span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Head-Office Branch</span>
+              <span className="font-semibold text-ink">
+                {response.branch.name} ({response.branch.code})
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Subscription</span>
+              <span className="font-semibold text-ink capitalize">
+                {response.subscription.plan} · {response.subscription.status} (ends{' '}
+                {formatDate(response.subscription.trialEndsAt)})
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-divider/60">
+              <span className="text-ink-muted">Owner Sign-In Email</span>
+              <span className="font-mono font-semibold text-ink">{response.owner.email}</span>
+            </div>
+
+            {response.owner.accountCreated && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-ink-muted">Temporary Password</span>
+                <div className="flex items-center gap-2">
+                  <code className="rounded-md bg-surface border border-divider px-2.5 py-1 font-mono text-xs font-bold text-ink">
+                    {temporaryPassword}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopy(temporaryPassword)}
+                    className="inline-flex h-7 items-center rounded-lg border border-divider bg-surface px-2.5 text-[11px] font-semibold text-ink hover:bg-app transition cursor-pointer"
+                  >
+                    {copiedPassword ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Link
+              to="/platform/companies"
+              className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
+            >
+              <CheckCircleIcon className="h-4 w-4" />
+              <span>Done — Back to Companies</span>
+            </Link>
+            <button
+              type="button"
+              onClick={resetFormForNextBusiness}
+              className="inline-flex h-9.5 items-center justify-center rounded-lg border border-divider bg-surface px-4 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
+            >
+              Onboard Another Business
+            </button>
+          </div>
+        </section>
+      </div>
+    )
   }
 
   return (
@@ -111,14 +399,15 @@ export function OnboardBusinessPage() {
               Onboard Company
             </h1>
             <p className="text-xs text-ink-muted mt-0.5">
-              Set up a new business workspace, owner account, main shop, and subscription plan
+              Create a business, its head-office branch, owner membership, and trial subscription in
+              one step
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-divider bg-surface px-3 py-1 text-xs font-semibold text-ink-muted tabular-nums">
-            Required fields: <strong className="text-ink">{completedRequired} / 4</strong>
+            Required fields: <strong className="text-ink">{completedRequired} / 5</strong>
           </span>
         </div>
       </div>
@@ -126,9 +415,9 @@ export function OnboardBusinessPage() {
       {/* Horizontal 3-Step Progress Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {[
-          { num: 1, title: 'Company Profile', desc: 'Business identity & region', done: step1Done },
-          { num: 2, title: 'Owner & Main Shop', desc: 'Admin login & first branch', done: step2Done },
-          { num: 3, title: 'Plan & Billing', desc: 'Limits, cycle & trial setup', done: step3Done },
+          { num: 1, title: 'Business Profile', desc: 'Trading name, legal & contact info', done: step1Done },
+          { num: 2, title: 'Owner & Head Office', desc: 'Owner login & first branch', done: step2Done },
+          { num: 3, title: 'Trial Subscription', desc: 'Plan code & trial duration', done: step3Done },
         ].map((step) => (
           <div
             key={step.num}
@@ -160,117 +449,132 @@ export function OnboardBusinessPage() {
       {/* Full-Width 12-Column Workspace Form */}
       <form onSubmit={handleSubmit} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8 space-y-5">
-          {/* 1. Company Profile */}
+          {/* 1. Business Profile */}
           <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
             <div className="border-b border-divider/70 pb-3">
               <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                1. Company Profile
+                1. Business Profile
               </h2>
               <p className="text-xs text-ink-muted mt-0.5">
-                Core business details and workspace URL
+                Core company details (currency defaults to GHS; timezone follows the head-office
+                branch)
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label htmlFor="biz-name" className="text-xs font-semibold text-ink">
-                  Company Name *
+                  Business Name *
                 </label>
                 <input
                   id="biz-name"
                   type="text"
                   required
-                  value={name}
-                  onChange={(e) => handleNameChange(e.target.value)}
-                  placeholder="e.g. Horizon Tech Retail Ltd"
+                  maxLength={120}
+                  value={businessName}
+                  onChange={(e) => setBusinessName(e.target.value)}
+                  placeholder="e.g. Ama Mart"
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                 />
+                {fieldErrors['business.name'] && (
+                  <p className="text-xs text-rose-700">{fieldErrors['business.name']}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="biz-industry" className="text-xs font-semibold text-ink">
-                  Business Category
+                <label htmlFor="biz-legal" className="text-xs font-semibold text-ink">
+                  Legal Name <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
-                <select
-                  id="biz-industry"
-                  value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-                >
-                  <option value="Electronics & IT">Electronics &amp; IT</option>
-                  <option value="Supermarket & Grocery">Supermarket &amp; Grocery</option>
-                  <option value="Fashion & Apparel">Fashion &amp; Apparel</option>
-                  <option value="Pharmacy & Health">Pharmacy &amp; Health</option>
-                  <option value="Hardware & Supplies">Hardware &amp; Supplies</option>
-                  <option value="General Retail">General Retail</option>
-                </select>
+                <input
+                  id="biz-legal"
+                  type="text"
+                  maxLength={160}
+                  value={legalName}
+                  onChange={(e) => setLegalName(e.target.value)}
+                  placeholder="e.g. Ama Mart Ltd"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
+                />
+                {fieldErrors['business.legalName'] && (
+                  <p className="text-xs text-rose-700">{fieldErrors['business.legalName']}</p>
+                )}
               </div>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <label htmlFor="biz-slug" className="text-xs font-semibold text-ink">
-                  Workspace URL
+                <label htmlFor="biz-phone" className="text-xs font-semibold text-ink">
+                  Business Phone <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
-                <div className="flex h-10 w-full items-center rounded-lg border border-divider bg-surface overflow-hidden focus-within:border-primary">
-                  <span className="px-2.5 bg-app/80 h-full inline-flex items-center text-[11px] font-medium text-ink-muted border-r border-divider shrink-0">
-                    pos.app/
-                  </span>
-                  <input
-                    id="biz-slug"
-                    type="text"
-                    value={slug}
-                    onChange={(e) => {
-                      setSlugEdited(true)
-                      setSlug(e.target.value)
-                    }}
-                    placeholder="horizon-tech"
-                    className="h-full w-full px-2.5 font-mono text-xs sm:text-sm text-ink focus:outline-none min-w-0"
-                  />
-                </div>
+                <input
+                  id="biz-phone"
+                  type="tel"
+                  value={businessPhone}
+                  onChange={(e) => setBusinessPhone(e.target.value)}
+                  placeholder="+233 30 123 4567"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
+                />
+                {fieldErrors['business.phone'] && (
+                  <p className="text-xs text-rose-700">{fieldErrors['business.phone']}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="biz-address" className="text-xs font-semibold text-ink">
+                  Street Address <span className="font-normal text-ink-muted">(optional)</span>
+                </label>
+                <input
+                  id="biz-address"
+                  type="text"
+                  maxLength={300}
+                  value={businessAddress}
+                  onChange={(e) => setBusinessAddress(e.target.value)}
+                  placeholder="12 Oxford St, Osu"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
+                />
+                {fieldErrors['business.address'] && (
+                  <p className="text-xs text-rose-700">{fieldErrors['business.address']}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="biz-city" className="text-xs font-semibold text-ink">
+                  City <span className="font-normal text-ink-muted">(optional)</span>
+                </label>
+                <input
+                  id="biz-city"
+                  type="text"
+                  maxLength={80}
+                  value={businessCity}
+                  onChange={(e) => setBusinessCity(e.target.value)}
+                  placeholder="Accra"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
+                />
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="biz-country" className="text-xs font-semibold text-ink">
-                  Country
+                  Country <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
                 <input
                   id="biz-country"
                   type="text"
-                  value={country}
-                  onChange={(e) => setCountry(e.target.value)}
+                  maxLength={80}
+                  value={businessCountry}
+                  onChange={(e) => setBusinessCountry(e.target.value)}
+                  placeholder="Ghana"
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                 />
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="biz-currency" className="text-xs font-semibold text-ink">
-                  Default Currency
-                </label>
-                <select
-                  id="biz-currency"
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-                >
-                  <option value="GHS">GHS — Ghana Cedi</option>
-                  <option value="USD">USD — US Dollar</option>
-                  <option value="NGN">NGN — Nigerian Naira</option>
-                  <option value="KES">KES — Kenyan Shilling</option>
-                  <option value="GBP">GBP — British Pound</option>
-                </select>
               </div>
             </div>
           </section>
 
-          {/* 2. Owner & Main Shop */}
+          {/* 2. Owner & Head-Office Branch */}
           <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-5">
             <div className="border-b border-divider/70 pb-3">
               <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                2. Owner &amp; Main Shop
+                2. Owner &amp; Head-Office Branch
               </h2>
               <p className="text-xs text-ink-muted mt-0.5">
-                Business owner credentials and initial headquarters branch
+                If the owner email already belongs to an active retail account, they keep their
+                existing password
               </p>
             </div>
 
@@ -280,6 +584,7 @@ export function OnboardBusinessPage() {
                 <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                   Business Owner
                 </p>
+
                 <div className="space-y-1.5">
                   <label htmlFor="owner-name" className="text-xs font-semibold text-ink">
                     Full Name *
@@ -288,16 +593,19 @@ export function OnboardBusinessPage() {
                     id="owner-name"
                     type="text"
                     required
-                    value={ownerName}
-                    onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder="e.g. Kofi Boateng"
+                    value={ownerFullName}
+                    onChange={(e) => setOwnerFullName(e.target.value)}
+                    placeholder="e.g. Ama Mensah"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                   />
+                  {fieldErrors['owner.fullName'] && (
+                    <p className="text-xs text-rose-700">{fieldErrors['owner.fullName']}</p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="owner-email" className="text-xs font-semibold text-ink">
-                    Work Email *
+                    Sign-In Email *
                   </label>
                   <input
                     id="owner-email"
@@ -305,355 +613,334 @@ export function OnboardBusinessPage() {
                     required
                     value={ownerEmail}
                     onChange={(e) => setOwnerEmail(e.target.value)}
-                    placeholder="owner@horizontech.example"
+                    placeholder="ama@example.com"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                   />
+                  {fieldErrors['owner.email'] && (
+                    <p className="text-xs text-rose-700">{fieldErrors['owner.email']}</p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="owner-phone" className="text-xs font-semibold text-ink">
-                    Phone Number
+                    Phone Number <span className="font-normal text-ink-muted">(optional)</span>
                   </label>
                   <input
                     id="owner-phone"
                     type="tel"
                     value={ownerPhone}
                     onChange={(e) => setOwnerPhone(e.target.value)}
-                    placeholder="e.g. +233 24 000 0000"
+                    placeholder="+233 20 123 4567"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                   />
                 </div>
+
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="owner-password" className="text-xs font-semibold text-ink">
+                      Initial Password *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOwnerPassword(generateTemporaryPassword())
+                        setShowPassword(true)
+                      }}
+                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Generate strong password
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="owner-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={ownerPassword}
+                      onChange={(e) => setOwnerPassword(e.target.value)}
+                      placeholder="Temp#Pass2026"
+                      autoComplete="new-password"
+                      className="h-10 flex-1 rounded-lg border border-divider bg-surface px-3 font-mono text-xs sm:text-sm text-ink focus:border-primary focus:outline-none min-w-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                  {fieldErrors['owner.password'] && (
+                    <p className="text-xs text-rose-700">{fieldErrors['owner.password']}</p>
+                  )}
+                  <div className="grid grid-cols-2 gap-1 pt-1 text-[11px]">
+                    {[
+                      { ok: policy.length, label: '8–72 chars' },
+                      { ok: policy.lower, label: 'Lowercase' },
+                      { ok: policy.upper, label: 'Uppercase' },
+                      { ok: policy.digit, label: 'Number' },
+                      { ok: policy.symbol, label: 'Symbol' },
+                    ].map((rule) => (
+                      <span
+                        key={rule.label}
+                        className={`flex items-center gap-1 ${
+                          rule.ok ? 'text-emerald-700 font-semibold' : 'text-ink-muted'
+                        }`}
+                      >
+                        <CheckCircleIcon
+                          className={`h-3 w-3 shrink-0 ${
+                            rule.ok ? 'text-emerald-600' : 'text-divider'
+                          }`}
+                        />
+                        {rule.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              {/* Right sub-column: Main Shop */}
+              {/* Right sub-column: Head-Office Branch */}
               <div className="space-y-3.5 md:border-l md:border-divider/70 md:pl-6">
                 <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                  Main Shop (HQ)
+                  Head-Office Branch
                 </p>
+
                 <div className="space-y-1.5">
                   <label htmlFor="hq-name" className="text-xs font-semibold text-ink">
-                    Shop Name *
+                    Branch Name *
                   </label>
                   <input
                     id="hq-name"
                     type="text"
                     required
-                    value={hqBranchName}
-                    onChange={(e) => setHqBranchName(e.target.value)}
-                    placeholder="e.g. Accra Central Flagship"
+                    maxLength={120}
+                    value={branchName}
+                    onChange={(e) => setBranchName(e.target.value)}
+                    placeholder="e.g. Osu Branch"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                   />
+                  {fieldErrors['branch.name'] && (
+                    <p className="text-xs text-rose-700">{fieldErrors['branch.name']}</p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
                   <label htmlFor="hq-code" className="text-xs font-semibold text-ink">
-                    Shop Code
+                    Branch Code <span className="font-normal text-ink-muted">(default MAIN)</span>
                   </label>
                   <input
                     id="hq-code"
                     type="text"
-                    value={hqBranchCode}
-                    onChange={(e) => setHqBranchCode(e.target.value.toUpperCase())}
-                    placeholder="HQ-01"
+                    maxLength={20}
+                    value={branchCode}
+                    onChange={(e) => setBranchCode(e.target.value.toUpperCase())}
+                    placeholder="MAIN"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 font-mono text-sm text-ink focus:border-primary focus:outline-none"
                   />
+                  {fieldErrors['branch.code'] && (
+                    <p className="text-xs text-rose-700">{fieldErrors['branch.code']}</p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="hq-city" className="text-xs font-semibold text-ink">
-                    City
+                  <label htmlFor="hq-address" className="text-xs font-semibold text-ink">
+                    Branch Address <span className="font-normal text-ink-muted">(optional)</span>
                   </label>
                   <input
-                    id="hq-city"
+                    id="hq-address"
                     type="text"
-                    value={hqCity}
-                    onChange={(e) => setHqCity(e.target.value)}
-                    placeholder="Accra"
+                    value={branchAddress}
+                    onChange={(e) => setBranchAddress(e.target.value)}
+                    placeholder="12 Oxford St, Osu"
                     className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="hq-city" className="text-xs font-semibold text-ink">
+                      City <span className="font-normal text-ink-muted">(optional)</span>
+                    </label>
+                    <input
+                      id="hq-city"
+                      type="text"
+                      value={branchCity}
+                      onChange={(e) => setBranchCity(e.target.value)}
+                      placeholder="Accra"
+                      className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink focus:border-primary focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="hq-timezone" className="text-xs font-semibold text-ink">
+                      Time Zone
+                    </label>
+                    <select
+                      id="hq-timezone"
+                      value={timezone}
+                      onChange={(e) => setTimezone(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
+                    >
+                      {TIMEZONE_OPTIONS.map((tz) => (
+                        <option key={tz} value={tz}>
+                          {tz}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* 3. Plan & Billing */}
-          <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-5">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-divider/70 pb-3">
-              <div>
-                <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-                  3. Plan &amp; Billing
-                </h2>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  Select a subscription tier and starting billing status
-                </p>
-              </div>
-
-              {/* Monthly / Annual Segmented Switch */}
-              <div className="inline-flex rounded-lg border border-divider bg-app/70 p-0.5 self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('monthly')}
-                  className={`h-8 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                    billingCycle === 'monthly'
-                      ? 'bg-surface text-ink shadow-2xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  Monthly
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('annual')}
-                  className={`h-8 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                    billingCycle === 'annual'
-                      ? 'bg-surface text-ink shadow-2xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  Annual (Save 15%)
-                </button>
-              </div>
+          {/* 3. Trial Subscription */}
+          <section className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
+            <div className="border-b border-divider/70 pb-3">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black">
+                3. Trial Subscription
+              </h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Choose a published plan that supports a trial and optionally override the trial
+                length (1–365 days)
+              </p>
             </div>
 
-            {/* 3 Plan Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-              {plans.map((p) => {
-                const active = planId === p.id
-                const displayPrice =
-                  billingCycle === 'annual' ? Math.round(p.monthlyPrice * 0.85) : p.monthlyPrice
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPlanId(p.id)}
-                    className={`rounded-xl border p-4 text-left transition cursor-pointer flex flex-col justify-between gap-3 ${
-                      active
-                        ? 'border-primary bg-selected/35 ring-2 ring-primary/15'
-                        : 'border-divider bg-surface hover:border-primary/40'
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-heading text-sm font-bold text-black">{p.name}</span>
-                        {active && (
-                          <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-on-primary">
-                            Selected
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-baseline gap-1">
-                        <span className="font-heading text-lg font-extrabold text-primary tabular-nums">
-                          {currency} {formatMoney(displayPrice)}
-                        </span>
-                        <span className="text-[11px] text-ink-muted">/mo</span>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-app/75 p-2 text-center text-[11px]">
-                        <div>
-                          <div className="font-bold text-ink tabular-nums">{p.maxShops}</div>
-                          <div className="text-[10px] text-ink-muted">Shops</div>
-                        </div>
-                        <div>
-                          <div className="font-bold text-ink tabular-nums">{p.maxTills}</div>
-                          <div className="text-[10px] text-ink-muted">Tills</div>
-                        </div>
-                        <div>
-                          <div className="font-bold text-ink tabular-nums">{p.maxStaff}</div>
-                          <div className="text-[10px] text-ink-muted">Staff</div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <ul className="space-y-1 text-[11px] text-ink-muted">
-                      {p.features.slice(0, 3).map((f) => (
-                        <li key={f} className="truncate">
-                          • {f}
-                        </li>
-                      ))}
-                    </ul>
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* Starting Status Selector Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setStatus('Trial')}
-                className={`rounded-xl border p-4 text-left transition cursor-pointer ${
-                  status === 'Trial'
-                    ? 'border-primary bg-selected/30 ring-1 ring-primary/20'
-                    : 'border-divider bg-surface hover:bg-app/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-bold text-ink">Start on Free Trial</span>
-                  <span className="text-xs font-bold text-emerald-700 tabular-nums">{currency} 0.00</span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label htmlFor="plan-code" className="text-xs font-semibold text-ink">
+                  Plan Code
+                </label>
+                <input
+                  id="plan-code"
+                  type="text"
+                  value={planCode}
+                  onChange={(e) => setPlanCode(e.target.value)}
+                  placeholder="trial"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 font-mono text-sm text-ink focus:border-primary focus:outline-none"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {PLAN_PRESETS.map((preset) => (
+                    <button
+                      key={preset.code}
+                      type="button"
+                      onClick={() => setPlanCode(preset.code)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition cursor-pointer ${
+                        planCode.trim().toLowerCase() === preset.code
+                          ? 'bg-selected/60 border-primary/40 text-primary'
+                          : 'bg-app/60 border-divider text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
-                <p className="text-xs text-ink-muted mt-1">
-                  Full access during trial period before billing begins
-                </p>
-                {status === 'Trial' && (
-                  <div
-                    className="mt-3 flex items-center gap-2"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {([14, 30] as const).map((days) => (
-                      <span
-                        key={days}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setTrialDays(days)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') setTrialDays(days)
-                        }}
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                          trialDays === days
-                            ? 'border-primary bg-primary text-on-primary'
-                            : 'border-divider bg-surface text-ink-muted hover:text-ink'
-                        }`}
-                      >
-                        {days} Days
-                      </span>
-                    ))}
-                  </div>
+                {fieldErrors.planCode && (
+                  <p className="text-xs text-rose-700">{fieldErrors.planCode}</p>
                 )}
-              </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setStatus('Active')}
-                className={`rounded-xl border p-4 text-left transition cursor-pointer ${
-                  status === 'Active'
-                    ? 'border-primary bg-selected/30 ring-1 ring-primary/20'
-                    : 'border-divider bg-surface hover:bg-app/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs sm:text-sm font-bold text-ink">Activate Paid Plan</span>
-                  <span className="text-xs font-bold text-primary tabular-nums">
-                    {currency}{' '}
-                    {formatMoney(
-                      billingCycle === 'annual'
-                        ? Math.round(selectedPlan.monthlyPrice * 0.85 * 12)
-                        : selectedPlan.monthlyPrice,
-                    )}
-                  </span>
+              <div className="space-y-2">
+                <label htmlFor="trial-days" className="text-xs font-semibold text-ink">
+                  Trial Length (Days, 1–365)
+                </label>
+                <input
+                  id="trial-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={trialDays}
+                  onChange={(e) => setTrialDays(e.target.value)}
+                  placeholder="30"
+                  className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink tabular-nums focus:border-primary focus:outline-none"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {['14', '30', '60', '90'].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() => setTrialDays(days)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition cursor-pointer ${
+                        trialDays === days
+                          ? 'bg-selected/60 border-primary/40 text-primary'
+                          : 'bg-app/60 border-divider text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {days} days
+                    </button>
+                  ))}
                 </div>
-                <p className="text-xs text-ink-muted mt-1">
-                  Activates immediately and records the first paid invoice
-                </p>
-              </button>
+                {fieldErrors.trialDays && (
+                  <p className="text-xs text-rose-700">{fieldErrors.trialDays}</p>
+                )}
+              </div>
             </div>
           </section>
         </div>
 
-        {/* Right: Sticky Executive Setup Summary */}
+        {/* Sticky Live Provisioning Summary */}
         <aside className="xl:col-span-4 rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-5 xl:sticky xl:top-20">
-          <div className="flex items-center gap-3 pb-4 border-b border-divider/70">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-app border border-divider font-heading text-sm font-bold text-ink">
-              {companyInitials(name)}
+          <div className="flex items-center gap-3 border-b border-divider/70 pb-4">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-selected text-primary font-heading text-sm font-bold">
+              {companyInitials(businessName)}
             </div>
             <div className="min-w-0">
-              <p className="font-heading text-sm sm:text-base font-bold text-black truncate">
-                {name.trim() || 'New Company'}
+              <p className="font-heading text-sm font-bold text-ink truncate">
+                {businessName.trim() || 'New Business'}
               </p>
-              <p className="text-xs text-ink-muted font-mono truncate">
-                pos.app/{slug || 'company-slug'}
+              <p className="text-xs text-ink-muted truncate">
+                {branchName.trim() || 'Head Office'} ({branchCode.trim() || 'MAIN'})
               </p>
             </div>
           </div>
 
-          <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Category</span>
-              <span className="font-semibold text-ink">{industry}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Region</span>
-              <span className="font-semibold text-ink">
-                {country || '—'} ({currency})
-              </span>
-            </div>
+          <div className="space-y-2 text-xs">
             <div className="flex justify-between gap-2">
               <span className="text-ink-muted">Owner</span>
-              <span className="font-semibold text-ink truncate">{ownerName.trim() || '—'}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Main Shop</span>
               <span className="font-semibold text-ink truncate">
-                {hqBranchName.trim() ? `${hqBranchName.trim()} (${hqBranchCode})` : '—'}
+                {ownerFullName.trim() || '—'}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Plan</span>
-              <span className="font-semibold text-ink">
-                {selectedPlan.name} ({billingCycle === 'annual' ? 'Annual' : 'Monthly'})
+              <span className="text-ink-muted">Owner Email</span>
+              <span className="font-semibold text-ink truncate">{ownerEmail.trim() || '—'}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-ink-muted">Location</span>
+              <span className="font-semibold text-ink truncate">
+                {[businessCity.trim(), businessCountry.trim()].filter(Boolean).join(', ') || '—'}
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-ink-muted">Limits</span>
+              <span className="text-ink-muted">Time Zone</span>
+              <span className="font-semibold text-ink">{timezone}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-ink-muted">Trial Plan</span>
+              <span className="font-mono font-semibold text-ink">
+                {planCode.trim() || 'trial'}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-ink-muted">Trial Period</span>
               <span className="font-semibold text-ink tabular-nums">
-                {selectedPlan.maxShops} shops · {selectedPlan.maxTills} tills · {selectedPlan.maxStaff} staff
+                {parsedTrialDays ? `${parsedTrialDays} days` : 'Plan default'}
               </span>
             </div>
           </div>
 
-          {/* What Will Be Created */}
-          <div className="rounded-lg bg-app/70 p-3.5 space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-              Included Setup
-            </p>
-            <ul className="space-y-1.5 text-xs text-ink">
-              <li className="flex items-center gap-2">
-                <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>Dedicated company workspace</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>Owner login added to Platform Users</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>HQ shop &amp; first POS terminal ready</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <CheckCircleIcon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                <span>
-                  {status === 'Trial'
-                    ? `${trialDays}-day free trial timer started`
-                    : 'Paid subscription invoice generated'}
-                </span>
-              </li>
-            </ul>
+          <div className="rounded-lg bg-app/70 p-3.5 text-[11px] text-ink-muted leading-relaxed">
+            This request sends a unique <code className="font-mono text-ink">Idempotency-Key</code>{' '}
+            so accidental double-clicks or retries will never create duplicate businesses.
           </div>
 
-          {/* Total Block */}
-          <div className="space-y-1.5 pt-3 border-t border-divider/70">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-ink-muted">Monthly Fee</span>
-              <span className="font-semibold text-ink tabular-nums">
-                {currency} {formatMoney(status === 'Trial' ? 0 : effectiveMonthly)}/mo
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-sm pt-1">
-              <span className="font-bold text-black">Due Today</span>
-              <span className="font-heading text-lg font-extrabold text-primary tabular-nums">
-                {currency} {formatMoney(dueToday)}
-              </span>
-            </div>
-          </div>
-
-          {/* Submit Actions */}
           <div className="flex flex-col gap-2 pt-1">
             <button
               type="submit"
-              className="inline-flex h-10.5 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+              disabled={isSubmitting}
+              className="inline-flex h-10.5 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer disabled:opacity-50"
             >
               <CheckCircleIcon className="h-4 w-4" />
-              <span>Create Company</span>
+              <span>{isSubmitting ? 'Onboarding Business...' : 'Onboard Business'}</span>
             </button>
             <Link
               to="/platform/companies"
