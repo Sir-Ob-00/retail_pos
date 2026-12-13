@@ -6,6 +6,7 @@ import { Link, useLocation } from 'react-router'
 import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { getVisibleUnreadCount } from '../../features/notifications/data/initialNotifications'
+import { useLiveUnreadCount } from '../../features/notifications/lib/useLiveUnreadCount'
 import BranchSwitcher from './BranchSwitcher'
 import BusinessSwitcher from './BusinessSwitcher'
 import UserMenu from './UserMenu'
@@ -23,12 +24,18 @@ export function DashboardHeader({ onToggleMobileSidebar }: DashboardHeaderProps)
   const notificationScope = isSuperAdmin ? 'platform' : 'merchant'
   const notificationsHref = isSuperAdmin ? '/platform/notifications' : '/notifications'
   const isNotificationsActive = location.pathname.replace(/\/$/, '') === notificationsHref
-  const unreadNotificationsCount = getVisibleUnreadCount(
-    notifications,
-    notificationScope,
-    role,
-    notificationSettings?.preferences ?? [],
+  const liveSuperAdminUnread = useLiveUnreadCount(
+    session?.token,
+    isSuperAdmin ? { kind: 'superadmin' } : null,
   )
+  const unreadNotificationsCount = isSuperAdmin
+    ? (liveSuperAdminUnread ?? 0)
+    : getVisibleUnreadCount(
+        notifications,
+        notificationScope,
+        role,
+        notificationSettings?.preferences ?? [],
+      )
   return (
     <header className="sticky top-0 z-30 flex h-14 sm:h-16 w-full items-center justify-between gap-2 border-b border-divider bg-surface px-3 sm:px-6 shadow-2xs">
       {/* Left: Mobile/Tablet Navigation Trigger & Active Store Context */}

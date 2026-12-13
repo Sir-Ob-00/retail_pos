@@ -14,6 +14,7 @@ import {
 } from '../../../shared/ui/icons'
 import type { ChangeEmailPayload } from '../api/authApi'
 import { BrowserPushCard } from '../../notifications/components/BrowserPushCard'
+import { ActiveSessionsCard } from '../components/ActiveSessionsCard'
 import { useAuth } from '../context/useAuth'
 import type { PasswordChangeInput, ProfileUpdateInput } from '../context/authContextDef'
 import { getPasswordStrength, getUserInitials, secondsUntil } from '../lib/passwordHelpers'
@@ -739,6 +740,9 @@ function ProfileContent({
 
           {/* Card 5: Browser Push Notifications */}
           <BrowserPushCard />
+
+          {/* Card 6: Active Sessions & Devices (GET/DELETE /auth/sessions, POST /auth/sessions/revoke-others) */}
+          <ActiveSessionsCard />
         </div>
 
         {/* Sticky Account Overview Sidebar (4 cols) */}

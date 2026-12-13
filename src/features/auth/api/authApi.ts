@@ -38,6 +38,8 @@ export const AUTH_ENDPOINTS = {
   pushSubscribe: '/me/push-subscriptions',
   pushUnsubscribe: '/me/push-subscriptions/unsubscribe',
   memberships: '/memberships',
+  sessions: '/auth/sessions',
+  sessionsRevokeOthers: '/auth/sessions/revoke-others',
 } as const
 
 export const ACCEPTED_TERMS_VERSION = '2026-12-01'
@@ -241,6 +243,27 @@ export interface PaginatedMembershipsResponse {
   hasMore: boolean
 }
 
+export interface ActiveSessionItem {
+  id: string
+  deviceLabel: string
+  ipAddress: string
+  rememberMe: boolean
+  createdAt: string
+  lastUsedAt: string
+  expiresAt: string
+  current: boolean
+}
+
+export interface PaginatedSessionsResponse {
+  items: ActiveSessionItem[]
+  nextCursor: string | null
+  hasMore: boolean
+}
+
+export interface RevokeOtherSessionsResponse {
+  revokedCount: number
+}
+
 export interface AuthApi {
   getCsrfToken: (forceRefresh?: boolean) => Promise<string>
   registerBusiness: (payload: RegisterBusinessRequest) => Promise<BackendChallengeResponse>
@@ -266,6 +289,12 @@ export interface AuthApi {
   getPushConfig: (token: string) => Promise<PushConfigResponse>
   subscribePush: (token: string, payload: PushSubscriptionPayload) => Promise<{ endpoint: string; createdAt: string }>
   unsubscribePush: (token: string, endpoint: string) => Promise<void>
+  listSessions?: (
+    token: string,
+    params?: { cursor?: string; limit?: number; signal?: AbortSignal },
+  ) => Promise<PaginatedSessionsResponse>
+  revokeOtherSessions?: (token: string, password: string) => Promise<RevokeOtherSessionsResponse>
+  revokeSession?: (token: string, sessionId: string) => Promise<void>
 }
 
 export function isMembershipUsable(membership: BusinessMembership): boolean {
@@ -867,6 +896,46 @@ export const authApi: AuthApi = {
       method: 'POST',
       token,
       body: { endpoint },
+    })
+  },
+
+  listSessions: async (token, params) => {
+    const query = new URLSearchParams()
+    if (params?.cursor) query.set('cursor', params.cursor)
+    if (params?.limit) query.set('limit', String(Math.min(100, Math.max(1, params.limit))))
+    const suffix = query.toString() ? `?${query.toString()}` : ''
+    const raw = await apiRequest<
+      ApiSuccessEnvelope<ActiveSessionItem[]> & {
+        meta?: { nextCursor?: string | null; hasMore?: boolean }
+      }
+    >(`${AUTH_ENDPOINTS.sessions}${suffix}`, {
+      method: 'GET',
+      token,
+      signal: params?.signal,
+    })
+    return {
+      items: unwrapEnvelope(raw),
+      nextCursor: raw?.meta?.nextCursor ?? null,
+      hasMore: Boolean(raw?.meta?.hasMore),
+    }
+  },
+
+  revokeOtherSessions: async (token, password) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<RevokeOtherSessionsResponse>>(
+      AUTH_ENDPOINTS.sessionsRevokeOthers,
+      {
+        method: 'POST',
+        token,
+        body: { password },
+      },
+    )
+    return unwrapEnvelope(raw)
+  },
+
+  revokeSession: async (token, sessionId) => {
+    await apiRequest<void>(`${AUTH_ENDPOINTS.sessions}/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      token,
     })
   },
 }

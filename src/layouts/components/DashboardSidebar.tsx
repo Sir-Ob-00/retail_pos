@@ -4,6 +4,7 @@ import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { canVisit, landingPath, ROLE_LABELS } from '../../features/auth/lib/permissions'
 import { getVisibleUnreadCount } from '../../features/notifications/data/initialNotifications'
+import { useLiveUnreadCount } from '../../features/notifications/lib/useLiveUnreadCount'
 import {
   ArrowRightLeftIcon,
   BarChart3Icon,
@@ -136,12 +137,11 @@ export function DashboardSidebar({
     (a) => a.status === 'Open' || a.status === 'Investigating',
   ).length
   const prefList = notificationSettings?.preferences ?? []
-  const unreadPlatformNotifications = getVisibleUnreadCount(
-    notifications,
-    'platform',
-    currentRole,
-    prefList,
+  const livePlatformUnread = useLiveUnreadCount(
+    session?.token,
+    currentRole === 'platform_operator' ? { kind: 'superadmin' } : null,
   )
+  const unreadPlatformNotifications = livePlatformUnread ?? 0
   const unreadMerchantNotifications = getVisibleUnreadCount(
     notifications,
     'merchant',
