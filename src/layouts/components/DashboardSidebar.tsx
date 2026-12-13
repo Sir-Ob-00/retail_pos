@@ -356,6 +356,11 @@ export function DashboardSidebar({
                 roles: ['business_owner', 'branch_manager', 'stockkeeper'],
               },
               {
+                name: 'Approvals',
+                href: '/approvals',
+                icon: <ShieldCheckIcon className="h-4.5 w-4.5 shrink-0" />,
+              },
+              {
                 name: 'Suppliers',
                 href: '/suppliers',
                 icon: <TruckSvg />,
