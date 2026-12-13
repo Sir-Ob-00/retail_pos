@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveProductDetailView } from '../components/LiveProductDetailView'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
@@ -43,6 +45,16 @@ function formatMovementTime(raw: string): string {
 }
 
 export function ProductDetailPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveProductDetailView />
+  }
+  return <LegacyProductDetailPage />
+}
+
+function LegacyProductDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { session } = useAuth()
