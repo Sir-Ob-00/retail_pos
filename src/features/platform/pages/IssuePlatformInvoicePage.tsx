@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useContext, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveIssueInvoiceView } from '../components/LiveIssueInvoiceView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { SubscriptionPlanId } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
@@ -7,6 +9,14 @@ import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 import { formatMoney } from '../../sales/data/mockSales'
 
 export function IssuePlatformInvoicePage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LiveIssueInvoiceView />
+  }
+  return <LegacyIssuePlatformInvoicePage />
+}
+
+function LegacyIssuePlatformInvoicePage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { platformBusinesses, plans, coupons, issuePlatformInvoice } = useWorkspaceData()

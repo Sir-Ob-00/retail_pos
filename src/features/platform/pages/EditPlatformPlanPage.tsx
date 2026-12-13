@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useContext, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveEditPlanView } from '../components/LiveEditPlanView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { SubscriptionPlanId } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
@@ -7,6 +9,14 @@ import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 import { formatMoney } from '../../sales/data/mockSales'
 
 export function EditPlatformPlanPage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LiveEditPlanView />
+  }
+  return <LegacyEditPlatformPlanPage />
+}
+
+function LegacyEditPlatformPlanPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const {

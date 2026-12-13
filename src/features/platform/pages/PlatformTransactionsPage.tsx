@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LivePlatformInvoicesView } from '../components/LivePlatformInvoicesView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { PlatformInvoiceStatus } from '../../../app/context/workspaceDataDef'
 import type {
@@ -32,6 +34,14 @@ const GATEWAY_FEE_PCT: Record<PlatformTxPaymentMethod, number> = {
 }
 
 export function PlatformTransactionsPage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LivePlatformInvoicesView />
+  }
+  return <LegacyPlatformTransactionsPage />
+}
+
+function LegacyPlatformTransactionsPage() {
   const {
     platformTransactions,
     platformInvoices,
