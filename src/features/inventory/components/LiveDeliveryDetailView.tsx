@@ -82,6 +82,7 @@ export function LiveDeliveryDetailView() {
       capabilities.includes('inventory.write') ||
       role === 'business_owner' ||
       role === 'branch_manager' ||
+      role === 'sales_person' ||
       role === 'stockkeeper' ||
       role === 'platform_operator')
 

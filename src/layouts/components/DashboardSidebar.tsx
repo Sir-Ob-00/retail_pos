@@ -365,7 +365,7 @@ export function DashboardSidebar({
                 name: 'Stock Counts',
                 href: '/inventory/counts',
                 icon: <ClipboardCheckSvg />,
-                roles: ['business_owner', 'branch_manager', 'stockkeeper'],
+                roles: ['business_owner', 'branch_manager', 'sales_person', 'stockkeeper'],
               },
               {
                 name: 'Approvals',
