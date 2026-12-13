@@ -27,6 +27,7 @@ import { expectedCash, roundCash } from '../../sales/context/shiftLedger'
 import { useSales } from '../../sales/context/useSales'
 import { formatMoney } from '../../sales/data/mockSales'
 import { BranchAndExpenseCharts } from '../components/BranchAndExpenseCharts'
+import { LiveReportsView } from '../components/LiveReportsView'
 import {
   ReportTablesSection,
   type ReportShiftRow,
@@ -45,7 +46,16 @@ type ReportPeriodOption = 'today' | 'yesterday' | '7days' | '30days' | 'month' |
 
 export function ReportsPage() {
   const { session } = useAuth()
-  return <ReportsWorkspace key={session?.activeBusiness.businessId} />
+  const hasLiveSession = Boolean(
+    session?.token &&
+      session.activeBusiness.businessId &&
+      session.activeBusiness.businessId !== 'unassigned',
+  )
+  return hasLiveSession ? (
+    <LiveReportsView key={session?.activeBusiness.businessId} />
+  ) : (
+    <ReportsWorkspace key={session?.activeBusiness.businessId} />
+  )
 }
 
 function ReportsWorkspace() {

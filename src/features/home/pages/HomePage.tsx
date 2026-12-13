@@ -23,14 +23,31 @@ import {
 import { useDemoReport } from '../../demo/context/useDemoReport'
 import { dateRange, downloadCsv } from '../../demo/lib/reporting'
 import { RoleWorkspace } from '../../demo/pages/RoleWorkspace'
+import { LiveHomeDashboardView } from '../components/LiveHomeDashboardView'
+import { LiveRoleWorkspaceView } from '../components/LiveRoleWorkspaceView'
 
 const DEFAULT_DASHBOARD_PRESET: DatePreset = '7days'
 
 export default function HomePage() {
   const { session } = useAuth()
   if (session?.activeBusiness.role === 'cashier') return <Navigate to="/pos" replace />
-  if (session && !can(session.activeBusiness.role, 'reports')) return <RoleWorkspace />
-  return <DashboardWorkspace key={session?.activeBusiness.businessId} />
+  const hasLiveSession = Boolean(
+    session?.token &&
+      session.activeBusiness.businessId &&
+      session.activeBusiness.businessId !== 'unassigned',
+  )
+  if (session && !can(session.activeBusiness.role, 'reports')) {
+    return hasLiveSession ? (
+      <LiveRoleWorkspaceView key={session.activeBusiness.businessId} />
+    ) : (
+      <RoleWorkspace />
+    )
+  }
+  return hasLiveSession ? (
+    <LiveHomeDashboardView key={session?.activeBusiness.businessId} />
+  ) : (
+    <DashboardWorkspace key={session?.activeBusiness.businessId} />
+  )
 }
 
 function DashboardWorkspace() {
