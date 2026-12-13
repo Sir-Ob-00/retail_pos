@@ -1,4 +1,7 @@
+import { useContext } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveDeliveryDetailView } from '../components/LiveDeliveryDetailView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { downloadCsvFile, escapeHtml, printHtmlDocument } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
@@ -15,6 +18,16 @@ import { useAuth } from '../../auth/context/useAuth'
 import { formatMoney } from '../../sales/data/mockSales'
 
 export function DeliveryDetailPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveDeliveryDetailView />
+  }
+  return <LegacyDeliveryDetailPage />
+}
+
+function LegacyDeliveryDetailPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
   const { session } = useAuth()

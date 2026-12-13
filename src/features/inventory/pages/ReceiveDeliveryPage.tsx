@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useContext, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveReceiveDeliveryView } from '../components/LiveReceiveDeliveryView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -22,6 +24,16 @@ interface LineDraft {
 }
 
 export function ReceiveDeliveryPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveReceiveDeliveryView />
+  }
+  return <LegacyReceiveDeliveryPage />
+}
+
+function LegacyReceiveDeliveryPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { session, user } = useAuth()

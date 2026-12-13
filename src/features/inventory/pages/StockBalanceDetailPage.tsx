@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveStockBalanceDetailView } from '../components/LiveStockBalanceDetailView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { StockMovementRow } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
@@ -48,6 +50,16 @@ function movementTypeTone(type: StockMovementRow['type']) {
 }
 
 export function StockBalanceDetailPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveStockBalanceDetailView />
+  }
+  return <LegacyStockBalanceDetailPage />
+}
+
+function LegacyStockBalanceDetailPage() {
   const { id } = useParams<{ id: string }>()
   const decodedId = id ? decodeURIComponent(id) : undefined
   const { session } = useAuth()
