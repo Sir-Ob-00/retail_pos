@@ -1,11 +1,21 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Link, useLocation } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LivePlatformPlansView } from '../components/LivePlatformPlansView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import { CheckCircleIcon, PlusIcon } from '../../../shared/ui/icons'
 import { formatMoney } from '../../sales/data/mockSales'
 
 export function PlatformPlansPage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LivePlatformPlansView />
+  }
+  return <LegacyPlatformPlansPage />
+}
+
+function LegacyPlatformPlansPage() {
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 

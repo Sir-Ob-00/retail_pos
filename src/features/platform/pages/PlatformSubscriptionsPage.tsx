@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LivePlatformSubscriptionsView } from '../components/LivePlatformSubscriptionsView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type {
   PlatformInvoice,
@@ -28,6 +30,14 @@ type CycleFilter = 'All' | 'monthly' | 'annual'
 type InvoiceSort = 'newest' | 'due_soon' | 'amount_desc'
 
 export function PlatformSubscriptionsPage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LivePlatformSubscriptionsView />
+  }
+  return <LegacyPlatformSubscriptionsPage />
+}
+
+function LegacyPlatformSubscriptionsPage() {
   const {
     platformBusinesses,
     platformInvoices,
