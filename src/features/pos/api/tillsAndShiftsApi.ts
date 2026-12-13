@@ -369,3 +369,170 @@ export async function reconcileShift(
   )
   return unwrapEnvelope(res)
 }
+
+// ── TILL ENROLMENT & SYNC REQUESTS (3) ──────────────────────────────────────
+
+export interface LiveTillEnrollmentCode {
+  tillId: string
+  enrollmentCode: string
+  expiresAt: string
+}
+
+export interface LiveTillSyncRequest {
+  requestId: string
+  deviceId: string
+  status: 'queued' | 'delivered' | 'acknowledged' | 'failed' | 'expired' | string
+  observed?: {
+    lastPushAt: string | null
+    lastAckedSequence: number | null
+    reportedQueueDepth: number | null
+    uploadedSinceRequest: boolean
+  }
+}
+
+export async function createTillEnrollmentCode(
+  token: string,
+  businessId: string,
+  tillId: string,
+): Promise<LiveTillEnrollmentCode> {
+  const res = await apiRequest<ApiSuccessEnvelope<LiveTillEnrollmentCode>>(
+    `/businesses/${encodeURIComponent(businessId)}/tills/${encodeURIComponent(tillId)}/enrollment-codes`,
+    { method: 'POST', token, body: {} },
+  )
+  return unwrapEnvelope(res)
+}
+
+export async function createTillSyncRequest(
+  token: string,
+  businessId: string,
+  tillId: string,
+  reason?: string,
+): Promise<LiveTillSyncRequest> {
+  const body = reason?.trim() ? { reason: reason.trim() } : {}
+  const res = await apiRequest<ApiSuccessEnvelope<LiveTillSyncRequest>>(
+    `/businesses/${encodeURIComponent(businessId)}/tills/${encodeURIComponent(tillId)}/sync-requests`,
+    { method: 'POST', token, body },
+  )
+  return unwrapEnvelope(res)
+}
+
+export async function getTillSyncRequest(
+  token: string,
+  businessId: string,
+  tillId: string,
+  requestId: string,
+  signal?: AbortSignal,
+): Promise<LiveTillSyncRequest> {
+  const res = await apiRequest<ApiSuccessEnvelope<LiveTillSyncRequest>>(
+    `/businesses/${encodeURIComponent(businessId)}/tills/${encodeURIComponent(tillId)}/sync-requests/${encodeURIComponent(requestId)}`,
+    { method: 'GET', token, signal },
+  )
+  return unwrapEnvelope(res)
+}
+
+// ── OFFLINE SELLING: SYNC EXCEPTIONS (3) ────────────────────────────────────
+
+export type SyncExceptionKind =
+  | 'sale_review'
+  | 'shift_review'
+  | 'negative_stock'
+  | 'event_conflict'
+  | string
+
+export type SyncExceptionStatus = 'open' | 'investigating' | 'accepted' | string
+
+export interface LiveSyncException {
+  id: string
+  branchId: string
+  deviceId: string
+  saleId: string | null
+  shiftId: string | null
+  kind: SyncExceptionKind
+  status: SyncExceptionStatus
+  findings: Record<string, unknown>
+  decisions: Array<{
+    decision: 'accept' | 'investigate' | string
+    reason: string
+    byUserId: string
+    at: string
+  }>
+  resolvedByUserId: string | null
+  resolvedAt: string | null
+  version: number
+  createdAt: string
+  event: {
+    eventId: string
+    sequence: number
+    type: string
+    outcome: string
+    occurredAt: string
+    receivedAt: string
+    payload?: Record<string, unknown>
+  } | null
+}
+
+export async function listSyncExceptions(
+  token: string,
+  businessId: string,
+  params: {
+    status?: SyncExceptionStatus
+    branchId?: string
+    kind?: SyncExceptionKind
+    cursor?: string | null
+    limit?: number
+    signal?: AbortSignal
+  } = {},
+): Promise<{ exceptions: LiveSyncException[]; nextCursor: string | null; hasMore: boolean }> {
+  const q = new URLSearchParams()
+  if (params.status) q.set('status', params.status)
+  if (params.branchId) q.set('branchId', params.branchId)
+  if (params.kind) q.set('kind', params.kind)
+  if (params.cursor) q.set('cursor', params.cursor)
+  if (params.limit) q.set('limit', String(params.limit))
+  const qs = q.toString()
+  const res = await apiRequest<CursorListEnvelope<LiveSyncException>>(
+    `/businesses/${encodeURIComponent(businessId)}/sync-exceptions${qs ? `?${qs}` : ''}`,
+    { method: 'GET', token, signal: params.signal },
+  )
+  return {
+    exceptions: Array.isArray(res?.data) ? res.data : [],
+    nextCursor: res?.meta?.nextCursor ?? null,
+    hasMore: Boolean(res?.meta?.hasMore),
+  }
+}
+
+export async function getSyncException(
+  token: string,
+  businessId: string,
+  exceptionId: string,
+  signal?: AbortSignal,
+): Promise<LiveSyncException> {
+  const res = await apiRequest<ApiSuccessEnvelope<LiveSyncException>>(
+    `/businesses/${encodeURIComponent(businessId)}/sync-exceptions/${encodeURIComponent(exceptionId)}`,
+    { method: 'GET', token, signal },
+  )
+  return unwrapEnvelope(res)
+}
+
+export async function resolveSyncException(
+  token: string,
+  businessId: string,
+  exceptionId: string,
+  payload: {
+    decision: 'accept' | 'investigate'
+    reason: string
+  },
+): Promise<LiveSyncException> {
+  const res = await apiRequest<ApiSuccessEnvelope<LiveSyncException>>(
+    `/businesses/${encodeURIComponent(businessId)}/sync-exceptions/${encodeURIComponent(exceptionId)}/resolve`,
+    {
+      method: 'POST',
+      token,
+      body: {
+        decision: payload.decision,
+        reason: payload.reason.trim(),
+      },
+    },
+  )
+  return unwrapEnvelope(res)
+}

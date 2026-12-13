@@ -2,16 +2,22 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useAuth } from '../../auth/context/useAuth'
 import {
   createTill,
+  createTillEnrollmentCode,
+  createTillSyncRequest,
   generatePosIdempotencyKey,
   getTill,
+  getTillSyncRequest,
   listTills,
   reauthorizeTill,
   renameTill,
   revokeTill,
   type LiveTill,
   type LiveTillDeviceType,
+  type LiveTillEnrollmentCode,
   type LiveTillStatus,
+  type LiveTillSyncRequest,
 } from '../api/tillsAndShiftsApi'
+import { LiveSyncExceptionsPanel } from './LiveSyncExceptionsPanel'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { EyeIcon, PlusIcon, XIcon } from '../../../shared/ui/icons'
@@ -46,6 +52,7 @@ export function LiveTillsView() {
       role === 'business_owner' ||
       role === 'platform_operator')
 
+  const [activeSection, setActiveSection] = useState<'tills' | 'exceptions'>('tills')
   const [branchId, setBranchId] = useState('')
   const [statusFilter, setStatusFilter] = useState<'' | LiveTillStatus>('')
   const [tills, setTills] = useState<LiveTill[]>([])
@@ -72,6 +79,10 @@ export function LiveTillsView() {
   const [modalMode, setModalMode] = useState<'inspect' | 'rename' | 'revoke' | 'reauthorize'>('inspect')
   const [modalBusy, setModalBusy] = useState(false)
   const [modalError, setModalError] = useState<string | null>(null)
+  const [enrollmentResult, setEnrollmentResult] = useState<LiveTillEnrollmentCode | null>(null)
+  const [syncReason, setSyncReason] = useState('')
+  const [syncStatus, setSyncStatus] = useState<LiveTillSyncRequest | null>(null)
+  const [syncBusy, setSyncBusy] = useState(false)
 
   useEffect(() => {
     if (!token || !businessId) return
@@ -151,12 +162,58 @@ export function LiveTillsView() {
     setModalError(null)
     setModalMode('inspect')
     setActionReason('')
+    setEnrollmentResult(null)
+    setSyncStatus(null)
+    setSyncReason('')
     try {
       const fresh = await getTill(token, businessId, tillId)
       setActiveTill(fresh)
       setRenameValue(fresh.name)
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to load till details.'))
+    }
+  }
+
+  const handleGenerateEnrollmentCode = async () => {
+    if (!activeTill || syncBusy) return
+    setSyncBusy(true)
+    setModalError(null)
+    try {
+      const code = await createTillEnrollmentCode(token, businessId, activeTill.id)
+      setEnrollmentResult(code)
+    } catch (err) {
+      setModalError(extractErrorMessage(err, 'Could not generate enrolment code.'))
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleRequestSync = async () => {
+    if (!activeTill || syncBusy) return
+    setSyncBusy(true)
+    setModalError(null)
+    try {
+      const req = await createTillSyncRequest(token, businessId, activeTill.id, syncReason)
+      setSyncStatus(req)
+      setSyncReason('')
+    } catch (err) {
+      setModalError(extractErrorMessage(err, 'Could not queue till sync request.'))
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleCheckSyncRequest = async () => {
+    if (!activeTill || !syncStatus || syncBusy) return
+    setSyncBusy(true)
+    setModalError(null)
+    try {
+      const fresh = await getTillSyncRequest(token, businessId, activeTill.id, syncStatus.requestId)
+      setSyncStatus(fresh)
+    } catch (err) {
+      setModalError(extractErrorMessage(err, 'Could not check sync request status.'))
+    } finally {
+      setSyncBusy(false)
     }
   }
 
@@ -247,6 +304,33 @@ export function LiveTillsView() {
         </div>
       </div>
 
+      {/* Section Switcher: Tills vs Offline Sync Exceptions */}
+      <div className="inline-flex rounded-xl border border-divider bg-app/60 p-1">
+        {(
+          [
+            { id: 'tills', label: 'Tills & Registers' },
+            { id: 'exceptions', label: 'Offline Sync Exceptions' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveSection(tab.id)}
+            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+              activeSection === tab.id
+                ? 'bg-surface text-ink font-bold shadow-2xs border border-divider/70'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeSection === 'exceptions' ? (
+        <LiveSyncExceptionsPanel />
+      ) : (
+        <>
       {notice && (
         <Alert variant="success" onDismiss={() => setNotice(null)}>
           {notice}
@@ -534,6 +618,98 @@ export function LiveTillsView() {
                   )}
                 </div>
 
+                {/* Offline Enrolment & Sync Controls */}
+                {activeTill.status === 'active' && (
+                  <div className="rounded-lg border border-divider bg-app/40 p-3.5 space-y-3 text-xs">
+                    <div className="font-semibold text-ink">Offline Device Enrolment & Sync</div>
+
+                    {canManageTills && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          disabled={syncBusy}
+                          onClick={() => void handleGenerateEnrollmentCode()}
+                          className="h-8 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app disabled:opacity-50 cursor-pointer"
+                        >
+                          {syncBusy ? 'Working…' : 'Generate Enrolment Code'}
+                        </button>
+                        {enrollmentResult && (
+                          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-emerald-900 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-sm font-bold tracking-wider">
+                                {enrollmentResult.enrollmentCode}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void navigator.clipboard?.writeText(
+                                    enrollmentResult.enrollmentCode,
+                                  )
+                                }
+                                className="rounded border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-800 cursor-pointer"
+                              >
+                                Copy
+                              </button>
+                            </div>
+                            <div className="text-[11px]">
+                              One-time code · expires {formatDateTime(enrollmentResult.expiresAt)}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-divider/70 space-y-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={syncReason}
+                          onChange={(e) => setSyncReason(e.target.value)}
+                          placeholder="Optional sync reason (e.g. Closing up)"
+                          className="h-8 flex-1 rounded-lg border border-divider bg-surface px-2.5 text-xs text-ink"
+                        />
+                        <button
+                          type="button"
+                          disabled={syncBusy}
+                          onClick={() => void handleRequestSync()}
+                          className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer shrink-0"
+                        >
+                          Request Sync
+                        </button>
+                      </div>
+                      {syncStatus && (
+                        <div className="rounded-lg border border-divider bg-surface p-2.5 space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span>
+                              Command status:{' '}
+                              <strong className="capitalize text-ink">{syncStatus.status}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              disabled={syncBusy}
+                              onClick={() => void handleCheckSyncRequest()}
+                              className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                            >
+                              Check Status
+                            </button>
+                          </div>
+                          {syncStatus.observed && (
+                            <div className="text-[11px] text-ink-muted">
+                              Uploaded since request:{' '}
+                              <strong className="text-ink">
+                                {syncStatus.observed.uploadedSinceRequest ? 'Yes' : 'No'}
+                              </strong>
+                              {syncStatus.observed.reportedQueueDepth !== null
+                                ? ` · Queue: ${syncStatus.observed.reportedQueueDepth}`
+                                : ''}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {canManageTills && (
                   <div className="flex flex-wrap justify-end gap-2">
                     <button
@@ -651,6 +827,8 @@ export function LiveTillsView() {
             )}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   )
