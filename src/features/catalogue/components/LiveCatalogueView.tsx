@@ -251,15 +251,25 @@ export function LiveCatalogueView() {
             {isLoading ? 'Refreshing...' : 'Refresh'}
           </button>
           {isOwner && (
-            <Link
-              to="/catalogue/new"
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition whitespace-nowrap ${
-                isRestricted ? 'pointer-events-none opacity-50' : ''
-              }`}
-            >
-              <PlusIcon className="h-4 w-4" />
-              <span>Add Product</span>
-            </Link>
+            <>
+              <Link
+                to="/catalogue/import"
+                className={`inline-flex h-9 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition whitespace-nowrap ${
+                  isRestricted ? 'pointer-events-none opacity-50' : ''
+                }`}
+              >
+                Import CSV
+              </Link>
+              <Link
+                to="/catalogue/new"
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition whitespace-nowrap ${
+                  isRestricted ? 'pointer-events-none opacity-50' : ''
+                }`}
+              >
+                <PlusIcon className="h-4 w-4" />
+                <span>Add Product</span>
+              </Link>
+            </>
           )}
         </div>
       </div>
