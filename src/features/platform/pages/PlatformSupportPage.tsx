@@ -465,32 +465,40 @@ export function PlatformSupportPage() {
                       </td>
 
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {sess.status === 'active' ? (
-                          isMine ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRevokeTarget(sess)
-                                setRevokeReason('')
-                                setRevokeError(null)
-                              }}
-                              className="inline-flex items-center h-8 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition cursor-pointer"
-                            >
-                              End Session
-                            </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Link
+                            to={`/audit?supportSessionId=${encodeURIComponent(sess.id)}`}
+                            className="inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink hover:text-primary hover:border-primary/40 hover:bg-selected/30 transition"
+                          >
+                            Audit
+                          </Link>
+                          {sess.status === 'active' ? (
+                            isMine ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRevokeTarget(sess)
+                                  setRevokeReason('')
+                                  setRevokeError(null)
+                                }}
+                                className="inline-flex items-center h-8 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition cursor-pointer"
+                              >
+                                End Session
+                              </button>
+                            ) : (
+                              <span
+                                className="text-[11px] text-ink-muted"
+                                title="Only the operator who started this session can end it"
+                              >
+                                Other operator
+                              </span>
+                            )
                           ) : (
-                            <span
-                              className="text-[11px] text-ink-muted"
-                              title="Only the operator who started this session can end it"
-                            >
-                              Other operator
+                            <span className="text-[11px] text-ink-muted">
+                              {formatDateTime(sess.endedAt)}
                             </span>
-                          )
-                        ) : (
-                          <span className="text-[11px] text-ink-muted">
-                            {formatDateTime(sess.endedAt)}
-                          </span>
-                        )}
+                          )}
+                        </div>
                       </td>
                     </tr>
                   )

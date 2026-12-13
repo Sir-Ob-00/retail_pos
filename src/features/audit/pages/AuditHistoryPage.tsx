@@ -20,6 +20,7 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
+import { PlatformAuditEventsView } from '../../platform/components/PlatformAuditEventsView'
 import { useDemo } from '../../demo/context/useDemo'
 import { reviewApproval } from '../../demo/lib/approvals'
 import { AuditEventDrawer } from '../components/AuditEventDrawer'
@@ -53,6 +54,14 @@ function ListSvg({ className = 'h-3.5 w-3.5' }: { className?: string }) {
 }
 
 export function AuditHistoryPage() {
+  const { session } = useAuth()
+  if (session?.activeBusiness.role === 'platform_operator') {
+    return <PlatformAuditEventsView />
+  }
+  return <MerchantAuditHistoryPage />
+}
+
+function MerchantAuditHistoryPage() {
   const { session, user } = useAuth()
   const { auditLogs, exceptions, branches: wsBranches = [], resolveException } = useWorkspaceData()
   const { state: demoState, mutate: demoMutate } = useDemo()
