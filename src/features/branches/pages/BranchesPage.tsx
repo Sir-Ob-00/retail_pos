@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveBranchesView } from '../components/LiveBranchesView'
 import type { BranchArchiveBlocker, BranchRow } from '../../../app/context/workspaceDataDef'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
@@ -59,6 +61,16 @@ function ArchiveBoxSvg({ className = 'h-3.5 w-3.5' }: { className?: string }) {
 }
 
 export function BranchesPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveBranchesView />
+  }
+  return <LegacyBranchesPage />
+}
+
+function LegacyBranchesPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null

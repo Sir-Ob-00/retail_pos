@@ -284,6 +284,7 @@ export interface AuthApi {
   changePassword: (token: string, payload: ChangePasswordPayload) => Promise<ChangePasswordResponse>
   requestEmailChange: (token: string, payload: ChangeEmailPayload) => Promise<EmailVerificationRequestResponse>
   getMfaStatus: (token: string) => Promise<MfaStatusResponse>
+  getBusinessContext?: (token: string, businessId: string) => Promise<BackendBusinessContext>
   setActiveContext: (token: string, payload: ActiveContextPayload) => Promise<BackendBusinessContext>
   getMemberships: (token: string, params?: { cursor?: string; limit?: number }) => Promise<PaginatedMembershipsResponse>
   getPushConfig: (token: string) => Promise<PushConfigResponse>
@@ -833,6 +834,17 @@ export const authApi: AuthApi = {
       method: 'GET',
       token,
     })
+    return unwrapEnvelope(raw)
+  },
+
+  getBusinessContext: async (token, businessId) => {
+    const raw = await apiRequest<ApiSuccessEnvelope<BackendBusinessContext>>(
+      `/businesses/${encodeURIComponent(businessId)}/context`,
+      {
+        method: 'GET',
+        token,
+      },
+    )
     return unwrapEnvelope(raw)
   },
 

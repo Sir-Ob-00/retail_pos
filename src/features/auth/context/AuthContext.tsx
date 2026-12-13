@@ -144,17 +144,23 @@ export function AuthProvider({
       }
 
       if (
-        typeof api.setActiveContext === 'function' &&
         enriched.activeBusiness.role !== 'platform_operator' &&
-        enriched.activeBusiness.businessId !== 'unassigned' &&
-        enriched.activeBranch?.id
+        enriched.activeBusiness.businessId !== 'unassigned'
       ) {
         try {
-          const ctx = await api.setActiveContext(baseSession.token, {
-            businessId: enriched.activeBusiness.businessId,
-            branchId: enriched.activeBranch.id,
-          })
-          enriched = applyBusinessContextToSession(enriched, ctx)
+          if (typeof api.getBusinessContext === 'function') {
+            const ctx = await api.getBusinessContext(
+              baseSession.token,
+              enriched.activeBusiness.businessId,
+            )
+            enriched = applyBusinessContextToSession(enriched, ctx)
+          } else if (typeof api.setActiveContext === 'function' && enriched.activeBranch?.id) {
+            const ctx = await api.setActiveContext(baseSession.token, {
+              businessId: enriched.activeBusiness.businessId,
+              branchId: enriched.activeBranch.id,
+            })
+            enriched = applyBusinessContextToSession(enriched, ctx)
+          }
         } catch {
           // Non-fatal: retain base membership details.
         }
