@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveStockAdjustmentFormView } from '../components/LiveStockAdjustmentFormView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
@@ -11,6 +13,16 @@ export interface StockEntryPageProps {
 }
 
 export function StockEntryPage({ mode }: StockEntryPageProps) {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (mode === 'adjust' && token && businessId && businessId !== 'unassigned') {
+    return <LiveStockAdjustmentFormView />
+  }
+  return <LegacyStockEntryPage mode={mode} />
+}
+
+function LegacyStockEntryPage({ mode }: StockEntryPageProps) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user } = useAuth()

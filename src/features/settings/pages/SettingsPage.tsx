@@ -22,6 +22,9 @@ import {
   SecuritySettingsTab,
 } from '../components/OperationsSettingsTabs'
 import { ReceiptTaxTab } from '../components/ReceiptTaxTab'
+import { LiveReceiptSettingsTab } from '../components/LiveReceiptSettingsTab'
+import { LivePosCheckoutSettingsTab } from '../components/LivePosCheckoutSettingsTab'
+import { LiveBusinessSupportCard } from '../components/LiveBusinessSupportCard'
 import { ThemeSettingsTab } from '../components/ThemeSettingsTab'
 import { useSettings } from '../context/useSettings'
 import { useTheme } from '../context/useTheme'
@@ -232,17 +235,23 @@ export function SettingsPage() {
           <BusinessProfileTab business={settings.business} onChange={updateBusinessSettings} />
         )}
 
-        {activeTab === 'receipt' && (
-          <ReceiptTaxTab
-            settings={settings}
-            onChange={updateReceiptSettings}
-            onPrintFeedback={(message) => setFeedback({ variant: 'info', message })}
-          />
-        )}
+        {activeTab === 'receipt' &&
+          (auth?.session?.token && businessId && businessId !== 'unassigned' ? (
+            <LiveReceiptSettingsTab />
+          ) : (
+            <ReceiptTaxTab
+              settings={settings}
+              onChange={updateReceiptSettings}
+              onPrintFeedback={(message) => setFeedback({ variant: 'info', message })}
+            />
+          ))}
 
-        {activeTab === 'pos' && (
-          <PosCheckoutTab posCheckout={settings.posCheckout} onChange={updatePosCheckoutSettings} />
-        )}
+        {activeTab === 'pos' &&
+          (auth?.session?.token && businessId && businessId !== 'unassigned' ? (
+            <LivePosCheckoutSettingsTab />
+          ) : (
+            <PosCheckoutTab posCheckout={settings.posCheckout} onChange={updatePosCheckoutSettings} />
+          ))}
 
         {activeTab === 'inventory' && (
           <InventorySettingsTab
@@ -252,13 +261,18 @@ export function SettingsPage() {
         )}
 
         {activeTab === 'security' && (
-          <SecuritySettingsTab
-            security={settings.security}
-            businessId={businessId}
-            businessName={businessName}
-            onChange={updateSecuritySettings}
-            onDownloadSnapshot={handleDownloadSnapshot}
-          />
+          <div className="space-y-5">
+            {auth?.session?.token && businessId && businessId !== 'unassigned' && (
+              <LiveBusinessSupportCard />
+            )}
+            <SecuritySettingsTab
+              security={settings.security}
+              businessId={businessId}
+              businessName={businessName}
+              onChange={updateSecuritySettings}
+              onDownloadSnapshot={handleDownloadSnapshot}
+            />
+          </div>
         )}
       </div>
 

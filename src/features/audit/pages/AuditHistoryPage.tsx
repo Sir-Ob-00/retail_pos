@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
 import { PlatformAuditEventsView } from '../../platform/components/PlatformAuditEventsView'
+import { LiveBusinessAuditEventsView } from '../components/LiveBusinessAuditEventsView'
 import { useDemo } from '../../demo/context/useDemo'
 import { reviewApproval } from '../../demo/lib/approvals'
 import { AuditEventDrawer } from '../components/AuditEventDrawer'
@@ -57,6 +58,9 @@ export function AuditHistoryPage() {
   const { session } = useAuth()
   if (session?.activeBusiness.role === 'platform_operator') {
     return <PlatformAuditEventsView />
+  }
+  if (session?.token && session.activeBusiness.businessId && session.activeBusiness.businessId !== 'unassigned') {
+    return <LiveBusinessAuditEventsView />
   }
   return <MerchantAuditHistoryPage />
 }

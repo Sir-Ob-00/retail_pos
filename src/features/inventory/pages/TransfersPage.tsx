@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveTransfersView } from '../components/LiveTransfersView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { StockTransfer, TransferStatus } from '../../../app/context/workspaceDataDef'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
@@ -66,6 +68,16 @@ const STATUS_ORDER: Record<TransferStatus, number> = {
 }
 
 export function TransfersPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveTransfersView />
+  }
+  return <LegacyTransfersPage />
+}
+
+function LegacyTransfersPage() {
   const { session } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()

@@ -1,5 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useContext, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveNewTransferView } from '../components/LiveNewTransferView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -11,6 +13,16 @@ const fieldClass =
   'h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 disabled:opacity-50'
 
 export function NewTransferPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveNewTransferView />
+  }
+  return <LegacyNewTransferPage />
+}
+
+function LegacyNewTransferPage() {
   const { session, user } = useAuth()
   return <NewTransferWorkspace key={`${session?.activeBusiness.businessId}-${user?.id}`} />
 }

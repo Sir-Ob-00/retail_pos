@@ -41,6 +41,10 @@ import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransferDetailPage from '../features/inventory/pages/TransferDetailPage'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
+import { LiveStockDocumentDetailView } from '../features/inventory/components/LiveStockDocumentDetailView'
+import { LiveApprovalsView } from '../features/inventory/components/LiveApprovalsView'
+import { LiveTillsView } from '../features/pos/components/LiveTillsView'
+import { LiveShiftsView } from '../features/pos/components/LiveShiftsView'
 import NotificationsPage from '../features/notifications/pages/NotificationsPage'
 import EditPlatformPlanPage from '../features/platform/pages/EditPlatformPlanPage'
 import IssuePlatformInvoicePage from '../features/platform/pages/IssuePlatformInvoicePage'
@@ -296,6 +300,10 @@ export default function AppRouter() {
             }
           />
           <Route path="/inventory/counts" element={<DashboardLayout><StockDocumentsPage kind="count" /></DashboardLayout>} />
+          <Route path="/inventory/counts/:id" element={<DashboardLayout><LiveStockDocumentDetailView /></DashboardLayout>} />
+          <Route path="/approvals" element={<DashboardLayout><LiveApprovalsView /></DashboardLayout>} />
+          <Route path="/tills" element={<DashboardLayout><LiveTillsView /></DashboardLayout>} />
+          <Route path="/shifts" element={<DashboardLayout><LiveShiftsView /></DashboardLayout>} />
           <Route path="/notifications" element={<DashboardLayout><NotificationsPage /></DashboardLayout>} />
           <Route path="/profile" element={<DashboardLayout><ProfilePage /></DashboardLayout>} />
 

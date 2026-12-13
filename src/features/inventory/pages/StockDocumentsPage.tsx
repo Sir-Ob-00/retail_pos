@@ -1,5 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useContext, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveStockDocumentsView } from '../components/LiveStockDocumentsView'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
@@ -56,6 +58,16 @@ function shortDate(at: string, timezone?: string) {
 }
 
 export function StockDocumentsPage({ kind }: { kind: StockDocumentKind }) {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveStockDocumentsView />
+  }
+  return <LegacyStockDocumentsPage kind={kind} />
+}
+
+function LegacyStockDocumentsPage({ kind }: { kind: StockDocumentKind }) {
   const { session } = useAuth()
   const [query] = useSearchParams()
   return (

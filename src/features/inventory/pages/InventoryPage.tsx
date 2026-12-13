@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveInventoryView } from '../components/LiveInventoryView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { StockBalanceRow } from '../../../app/context/workspaceDataDef'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
@@ -98,6 +100,16 @@ function rowPill(row: StockBalanceRow, counted: number | null) {
 }
 
 export function InventoryPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveInventoryView />
+  }
+  return <LegacyInventoryPage />
+}
+
+function LegacyInventoryPage() {
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
