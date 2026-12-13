@@ -310,6 +310,18 @@ export function DashboardSidebar({
                 icon: <ReceiptIcon className="h-4.5 w-4.5 shrink-0" />,
               },
               {
+                name: 'Shifts',
+                href: '/shifts',
+                icon: <WalletSvg />,
+                roles: ['business_owner', 'branch_manager', 'sales_person', 'cashier'],
+              },
+              {
+                name: 'Tills',
+                href: '/tills',
+                icon: <CreditCardSvg />,
+                roles: ['business_owner', 'branch_manager'],
+              },
+              {
                 name: 'Customers',
                 href: '/customers',
                 icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
