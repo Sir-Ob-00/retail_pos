@@ -11,15 +11,17 @@ import {
   getShift,
   getShiftSummary,
   listShifts,
-  listTills,
   openShift,
   reconcileShift,
   type LiveShift,
   type LiveShiftBalanceFilter,
   type LiveShiftStatus,
   type LiveShiftSummary,
-  type LiveTill,
 } from '../api/tillsAndShiftsApi'
+import {
+  getBranchConfiguration,
+  type LiveBranchConfiguration,
+} from '../../settings/api/businessGovernanceApi'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { escapeHtml, printHtmlDocument } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
@@ -78,7 +80,7 @@ export function LiveShiftsView() {
   // Open Shift modal
   const [openModal, setOpenModal] = useState(false)
   const [openBranchId, setOpenBranchId] = useState(session?.activeBranch?.id || branches[0]?.id || '')
-  const [branchTills, setBranchTills] = useState<LiveTill[]>([])
+  const [branchTills, setBranchTills] = useState<LiveBranchConfiguration['tills']>([])
   const [openTillId, setOpenTillId] = useState('')
   const [openingFloat, setOpeningFloat] = useState('0.00')
   const [currentShiftOnTill, setCurrentShiftOnTill] = useState<LiveShift | null>(null)
@@ -133,22 +135,23 @@ export function LiveShiftsView() {
     return () => controller.abort()
   }, [token, businessId, branchId, statusFilter, balanceFilter, dateFrom, dateTo, refreshTick])
 
-  // Load tills when open shift modal opens or branch changes
+  // Load active tills from branch checkout configuration (works for all selling roles)
   useEffect(() => {
     if (!openModal || !token || !businessId || !openBranchId) return
     const controller = new AbortController()
     void (async () => {
       try {
-        const res = await listTills(token, businessId, {
-          branchId: openBranchId,
-          status: 'active',
-          limit: 100,
-          signal: controller.signal,
-        })
+        const cfg = await getBranchConfiguration(
+          token,
+          businessId,
+          openBranchId,
+          controller.signal,
+        )
         if (controller.signal.aborted) return
-        setBranchTills(res.tills)
+        const nextTills = Array.isArray(cfg.tills) ? cfg.tills : []
+        setBranchTills(nextTills)
         setOpenTillId((prev) =>
-          prev && res.tills.some((t) => t.id === prev) ? prev : res.tills[0]?.id || '',
+          prev && nextTills.some((t) => t.id === prev) ? prev : nextTills[0]?.id || '',
         )
       } catch {
         if (!controller.signal.aborted) setBranchTills([])
@@ -649,7 +652,6 @@ export function LiveShiftsView() {
                   {branchTills.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.name} ({t.receiptPrefix})
-                      {t.openShift ? ` — In use by ${t.openShift.cashier.name}` : ''}
                     </option>
                   ))}
                 </select>

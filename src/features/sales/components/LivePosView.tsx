@@ -11,10 +11,12 @@ import {
 import { createApprovalRequest } from '../../inventory/api/approvalsApi'
 import {
   getCurrentShift,
-  listTills,
   type LiveShift,
-  type LiveTill,
 } from '../../pos/api/tillsAndShiftsApi'
+import {
+  getBranchConfiguration,
+  type LiveBranchConfiguration,
+} from '../../settings/api/businessGovernanceApi'
 import {
   completeSale,
   generateSalesIdempotencyKey,
@@ -91,7 +93,7 @@ export function LivePosView() {
   const restricted = Boolean(session?.subscription?.restricted)
 
   const [branchId, setBranchId] = useState(session?.activeBranch?.id || branches[0]?.id || '')
-  const [tills, setTills] = useState<LiveTill[]>([])
+  const [tills, setTills] = useState<LiveBranchConfiguration['tills']>([])
   const [tillId, setTillId] = useState('')
   const [activeShift, setActiveShift] = useState<LiveShift | null>(null)
   const [basket, setBasket] = useState<LiveBasket | null>(null)
@@ -125,22 +127,18 @@ export function LivePosView() {
     return () => window.clearTimeout(t)
   }, [search])
 
-  // Load tills for branch
+  // Load active tills from branch checkout configuration (works for all selling roles)
   useEffect(() => {
     if (!token || !businessId || !branchId) return
     const controller = new AbortController()
     void (async () => {
       try {
-        const res = await listTills(token, businessId, {
-          branchId,
-          status: 'active',
-          limit: 100,
-          signal: controller.signal,
-        })
+        const cfg = await getBranchConfiguration(token, businessId, branchId, controller.signal)
         if (controller.signal.aborted) return
-        setTills(res.tills)
+        const nextTills = Array.isArray(cfg.tills) ? cfg.tills : []
+        setTills(nextTills)
         setTillId((prev) =>
-          prev && res.tills.some((t) => t.id === prev) ? prev : res.tills[0]?.id || '',
+          prev && nextTills.some((t) => t.id === prev) ? prev : nextTills[0]?.id || '',
         )
       } catch {
         if (!controller.signal.aborted) setTills([])
