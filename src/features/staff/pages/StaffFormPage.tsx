@@ -1,6 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useContext, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveStaffFormView } from '../components/LiveStaffFormView'
 import type { BranchRow, StaffMember, StaffRole } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import {
@@ -481,6 +483,16 @@ function StaffFormContent({
 }
 
 export function StaffFormPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveStaffFormView />
+  }
+  return <LegacyStaffFormPage />
+}
+
+function LegacyStaffFormPage() {
   const { id } = useParams<{ id: string }>()
   const {
     staff = [],

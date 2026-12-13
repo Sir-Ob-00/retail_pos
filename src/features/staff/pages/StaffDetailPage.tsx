@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveStaffDetailView } from '../components/LiveStaffDetailView'
 import { Alert } from '../../../shared/ui/Alert'
 import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
@@ -42,6 +44,16 @@ function formatDate(raw?: string): string {
 }
 
 export function StaffDetailPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveStaffDetailView />
+  }
+  return <LegacyStaffDetailPage />
+}
+
+function LegacyStaffDetailPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
