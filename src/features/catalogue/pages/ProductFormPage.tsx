@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveProductFormView } from '../components/LiveProductFormView'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CategoryType } from '../../../app/context/workspaceDataDef'
@@ -164,6 +166,16 @@ function SparklesSvg({ className }: { className?: string }) {
 }
 
 export function ProductFormPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveProductFormView />
+  }
+  return <LegacyProductFormPage />
+}
+
+function LegacyProductFormPage() {
   const { id } = useParams<{ id: string }>()
   const { session } = useAuth()
   return <ProductFormWorkspace key={`${session?.activeBusiness.businessId}-${id || 'new'}`} />

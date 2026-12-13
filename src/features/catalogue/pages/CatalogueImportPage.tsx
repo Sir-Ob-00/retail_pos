@@ -1,4 +1,6 @@
-import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useContext, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveProductImportView } from '../components/LiveProductImportView'
 import { Link, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CategoryType } from '../../../app/context/workspaceDataDef'
@@ -24,6 +26,16 @@ function pickImageForCategory(category: CategoryType): string {
 }
 
 export function CatalogueImportPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveProductImportView />
+  }
+  return <LegacyCatalogueImportPage />
+}
+
+function LegacyCatalogueImportPage() {
   const navigate = useNavigate()
   const { session } = useAuth()
   const { catalogue, catalogueCategories, productUnits, importProductsBatch } = useWorkspaceData()

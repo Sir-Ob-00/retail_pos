@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveUnitsOptionsView } from '../components/LiveUnitsOptionsView'
 import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CatalogueOption, CatalogueOptionKind } from '../../../app/context/workspaceDataDef'
@@ -6,6 +8,16 @@ import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, PlusIcon } from '../../../shared/ui/icons'
 
 export default function CatalogueOptionsPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveUnitsOptionsView />
+  }
+  return <LegacyCatalogueOptionsPage />
+}
+
+function LegacyCatalogueOptionsPage() {
   const { catalogueCategories, productUnits, saveCatalogueOption, toggleCatalogueOption } =
     useWorkspaceData()
 

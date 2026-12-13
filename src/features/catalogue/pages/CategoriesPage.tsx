@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveCategoriesView } from '../components/LiveCategoriesView'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CatalogueItem, CatalogueOption } from '../../../app/context/workspaceDataDef'
@@ -70,6 +72,16 @@ function statusPill(status: CatalogueOption['status']) {
 }
 
 export function CategoriesPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveCategoriesView />
+  }
+  return <LegacyCategoriesPage />
+}
+
+function LegacyCategoriesPage() {
   const { session } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()

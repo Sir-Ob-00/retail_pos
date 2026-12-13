@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveCatalogueView } from '../components/LiveCatalogueView'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CatalogueItem, CategoryType } from '../../../app/context/workspaceDataDef'
@@ -58,6 +60,16 @@ function ArchiveSvg({ className = 'h-4 w-4' }: { className?: string }) {
 }
 
 export function CataloguePage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveCatalogueView />
+  }
+  return <LegacyCataloguePage />
+}
+
+function LegacyCataloguePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const navNotice = (location.state as { notice?: string } | null)?.notice || null

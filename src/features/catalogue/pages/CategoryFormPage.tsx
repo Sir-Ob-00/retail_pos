@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveCategoryFormView } from '../components/LiveCategoryFormView'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
@@ -25,6 +27,16 @@ const CATEGORY_SUGGESTIONS: { name: string; description: string; color: string }
 ]
 
 export function CategoryFormPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveCategoryFormView />
+  }
+  return <LegacyCategoryFormPage />
+}
+
+function LegacyCategoryFormPage() {
   const { id } = useParams<{ id: string }>()
   const { session } = useAuth()
   return <CategoryFormWorkspace key={`${session?.activeBusiness.businessId}-${id || 'new'}`} />

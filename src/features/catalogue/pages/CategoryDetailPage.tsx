@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveCategoryDetailView } from '../components/LiveCategoryDetailView'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { CatalogueItem } from '../../../app/context/workspaceDataDef'
@@ -50,6 +52,16 @@ function productStockPill(item: CatalogueItem) {
 }
 
 export function CategoryDetailPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveCategoryDetailView />
+  }
+  return <LegacyCategoryDetailPage />
+}
+
+function LegacyCategoryDetailPage() {
   const { id } = useParams<{ id: string }>()
   const decodedId = id ? decodeURIComponent(id) : undefined
   const navigate = useNavigate()
