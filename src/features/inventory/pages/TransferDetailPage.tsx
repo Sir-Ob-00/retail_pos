@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveTransferDetailView } from '../components/LiveTransferDetailView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type { TransferStatus } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
@@ -33,6 +35,16 @@ function statusPill(status: TransferStatus) {
 }
 
 export function TransferDetailPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveTransferDetailView />
+  }
+  return <LegacyTransferDetailPage />
+}
+
+function LegacyTransferDetailPage() {
   const { id } = useParams<{ id: string }>()
   const decodedId = id ? decodeURIComponent(id) : undefined
   const { session } = useAuth()
