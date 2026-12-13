@@ -19,8 +19,35 @@ const permissions: Record<UserRole, readonly Capability[]> = {
   business_owner: [...managers, 'catalogue.write', 'tills.manage', 'business.admin'],
   platform_operator: [...managers, 'catalogue.write', 'tills.manage', 'business.admin'],
 }
-export function can(role: UserRole | undefined, capability: Capability) {
-  return Boolean(role && permissions[role]?.includes(capability))
+const BACKEND_CAPABILITY_ALIASES: Partial<Record<Capability | 'stock.read', readonly string[]>> = {
+  checkout: ['checkout', 'checkout.operate', 'sales.create'],
+  'sales.view': ['sales.view', 'sales.read'],
+  refund: ['refund', 'refunds.create', 'sales.refund'],
+  'catalogue.write': ['catalogue.write', 'products.write'],
+  'stock.read': ['stock.read', 'catalogue.read', 'inventory.read'],
+  'stock.prepare': ['stock.prepare', 'inventory.adjust', 'inventory.count'],
+  'stock.receive': ['stock.receive', 'inventory.receive'],
+  'stock.adjust': ['stock.adjust', 'inventory.adjust'],
+  'stock.approve': ['stock.approve', 'inventory.approve'],
+  transfer: ['transfer', 'transfers.manage', 'transfers.create'],
+  'transfer.writeoff': ['transfer.writeoff', 'transfers.writeoff'],
+  reports: ['reports', 'reports.read'],
+  export: ['export', 'exports.create', 'reports.export'],
+  'approvals.review': ['approvals.review', 'approvals.manage'],
+  'business.admin': ['business.admin', 'settings.write', 'staff.manage'],
+}
+
+export function can(
+  role: UserRole | undefined,
+  capability: Capability,
+  serverCapabilities?: readonly string[],
+) {
+  if (!role || !permissions[role]) return false
+  if (serverCapabilities && serverCapabilities.length > 0) {
+    const aliases = BACKEND_CAPABILITY_ALIASES[capability] ?? [capability]
+    if (aliases.some((alias) => serverCapabilities.includes(alias))) return true
+  }
+  return permissions[role].includes(capability)
 }
 export function requireCapability(role: UserRole | undefined, capability: Capability) {
   if (!can(role, capability)) throw new Error('Access denied: your current role cannot perform this action.')
@@ -96,12 +123,22 @@ function resolveRouteCapability(normalizedPath: string): Capability | 'all' | 's
   return undefined
 }
 
-export function canVisit(role: UserRole | undefined, path: string) {
+export function canVisit(
+  role: UserRole | undefined,
+  path: string,
+  serverCapabilities?: readonly string[],
+) {
   if (!role || !permissions[role]) return false
   const normalized = path.replace(/\/$/, '') || '/'
   const capability = resolveRouteCapability(normalized)
   if (capability === 'all') return true
-  if (capability === 'stock.read') return role !== 'cashier'
+  if (capability === 'stock.read') {
+    if (serverCapabilities && serverCapabilities.length > 0) {
+      const aliases = BACKEND_CAPABILITY_ALIASES['stock.read'] ?? []
+      if (aliases.some((alias) => serverCapabilities.includes(alias))) return true
+    }
+    return role !== 'cashier'
+  }
   if (normalized === '/platform' || normalized.startsWith('/platform/')) return role === 'platform_operator' && Boolean(capability)
-  return capability ? can(role, capability) : false
+  return capability ? can(role, capability, serverCapabilities) : false
 }

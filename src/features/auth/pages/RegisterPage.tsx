@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
@@ -13,20 +13,13 @@ import {
   StoreIcon,
   UserIcon,
 } from '../../../shared/ui/icons'
+import { ACCEPTED_TERMS_VERSION, generateIdempotencyKey } from '../api/authApi'
 import { AuthCard } from '../components/AuthCard'
 import { PasswordField } from '../components/PasswordField'
 import { PasswordStrengthMeter } from '../components/PasswordStrengthMeter'
 import { useAuth } from '../context/useAuth'
+import { validateBackendPassword } from '../lib/passwordHelpers'
 import { landingPath } from '../lib/permissions'
-
-const CURRENCY_OPTIONS = [
-  { value: 'GHS', label: 'GHS - Ghanaian Cedi (₵)' },
-  { value: 'USD', label: 'USD - US Dollar ($)' },
-  { value: 'GBP', label: 'GBP - British Pound (£)' },
-  { value: 'EUR', label: 'EUR - Euro (€)' },
-  { value: 'NGN', label: 'NGN - Nigerian Naira (₦)' },
-  { value: 'KES', label: 'KES - Kenyan Shilling (KSh)' },
-]
 
 const TIMEZONE_OPTIONS = [
   { value: 'Africa/Accra', label: 'Africa/Accra (GMT+0)' },
@@ -46,15 +39,26 @@ export function RegisterPage() {
   // Step 1: Owner Details
   const [ownerName, setOwnerName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
   // Step 2: Business & First Shop
   const [businessName, setBusinessName] = useState('')
+  const [legalName, setLegalName] = useState('')
   const [firstShopName, setFirstShopName] = useState('')
-  const [currency, setCurrency] = useState('GHS')
+  const [branchCode, setBranchCode] = useState('')
+  const [city, setCity] = useState('')
+  const [address, setAddress] = useState('')
   const [timezone, setTimezone] = useState('Africa/Accra')
+  const [rememberMe, setRememberMe] = useState(true)
   const [agreedToTerms, setAgreedToTerms] = useState(false)
+
+  // Keep the same Idempotency-Key across retries of the same payload; regenerate when inputs change.
+  const idempotencyKeyRef = useRef<string | null>(null)
+  const resetIdempotencyKey = () => {
+    idempotencyKeyRef.current = null
+  }
 
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault()
@@ -70,8 +74,9 @@ export function RegisterPage() {
       return
     }
 
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.')
+    const passwordError = validateBackendPassword(password)
+    if (passwordError) {
+      setError(passwordError)
       return
     }
 
@@ -102,22 +107,48 @@ export function RegisterPage() {
       return
     }
 
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey()
+    }
+
     try {
       const result = await registerBusiness({
-        ownerName,
-        email,
+        fullName: ownerName.trim(),
+        email: email.trim().toLowerCase(),
         password,
-        businessName,
-        firstShopName,
-        currency,
-        timezone,
+        phone: phone.trim() || undefined,
+        rememberMe,
+        acceptedTermsVersion: ACCEPTED_TERMS_VERSION,
+        planCode: 'trial',
+        business: {
+          name: businessName.trim(),
+          legalName: legalName.trim() || undefined,
+          phone: phone.trim() || undefined,
+          address: address.trim() || undefined,
+        },
+        branch: {
+          name: firstShopName.trim(),
+          code: branchCode.trim() ? branchCode.trim().toUpperCase() : undefined,
+          address: address.trim() || undefined,
+          city: city.trim() || undefined,
+          timezone,
+        },
+        idempotencyKey: idempotencyKeyRef.current,
       })
+
       if (!result.success) {
+        if (result.code === 'IDEMPOTENCY_CONFLICT' || result.code === 'VALIDATION_ERROR') {
+          resetIdempotencyKey()
+        }
         setError(result.error || 'Failed to create business account. Please try again.')
         return
       }
-      if (result.multipleTenants) {
-        navigate('/auth/select-tenant')
+
+      resetIdempotencyKey()
+      if (result.otpRequired) {
+        navigate('/auth/verify-code')
+      } else if (result.multipleTenants) {
+        navigate('/auth/select-tenant', { replace: true })
       } else {
         navigate(landingPath(result.role), { replace: true })
       }
@@ -178,7 +209,7 @@ export function RegisterPage() {
             2
           </span>
           <span className={`text-xs font-semibold ${step === 2 ? 'text-ink' : 'text-ink-muted'}`}>
-            Shop &amp; Currency
+            Business &amp; Shop
           </span>
         </div>
       </div>
@@ -196,7 +227,10 @@ export function RegisterPage() {
             required
             placeholder="Enter your full name"
             value={ownerName}
-            onChange={(e) => setOwnerName(e.target.value)}
+            onChange={(e) => {
+              setOwnerName(e.target.value)
+              resetIdempotencyKey()
+            }}
             leftIcon={<UserIcon className="h-4 w-4" />}
           />
 
@@ -206,17 +240,35 @@ export function RegisterPage() {
             required
             placeholder="name@company.com"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              resetIdempotencyKey()
+            }}
             leftIcon={<MailIcon className="h-4 w-4" />}
+          />
+
+          <Input
+            label="Phone Number (Optional)"
+            type="tel"
+            placeholder="+233 24 000 0000"
+            value={phone}
+            onChange={(e) => {
+              setPhone(e.target.value)
+              resetIdempotencyKey()
+            }}
           />
 
           <div>
             <PasswordField
               label="Account Password"
               required
-              placeholder="Create a strong password"
+              autoComplete="new-password"
+              placeholder="8+ chars with upper, lower, number & symbol"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value)
+                resetIdempotencyKey()
+              }}
             />
             {password.length > 0 && <PasswordStrengthMeter password={password} />}
           </div>
@@ -224,6 +276,7 @@ export function RegisterPage() {
           <PasswordField
             label="Confirm Password"
             required
+            autoComplete="new-password"
             placeholder="Re-enter your password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
@@ -248,29 +301,59 @@ export function RegisterPage() {
             required
             placeholder="Enter your business name"
             value={businessName}
-            onChange={(e) => setBusinessName(e.target.value)}
+            onChange={(e) => {
+              setBusinessName(e.target.value)
+              resetIdempotencyKey()
+            }}
             leftIcon={<BuildingIcon className="h-4 w-4" />}
             helperText="Displayed on customer receipts, invoices, and reports."
           />
 
           <Input
-            label="Primary Shop / Branch Name"
-            required
-            placeholder="Enter your primary shop name"
-            value={firstShopName}
-            onChange={(e) => setFirstShopName(e.target.value)}
-            leftIcon={<StoreIcon className="h-4 w-4" />}
-            helperText="Your main operating location; additional shops can be added anytime."
+            label="Legal Name (Optional)"
+            placeholder="Registered company name"
+            value={legalName}
+            onChange={(e) => {
+              setLegalName(e.target.value)
+              resetIdempotencyKey()
+            }}
           />
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <Input
+                label="Primary Shop / Branch Name"
+                required
+                placeholder="Enter your primary shop name"
+                value={firstShopName}
+                onChange={(e) => {
+                  setFirstShopName(e.target.value)
+                  resetIdempotencyKey()
+                }}
+                leftIcon={<StoreIcon className="h-4 w-4" />}
+              />
+            </div>
+
+            <Input
+              label="Shop Code (Optional)"
+              placeholder="MAIN"
+              value={branchCode}
+              onChange={(e) => {
+                setBranchCode(e.target.value.toUpperCase())
+                resetIdempotencyKey()
+              }}
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Select
-              label="Operational Currency"
-              required
-              options={CURRENCY_OPTIONS}
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              helperText="Default currency for prices and shifts."
+            <Input
+              label="City (Optional)"
+              placeholder="e.g. Accra"
+              value={city}
+              onChange={(e) => {
+                setCity(e.target.value)
+                resetIdempotencyKey()
+              }}
             />
 
             <Select
@@ -278,12 +361,32 @@ export function RegisterPage() {
               required
               options={TIMEZONE_OPTIONS}
               value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              helperText="Used for daily sales & shift cutoffs."
+              onChange={(e) => {
+                setTimezone(e.target.value)
+                resetIdempotencyKey()
+              }}
             />
           </div>
 
-          <div className="pt-2">
+          <Input
+            label="Shop Street Address (Optional)"
+            placeholder="Street address"
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value)
+              resetIdempotencyKey()
+            }}
+          />
+
+          <div className="space-y-2.5 pt-2">
+            <Checkbox
+              checked={rememberMe}
+              onChange={(e) => {
+                setRememberMe(e.target.checked)
+                resetIdempotencyKey()
+              }}
+              label="Keep me signed in for 14 days on this browser"
+            />
             <Checkbox
               required
               checked={agreedToTerms}

@@ -4,6 +4,7 @@ import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { Button } from '../../../shared/ui/Button'
 import { ArrowRightIcon, BuildingIcon, StoreIcon } from '../../../shared/ui/icons'
+import { isMembershipUsable } from '../api/authApi'
 import { AuthCard } from '../components/AuthCard'
 import { useAuth } from '../context/useAuth'
 import { landingPath, ROLE_LABELS } from '../lib/permissions'
@@ -11,7 +12,11 @@ import type { BusinessMembership } from '../types'
 
 export function TenantSelectPage() {
   const { session } = useAuth()
-  return session ? <TenantWorkspace /> : <Navigate to="/" replace />
+  if (!session) return <Navigate to="/" replace />
+  if (session.user.passwordChangeRequired) {
+    return <Navigate to="/auth/change-password" replace />
+  }
+  return <TenantWorkspace />
 }
 
 function TenantWorkspace() {
@@ -84,14 +89,23 @@ function TenantWorkspace() {
           const isCurrentActive = session?.activeBusiness.businessId === membership.businessId
           const activeBranchId = selectedBranches[membership.businessId] || membership.branches[0]?.id
           const isBusy = switchingBusinessId === membership.businessId
+          const isUsable = isMembershipUsable(membership)
+          const statusLabel =
+            membership.businessStatus === 'closed'
+              ? 'Closed'
+              : membership.businessStatus === 'suspended'
+                ? 'Suspended'
+                : null
 
           return (
             <div
               key={membership.businessId}
               className={`rounded-2xl border p-5 transition-all ${
-                isCurrentActive
-                  ? 'border-primary/50 bg-selected/20 shadow-xs ring-1 ring-primary/20'
-                  : 'border-divider bg-surface hover:border-divider/80 hover:shadow-xs'
+                !isUsable
+                  ? 'border-divider bg-app/50 opacity-75'
+                  : isCurrentActive
+                    ? 'border-primary/50 bg-selected/20 shadow-xs ring-1 ring-primary/20'
+                    : 'border-divider bg-surface hover:border-divider/80 hover:shadow-xs'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
@@ -118,11 +132,15 @@ function TenantWorkspace() {
                   </div>
                 </div>
 
-                {isCurrentActive && (
+                {statusLabel ? (
+                  <span className="shrink-0 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-semibold text-rose-800">
+                    {statusLabel}
+                  </span>
+                ) : isCurrentActive ? (
                   <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800">
                     Active Session
                   </span>
-                )}
+                ) : null}
               </div>
 
               {/* Branch selector if multiple branches exist */}
@@ -155,15 +173,15 @@ function TenantWorkspace() {
               <div className="mt-4 pt-2">
                 <Button
                   type="button"
-                  variant={isCurrentActive ? 'primary' : 'secondary'}
+                  variant={isCurrentActive && isUsable ? 'primary' : 'secondary'}
                   size="md"
                   fullWidth
                   isLoading={isBusy}
-                  disabled={switchingBusinessId !== null && !isBusy}
-                  rightIcon={<ArrowRightIcon className="h-4 w-4" />}
+                  disabled={!isUsable || (switchingBusinessId !== null && !isBusy)}
+                  rightIcon={isUsable ? <ArrowRightIcon className="h-4 w-4" /> : undefined}
                   onClick={() => void handleLaunch(membership)}
                 >
-                  Enter {membership.businessName}
+                  {isUsable ? `Enter ${membership.businessName}` : `Unavailable (${statusLabel})`}
                 </Button>
               </div>
             </div>

@@ -18,7 +18,11 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const initialAuthError =
+    typeof (location.state as { authError?: unknown } | null)?.authError === 'string'
+      ? (location.state as { authError: string }).authError
+      : null
+  const [error, setError] = useState<string | null>(initialAuthError)
 
   const redirectFrom =
     typeof (location.state as { from?: unknown } | null)?.from === 'string'
@@ -46,8 +50,17 @@ export function LoginPage() {
         return
       }
 
-      if (result.multipleTenants) {
-        navigate('/auth/select-tenant')
+      if (result.otpRequired) {
+        navigate('/auth/verify-code', {
+          state: redirectFrom ? { from: redirectFrom } : undefined,
+        })
+      } else if (result.passwordChangeRequired) {
+        navigate('/auth/change-password', {
+          replace: true,
+          state: redirectFrom ? { from: redirectFrom } : undefined,
+        })
+      } else if (result.multipleTenants) {
+        navigate('/auth/select-tenant', { replace: true })
       } else if (redirectFrom && canVisit(result.role, redirectFrom)) {
         navigate(redirectFrom, { replace: true })
       } else {
@@ -122,7 +135,7 @@ export function LoginPage() {
 
         <div className="flex items-center justify-between pt-1">
           <Checkbox
-            label="Remember me on this browser"
+            label="Keep me signed in for 14 days"
             checked={rememberMe}
             onChange={(e) => setRememberMe(e.target.checked)}
           />

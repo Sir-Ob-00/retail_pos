@@ -1,4 +1,5 @@
 import { RefreshCwIcon } from '../../../shared/ui/icons'
+import { BrowserPushCard } from './BrowserPushCard'
 import type {
   NotificationCategory,
   NotificationPreference,
@@ -43,6 +44,9 @@ export function NotificationPreferencesPanel({
 }: NotificationPreferencesPanelProps) {
   return (
     <div className="space-y-5">
+      {/* Browser Push Notifications */}
+      <BrowserPushCard onNotice={onNotice} />
+
       {/* Delivery Schedule & Quiet Hours */}
       <section className="rounded-xl border border-divider bg-surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 bg-gray-200/80 px-5 py-3.5 border-b border-divider">

@@ -3,11 +3,14 @@ import { AuthProvider } from '../features/auth/context/AuthContext'
 import { useAuth } from '../features/auth/context/useAuth'
 import { landingPath } from '../features/auth/lib/permissions'
 import ForgotPasswordPage from '../features/auth/pages/ForgotPasswordPage'
+import ForceChangePasswordPage from '../features/auth/pages/ForceChangePasswordPage'
 import LoginPage from '../features/auth/pages/LoginPage'
 import ProfilePage from '../features/auth/pages/ProfilePage'
 import RegisterPage from '../features/auth/pages/RegisterPage'
 import ResetPasswordPage from '../features/auth/pages/ResetPasswordPage'
 import TenantSelectPage from '../features/auth/pages/TenantSelectPage'
+import VerifyEmailChangePage from '../features/auth/pages/VerifyEmailChangePage'
+import VerifyEmailCodePage from '../features/auth/pages/VerifyEmailCodePage'
 import AuditHistoryPage from '../features/audit/pages/AuditHistoryPage'
 import BranchDetailPage from '../features/branches/pages/BranchDetailPage'
 import BranchFormPage from '../features/branches/pages/BranchFormPage'
@@ -82,9 +85,22 @@ import { WorkspaceDataProvider } from './context/WorkspaceDataProvider'
  * Otherwise, the index screen directly presents the Login screen.
  */
 function IndexRoute() {
-  const { isAuthenticated, session } = useAuth()
+  const { isAuthenticated, isHydrating, session } = useAuth()
+
+  if (isHydrating) {
+    return (
+      <AuthLayout>
+        <div className="py-12 text-center text-sm text-ink-muted">
+          Checking your session...
+        </div>
+      </AuthLayout>
+    )
+  }
 
   if (isAuthenticated) {
+    if (session?.user.passwordChangeRequired) {
+      return <Navigate to="/auth/change-password" replace />
+    }
     return <Navigate to={landingPath(session?.activeBusiness.role)} replace />
   }
 
@@ -667,6 +683,30 @@ export default function AppRouter() {
             element={
               <AuthLayout>
                 <ResetPasswordPage />
+              </AuthLayout>
+            }
+          />
+          <Route
+            path="/auth/verify-code"
+            element={
+              <AuthLayout>
+                <VerifyEmailCodePage />
+              </AuthLayout>
+            }
+          />
+          <Route
+            path="/auth/change-password"
+            element={
+              <AuthLayout>
+                <ForceChangePasswordPage />
+              </AuthLayout>
+            }
+          />
+          <Route
+            path="/verify-email"
+            element={
+              <AuthLayout>
+                <VerifyEmailChangePage />
               </AuthLayout>
             }
           />

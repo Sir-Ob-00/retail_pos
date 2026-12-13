@@ -1,6 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useContext, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveBranchFormView } from '../components/LiveBranchFormView'
 import type { BranchRow } from '../../../app/context/workspaceDataDef'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon, StoreIcon } from '../../../shared/ui/icons'
@@ -414,6 +416,16 @@ function BranchFormContent({
 }
 
 export function BranchFormPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveBranchFormView />
+  }
+  return <LegacyBranchFormPage />
+}
+
+function LegacyBranchFormPage() {
   const { id } = useParams<{ id: string }>()
   const {
     branches = [],

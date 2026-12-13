@@ -20,6 +20,7 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { canVisit } from '../../auth/lib/permissions'
+import { LiveNotificationsView } from '../components/LiveNotificationsView'
 import { NotificationDetailDrawer } from '../components/NotificationDetailDrawer'
 import { NotificationPreferencesPanel } from '../components/NotificationPreferencesPanel'
 import {
@@ -66,6 +67,14 @@ const MERCHANT_CATEGORIES: NotificationCategory[] = [
 ]
 
 export function NotificationsPage() {
+  const { session } = useAuth()
+  if (session?.activeBusiness.role === 'platform_operator') {
+    return <LiveNotificationsView scope={{ kind: 'superadmin' }} />
+  }
+  return <MerchantNotificationsPage />
+}
+
+function MerchantNotificationsPage() {
   const navigate = useNavigate()
   const { session } = useAuth()
   const role = session?.activeBusiness.role

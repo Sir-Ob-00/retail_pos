@@ -1,11 +1,28 @@
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { ThemeSettingsTab } from '../../settings/components/ThemeSettingsTab'
+import { useTheme } from '../../settings/context/useTheme'
 import type { GlobalPosConfig } from '../data/platformAdvanced'
 import { Alert } from '../../../shared/ui/Alert'
-import { CheckCircleIcon, DownloadIcon, PlusIcon } from '../../../shared/ui/icons'
+import { CheckCircleIcon, DownloadIcon, PaletteIcon, PlusIcon, SettingsIcon } from '../../../shared/ui/icons'
+
+type PlatformSystemTab = 'system' | 'theme'
 
 export function PlatformSystemPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab: PlatformSystemTab = searchParams.get('tab') === 'theme' ? 'theme' : 'system'
+
+  const {
+    theme,
+    presets,
+    setPrimaryColor,
+    setSidebarColor,
+    setAppBgColor,
+    applyPreset,
+    resetToDefaultTheme,
+  } = useTheme()
+
   const {
     globalPosConfig,
     backups,
@@ -18,6 +35,18 @@ export function PlatformSystemPage() {
 
   const [draft, setDraft] = useState<GlobalPosConfig>(globalPosConfig)
   const [notice, setNotice] = useState<string | null>(null)
+
+  const handleSelectTab = (tab: PlatformSystemTab) => {
+    const next = new URLSearchParams(searchParams)
+    if (tab === 'system') next.delete('tab')
+    else next.set('tab', tab)
+    setSearchParams(next, { replace: true })
+  }
+
+  const handleResetTheme = () => {
+    resetToDefaultTheme()
+    setNotice('Theme colors restored to platform defaults.')
+  }
 
   const handleSaveConfig = (e: FormEvent) => {
     e.preventDefault()
@@ -56,10 +85,14 @@ export function PlatformSystemPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-            System Settings, Backups &amp; Coupons
+            {activeTab === 'theme'
+              ? 'Custom UI & Brand Theme'
+              : 'System Settings, Backups & Coupons'}
           </h1>
           <p className="text-xs text-ink-muted mt-0.5">
-            Configure global POS defaults, encrypted database backups, and SaaS promotional discount codes
+            {activeTab === 'theme'
+              ? 'Customize live primary, sidebar, and background colors across the Super Admin console'
+              : 'Configure global POS defaults, encrypted database backups, and SaaS promotional discount codes'}
           </p>
         </div>
 
@@ -87,6 +120,54 @@ export function PlatformSystemPage() {
           {notice}
         </Alert>
       )}
+
+      {/* Tab Bar */}
+      <div className="rounded-xl border border-divider bg-app/60 p-1 overflow-x-auto">
+        <div role="tablist" aria-label="Platform system sections" className="flex items-center gap-1 min-w-max">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'system'}
+            onClick={() => handleSelectTab('system')}
+            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+              activeTab === 'system'
+                ? 'bg-surface text-ink font-bold shadow-2xs border border-divider/70'
+                : 'text-ink-muted hover:text-ink hover:bg-surface/60'
+            }`}
+          >
+            <SettingsIcon className={`h-4 w-4 ${activeTab === 'system' ? 'text-primary' : 'text-ink-muted'}`} />
+            <span>System, Backups &amp; Coupons</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'theme'}
+            onClick={() => handleSelectTab('theme')}
+            className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+              activeTab === 'theme'
+                ? 'bg-surface text-ink font-bold shadow-2xs border border-divider/70'
+                : 'text-ink-muted hover:text-ink hover:bg-surface/60'
+            }`}
+          >
+            <PaletteIcon className={`h-4 w-4 ${activeTab === 'theme' ? 'text-primary' : 'text-ink-muted'}`} />
+            <span>Custom UI Design</span>
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'theme' ? (
+        <ThemeSettingsTab
+          theme={theme}
+          presets={presets}
+          currency={globalPosConfig.defaultCurrency || 'GHS'}
+          onPrimaryChange={setPrimaryColor}
+          onSidebarChange={setSidebarColor}
+          onAppBgChange={setAppBgColor}
+          onApplyPreset={applyPreset}
+          onResetTheme={handleResetTheme}
+        />
+      ) : (
+        <>
 
       {/* Global POS Configuration + Backup Snapshot Status */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -328,6 +409,8 @@ export function PlatformSystemPage() {
           </table>
         </div>
       </section>
+        </>
+      )}
     </div>
   )
 }
