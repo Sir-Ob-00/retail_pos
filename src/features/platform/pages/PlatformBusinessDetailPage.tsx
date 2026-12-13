@@ -1,6 +1,14 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useAuth } from '../../auth/context/useAuth'
+import {
+  listSupportSessions,
+  revokeSupportSession,
+  startSupportSession,
+  type SupportSession,
+} from '../api/platformSupportApi'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
 import type {
   PlatformInvoiceStatus,
   SubscriptionPlanId,
@@ -32,6 +40,7 @@ function companyInitials(name: string) {
 
 export function PlatformBusinessDetailPage() {
   const { id } = useParams<{ id: string }>()
+  const { session, user } = useAuth()
   const {
     platformBusinesses,
     platformInvoices,
@@ -42,7 +51,6 @@ export function PlatformBusinessDetailPage() {
     auditLogs,
     securityAlerts,
     merchantFeatureFlags,
-    supportSessions,
     plans,
     updatePlatformBusiness,
     updateMerchantFeatureFlags,
@@ -53,8 +61,6 @@ export function PlatformBusinessDetailPage() {
     togglePlatformTerminalRevoke,
     togglePlatformUserStatus,
     flagPlatformTransaction,
-    startSupportAccess,
-    revokeSupportAccess,
   } = useWorkspaceData()
 
   const biz = platformBusinesses.find((b) => b.id === id)
@@ -63,10 +69,13 @@ export function PlatformBusinessDetailPage() {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>(biz?.billingCycle || 'monthly')
   const [status, setStatus] = useState<SubscriptionStatus>(biz?.status || 'Active')
   const [changeReason, setChangeReason] = useState('')
-  const [supportDuration, setSupportDuration] = useState('30')
+  const [supportDuration, setSupportDuration] = useState('60')
   const [supportReason, setSupportReason] = useState('')
+  const [isStartingSupport, setIsStartingSupport] = useState(false)
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null)
+  const [bizSupportSessions, setBizSupportSessions] = useState<SupportSession[]>([])
   const [auditSearch, setAuditSearch] = useState('')
-  const [feedback, setFeedback] = useState<{ variant: 'success' | 'warning' | 'info'; message: string } | null>(
+  const [feedback, setFeedback] = useState<{ variant: 'success' | 'warning' | 'info' | 'danger'; message: string } | null>(
     null,
   )
 
@@ -86,10 +95,32 @@ export function PlatformBusinessDetailPage() {
     () => (biz ? platformTransactions.filter((t) => t.businessId === biz.id) : []),
     [biz, platformTransactions],
   )
-  const bizSupportSessions = useMemo(
-    () => (biz ? supportSessions.filter((s) => s.businessId === biz.id) : []),
-    [biz, supportSessions],
-  )
+  useEffect(() => {
+    const token = session?.token
+    const businessId = biz?.id
+    if (!token || !businessId) return
+
+    const controller = new AbortController()
+    let active = true
+
+    ;(async () => {
+      try {
+        const res = await listSupportSessions(token, {
+          businessId,
+          limit: 25,
+          signal: controller.signal,
+        })
+        if (active) setBizSupportSessions(res.sessions)
+      } catch {
+        // Ignore if business ID is mock-only or offline
+      }
+    })()
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [session?.token, biz?.id])
   const bizSecurityAlerts = useMemo(
     () => (biz ? securityAlerts.filter((a) => a.businessId === biz.id) : []),
     [biz, securityAlerts],
@@ -320,19 +351,64 @@ export function PlatformBusinessDetailPage() {
     })
   }
 
-  const handleGrantSupport = (e: FormEvent) => {
+  const handleGrantSupport = async (e: FormEvent) => {
     e.preventDefault()
-    if (!supportReason.trim()) {
-      setFeedback({ variant: 'warning', message: 'Enter a support ticket or reason to grant timed access.' })
+    const trimmedReason = supportReason.trim()
+    if (trimmedReason.length < 10 || trimmedReason.length > 500) {
+      setFeedback({
+        variant: 'warning',
+        message: 'Enter a support reason between 10 and 500 characters (shown to business owners).',
+      })
       return
     }
-    const mins = Number(supportDuration) || 30
-    const created = startSupportAccess(biz.id, mins, supportReason.trim())
-    setSupportReason('')
-    setFeedback({
-      variant: 'success',
-      message: `Support session ${created.id} started for ${mins} minutes and logged in Audit Logs.`,
-    })
+    const token = session?.token
+    if (!token) {
+      setFeedback({ variant: 'danger', message: 'Your session expired. Please sign in again.' })
+      return
+    }
+
+    const mins = Number(supportDuration) || 60
+    setIsStartingSupport(true)
+    try {
+      const created = await startSupportSession(token, biz.id, {
+        reason: trimmedReason,
+        durationMinutes: mins,
+      })
+      setBizSupportSessions((prev) => [created, ...prev])
+      setSupportReason('')
+      setFeedback({
+        variant: 'success',
+        message: `Support session ${created.id} started for ${mins} minutes. Owners have been notified.`,
+      })
+    } catch (err) {
+      setFeedback({
+        variant: 'danger',
+        message: extractErrorMessage(err, 'Could not start support session.'),
+      })
+    } finally {
+      setIsStartingSupport(false)
+    }
+  }
+
+  const handleRevokeSupport = async (supportSessionId: string) => {
+    const token = session?.token
+    if (!token) {
+      setFeedback({ variant: 'danger', message: 'Your session expired. Please sign in again.' })
+      return
+    }
+    setRevokingSessionId(supportSessionId)
+    try {
+      const ended = await revokeSupportSession(token, supportSessionId)
+      setBizSupportSessions((prev) => prev.map((s) => (s.id === ended.id ? ended : s)))
+      setFeedback({ variant: 'info', message: `Ended support session ${ended.id}.` })
+    } catch (err) {
+      setFeedback({
+        variant: 'danger',
+        message: extractErrorMessage(err, 'Could not end support session.'),
+      })
+    } finally {
+      setRevokingSessionId(null)
+    }
   }
 
   const handleExportAudit = () => {
@@ -698,32 +774,36 @@ export function PlatformBusinessDetailPage() {
                 >
                   <option value="15">15 minutes</option>
                   <option value="30">30 minutes</option>
-                  <option value="60">60 minutes</option>
-                  <option value="120">2 hours (max)</option>
+                  <option value="60">60 minutes (default)</option>
+                  <option value="120">2 hours</option>
+                  <option value="240">4 hours (max)</option>
                 </select>
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="sup-reason" className="text-xs font-semibold text-ink">
-                  Ticket / Reason *
+                  Reason (10–500 chars, shown to owners) *
                 </label>
                 <input
                   id="sup-reason"
                   type="text"
                   required
+                  minLength={10}
+                  maxLength={500}
                   value={supportReason}
                   onChange={(e) => setSupportReason(e.target.value)}
-                  placeholder="e.g. Ticket #8821 — Investigate offline till queue"
+                  placeholder="e.g. Owner reported a wrong stock count at Osu"
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
-                className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100 transition cursor-pointer"
+                disabled={isStartingSupport}
+                className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100 transition cursor-pointer disabled:opacity-50"
               >
                 <ShieldCheckIcon className="h-4 w-4" />
-                <span>Grant Timed Access</span>
+                <span>{isStartingSupport ? 'Starting Session...' : 'Start Support Session'}</span>
               </button>
             </form>
           </div>
@@ -1215,39 +1295,41 @@ export function PlatformBusinessDetailPage() {
                 </h2>
               </div>
               <div className="divide-y divide-divider/60">
-                {bizSupportSessions.map((sess) => (
-                  <div key={sess.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-xs">
-                    <div>
-                      <p className="font-semibold text-ink">
-                        {sess.id} · {sess.durationMinutes} min · Granted by {sess.grantedBy}
-                      </p>
-                      <p className="text-ink-muted mt-0.5">{sess.reason}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          sess.status === 'Active'
-                            ? 'bg-amber-50 text-amber-900 border border-amber-200/80'
-                            : 'bg-app text-ink-muted border border-divider'
-                        }`}
-                      >
-                        {sess.status}
-                      </span>
-                      {sess.status === 'Active' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            revokeSupportAccess(sess.id)
-                            setFeedback({ variant: 'info', message: `Revoked support session ${sess.id}.` })
-                          }}
-                          className="inline-flex items-center h-7.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer"
+                {bizSupportSessions.map((sess) => {
+                  const isMine = Boolean(user?.id && sess.operator.id === user.id)
+                  return (
+                    <div key={sess.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <p className="font-semibold text-ink">
+                          <span className="font-mono">{sess.id}</span> · {sess.operator.fullName} ·{' '}
+                          {sess.requestCount} requests
+                        </p>
+                        <p className="text-ink-muted mt-0.5">{sess.reason}</p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                            sess.status === 'active'
+                              ? 'bg-amber-50 text-amber-900 border border-amber-200/80'
+                              : 'bg-app text-ink-muted border border-divider'
+                          }`}
                         >
-                          Revoke
-                        </button>
-                      )}
+                          {sess.status}
+                        </span>
+                        {sess.status === 'active' && isMine && (
+                          <button
+                            type="button"
+                            disabled={revokingSessionId === sess.id}
+                            onClick={() => void handleRevokeSupport(sess.id)}
+                            className="inline-flex items-center h-7.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+                          >
+                            {revokingSessionId === sess.id ? 'Ending...' : 'End Session'}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </section>
           )}
