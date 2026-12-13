@@ -8,6 +8,7 @@ import {
   type CatalogueStatusFilter,
   type LiveCategory,
 } from '../api/catalogueApi'
+import { getCategoryImage } from '../lib/categoryImages'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { CheckCircleIcon, EyeIcon, PlusIcon, SearchIcon } from '../../../shared/ui/icons'
@@ -282,127 +283,152 @@ export function LiveCategoriesView() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[740px] text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                <th className="py-2.5 px-4">Category</th>
-                <th className="py-2.5 px-3">Code</th>
-                <th className="py-2.5 px-3 text-center">Order</th>
-                <th className="py-2.5 px-3 text-center">Active Products</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/60">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-ink-muted">
-                    Loading categories...
-                  </td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-ink-muted">
-                    No categories match the selected filters.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((cat) => {
-                  const status = cat.status ?? 'active'
-                  return (
-                    <tr key={cat.id} className="hover:bg-app/40 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className="h-3.5 w-3.5 rounded-full border border-black/15 shrink-0"
-                            style={{ backgroundColor: cat.color || '#6B336F' }}
+        <div className="p-4 sm:p-5">
+          {isLoading ? (
+            <div className="py-12 text-center text-xs text-ink-muted">
+              Loading categories...
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="py-12 text-center text-xs text-ink-muted">
+              No categories match the selected filters.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filtered.map((cat) => {
+                const status = cat.status ?? 'active'
+                const coverImage = getCategoryImage(businessId, cat.id)
+                const accent = cat.color || '#6B336F'
+                return (
+                  <article
+                    key={cat.id}
+                    className="group flex flex-col overflow-hidden rounded-xl border border-divider bg-surface shadow-xs hover:border-primary/40 hover:shadow-md transition-all"
+                  >
+                    {/* Cover Image / Color Banner */}
+                    <Link
+                      to={`/catalogue/categories/${cat.id}`}
+                      className="relative block h-32 w-full overflow-hidden"
+                      style={{ backgroundColor: coverImage ? undefined : accent }}
+                    >
+                      {coverImage ? (
+                        <>
+                          <img
+                            src={coverImage}
+                            alt={cat.name}
+                            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
-                          <div className="min-w-0">
-                            <Link
-                              to={`/catalogue/categories/${cat.id}`}
-                              className="font-semibold text-ink hover:text-primary hover:underline"
-                            >
-                              {cat.name}
-                            </Link>
-                            {cat.description && (
-                              <p className="text-[11px] text-ink-muted truncate max-w-[260px]">
-                                {cat.description}
-                              </p>
-                            )}
-                          </div>
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
+                        </>
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-white/15 to-black/20">
+                          <span className="text-2xl font-bold tracking-tight text-white/90 select-none">
+                            {cat.name.slice(0, 2).toUpperCase()}
+                          </span>
                         </div>
-                      </td>
-                      <td className="py-3 px-3 font-mono text-xs text-ink-muted">
-                        {cat.code || '—'}
-                      </td>
-                      <td className="py-3 px-3 text-center tabular-nums text-xs text-ink">
-                        {cat.sortOrder}
-                      </td>
-                      <td className="py-3 px-3 text-center tabular-nums font-semibold text-ink">
-                        {cat.productCount}
-                      </td>
-                      <td className="py-3 px-3">
+                      )}
+
+                      {/* Top overlay badges */}
+                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+                        {cat.code ? (
+                          <span className="rounded-md bg-black/55 backdrop-blur-xs px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                            {cat.code}
+                          </span>
+                        ) : (
+                          <span />
+                        )}
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize shadow-xs ${
                             status === 'active'
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-                              : 'bg-app text-ink-muted border border-divider'
+                              ? 'bg-emerald-50/95 text-emerald-800 border border-emerald-200'
+                              : 'bg-surface/95 text-ink-muted border border-divider'
                           }`}
                         >
                           {status}
                         </span>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          {canSeeArchived && (
+                      </div>
+
+                      {/* Bottom-left product count badge */}
+                      <div className="absolute bottom-2 left-2">
+                        <span className="inline-flex items-center rounded-md bg-black/60 backdrop-blur-xs px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          {cat.productCount} {cat.productCount === 1 ? 'product' : 'products'}
+                        </span>
+                      </div>
+                    </Link>
+
+                    {/* Card Body */}
+                    <div className="flex flex-1 flex-col p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-black/15 shrink-0"
+                            style={{ backgroundColor: accent }}
+                          />
+                          <Link
+                            to={`/catalogue/categories/${cat.id}`}
+                            className="font-semibold text-sm text-ink hover:text-primary hover:underline truncate"
+                          >
+                            {cat.name}
+                          </Link>
+                        </div>
+                        <span className="shrink-0 text-[10px] text-ink-muted">
+                          #{cat.sortOrder}
+                        </span>
+                      </div>
+
+                      {cat.description && (
+                        <p className="mt-1 text-xs text-ink-muted line-clamp-1">
+                          {cat.description}
+                        </p>
+                      )}
+
+                      {/* Card Footer Actions */}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-divider/70 pt-2.5">
+                        {canSeeArchived && (
+                          <Link
+                            to={`/catalogue/categories/${cat.id}`}
+                            className="inline-flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg border border-divider bg-app/60 px-2 text-xs font-semibold text-ink hover:text-primary hover:border-primary/40 transition"
+                          >
+                            <EyeIcon className="h-3.5 w-3.5" />
+                            <span>View</span>
+                          </Link>
+                        )}
+                        {isOwner && !isRestricted && status === 'active' && (
+                          <>
                             <Link
-                              to={`/catalogue/categories/${cat.id}`}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink hover:text-primary hover:border-primary/40 transition"
+                              to={`/catalogue/categories/${cat.id}/edit`}
+                              className="inline-flex h-7.5 flex-1 items-center justify-center rounded-lg border border-divider bg-surface px-2 text-xs font-semibold text-ink hover:bg-app transition"
                             >
-                              <EyeIcon className="h-3.5 w-3.5" />
-                              <span>View</span>
+                              Edit
                             </Link>
-                          )}
-                          {isOwner && !isRestricted && status === 'active' && (
-                            <>
-                              <Link
-                                to={`/catalogue/categories/${cat.id}/edit`}
-                                className="inline-flex h-8 items-center rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-app transition"
-                              >
-                                Edit
-                              </Link>
-                              <button
-                                type="button"
-                                onClick={() => void openArchiveModal(cat)}
-                                className="inline-flex h-8 items-center rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink-muted hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition cursor-pointer"
-                              >
-                                Archive
-                              </button>
-                            </>
-                          )}
-                          {isOwner && !isRestricted && status === 'archived' && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setReactivateTarget(cat)
-                                setReactivateReason('')
-                                setReactivateError(null)
-                              }}
-                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+                              onClick={() => void openArchiveModal(cat)}
+                              className="inline-flex h-7.5 items-center justify-center rounded-lg border border-divider bg-surface px-2 text-xs font-semibold text-ink-muted hover:text-rose-700 hover:border-rose-200 hover:bg-rose-50 transition cursor-pointer"
                             >
-                              <CheckCircleIcon className="h-3.5 w-3.5" />
-                              <span>Reactivate</span>
+                              Archive
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })
-              )}
-            </tbody>
-          </table>
+                          </>
+                        )}
+                        {isOwner && !isRestricted && status === 'archived' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReactivateTarget(cat)
+                              setReactivateReason('')
+                              setReactivateError(null)
+                            }}
+                            className="inline-flex h-7.5 flex-1 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+                          >
+                            <CheckCircleIcon className="h-3.5 w-3.5" />
+                            <span>Reactivate</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </div>
 
         {hasMore && nextCursor && (

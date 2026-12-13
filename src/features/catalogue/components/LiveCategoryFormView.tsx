@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import {
@@ -7,9 +7,14 @@ import {
   updateCategory,
   type LiveCategoryDetail,
 } from '../api/catalogueApi'
+import {
+  compressCategoryImageFile,
+  getCategoryImage,
+  setCategoryImage,
+} from '../lib/categoryImages'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
-import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
+import { ArrowLeftIcon, CheckCircleIcon, TrashIcon } from '../../../shared/ui/icons'
 
 const COLOR_SWATCHES = ['#6B336F', '#2563EB', '#059669', '#F59E0B', '#DC2626', '#0D9488', '#4F46E5']
 
@@ -31,6 +36,11 @@ export function LiveCategoryFormView() {
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('#6B336F')
   const [sortOrder, setSortOrder] = useState('0')
+  const [imagePreview, setImagePreview] = useState<string | null>(() =>
+    isEdit && id && businessId ? getCategoryImage(businessId, id) : null,
+  )
+  const [imageError, setImageError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isStale, setIsStale] = useState(false)
@@ -52,6 +62,7 @@ export function LiveCategoryFormView() {
         setDescription(cat.description || '')
         setColor(cat.color || '#6B336F')
         setSortOrder(String(cat.sortOrder ?? 0))
+        setImagePreview(getCategoryImage(businessId, cat.id))
         setError(null)
         setIsStale(false)
       } catch (err) {
@@ -68,6 +79,20 @@ export function LiveCategoryFormView() {
       controller.abort()
     }
   }, [isEdit, id, token, businessId, reloadTick])
+
+  const handleImageChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setImageError(null)
+    try {
+      const dataUrl = await compressCategoryImageFile(file)
+      setImagePreview(dataUrl)
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'Unable to process image.')
+    } finally {
+      e.target.value = ''
+    }
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -108,6 +133,7 @@ export function LiveCategoryFormView() {
           color: color.trim() || null,
           sortOrder: orderNum,
         })
+        setCategoryImage(businessId, updated.id, imagePreview)
         navigate(`/catalogue/categories/${updated.id}`, {
           state: { notice: `Updated category "${updated.name}".` },
         })
@@ -121,6 +147,9 @@ export function LiveCategoryFormView() {
         color: color.trim() || undefined,
         sortOrder: orderNum,
       })
+      if (imagePreview) {
+        setCategoryImage(businessId, created.id, imagePreview)
+      }
       navigate('/catalogue/categories', {
         state: { notice: `Created category "${created.name}".` },
       })
@@ -192,8 +221,72 @@ export function LiveCategoryFormView() {
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-4"
+          className="rounded-xl border border-divider bg-surface p-5 sm:p-6 space-y-5"
         >
+          {/* Category Cover Image */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-ink">
+                Category Image <span className="font-normal text-ink-muted">(optional)</span>
+              </label>
+              {imagePreview && (
+                <button
+                  type="button"
+                  onClick={() => setImagePreview(null)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:underline cursor-pointer"
+                >
+                  <TrashIcon className="h-3.5 w-3.5" />
+                  <span>Remove image</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+              <div
+                className="relative h-28 w-full sm:w-48 shrink-0 overflow-hidden rounded-xl border border-divider flex items-center justify-center"
+                style={{
+                  backgroundColor: imagePreview ? undefined : color || '#6B336F',
+                }}
+              >
+                {imagePreview ? (
+                  <img
+                    src={imagePreview}
+                    alt={name || 'Category preview'}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="text-center px-3">
+                    <span className="text-2xl font-bold text-white/90 tracking-tight">
+                      {(name.trim() || 'CAT').slice(0, 2).toUpperCase()}
+                    </span>
+                    <p className="text-[10px] text-white/80 mt-0.5">Card cover preview</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => void handleImageChange(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex h-9 items-center rounded-lg border border-divider bg-app px-3.5 text-xs font-semibold text-ink hover:border-primary hover:text-primary transition cursor-pointer"
+                >
+                  {imagePreview ? 'Change Image' : 'Upload Image'}
+                </button>
+                <p className="text-[11px] text-ink-muted">
+                  JPEG, PNG, or WebP up to 5 MB. Shown on the Categories card view.
+                </p>
+                {imageError && <p className="text-xs text-rose-700">{imageError}</p>}
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label htmlFor="cat-name" className="text-xs font-semibold text-ink">

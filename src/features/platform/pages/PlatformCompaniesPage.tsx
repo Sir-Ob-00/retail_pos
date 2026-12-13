@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LivePlatformCompaniesView } from '../components/LivePlatformCompaniesView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import type {
   SubscriptionPlanId,
@@ -32,6 +34,14 @@ function companyInitials(name: string) {
 }
 
 export function PlatformCompaniesPage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LivePlatformCompaniesView />
+  }
+  return <LegacyPlatformCompaniesPage />
+}
+
+function LegacyPlatformCompaniesPage() {
   const { platformBusinesses, plans, updatePlatformBusiness } = useWorkspaceData()
 
   const [viewMode, setViewMode] = useState<ViewMode>('cards')

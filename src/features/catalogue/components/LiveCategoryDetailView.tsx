@@ -6,6 +6,7 @@ import {
   getCategory,
   type LiveCategoryDetail,
 } from '../api/catalogueApi'
+import { getCategoryImage } from '../lib/categoryImages'
 import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon } from '../../../shared/ui/icons'
@@ -78,6 +79,8 @@ export function LiveCategoryDetailView() {
     )
   }
 
+  const coverImage = getCategoryImage(businessId, category.id)
+
   return (
     <div className="space-y-5 pb-12">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -89,6 +92,13 @@ export function LiveCategoryDetailView() {
           >
             <ArrowLeftIcon className="h-4 w-4" />
           </Link>
+          {coverImage && (
+            <img
+              src={coverImage}
+              alt={category.name}
+              className="h-12 w-16 shrink-0 rounded-lg border border-divider object-cover"
+            />
+          )}
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span

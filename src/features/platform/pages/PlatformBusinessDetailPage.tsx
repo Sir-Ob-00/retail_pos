@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useContext, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LivePlatformBusinessDetailView } from '../components/LivePlatformBusinessDetailView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { useAuth } from '../../auth/context/useAuth'
 import {
@@ -39,6 +41,14 @@ function companyInitials(name: string) {
 }
 
 export function PlatformBusinessDetailPage() {
+  const auth = useContext(AuthContext)
+  if (auth?.session?.token) {
+    return <LivePlatformBusinessDetailView />
+  }
+  return <LegacyPlatformBusinessDetailPage />
+}
+
+function LegacyPlatformBusinessDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { session, user } = useAuth()
   const {
