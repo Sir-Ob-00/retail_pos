@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LiveSalesView } from '../components/LiveSalesView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
@@ -34,6 +36,16 @@ type StatusFilterTab = 'all' | 'confirmed' | 'refunded' | 'exceptions'
 type SalesSortBy = 'newest' | 'highest' | 'lowest' | 'refunded'
 
 export function SalesPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LiveSalesView />
+  }
+  return <LegacySalesPage />
+}
+
+function LegacySalesPage() {
   const { session } = useAuth()
   return <SalesWorkspace key={session?.activeBusiness.businessId} />
 }

@@ -1,6 +1,8 @@
 import { completeSaleWithReceipt } from '../lib/completeSale'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { AuthContext } from '../../auth/context/authContextDef'
+import { LivePosView } from '../components/LivePosView'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { STAFF_AVATARS } from '../../../shared/lib/productImages'
 import { Alert } from '../../../shared/ui/Alert'
@@ -142,6 +144,16 @@ function PauseSvg({ className = 'h-3.5 w-3.5' }: { className?: string }) {
 }
 
 export function PosPage() {
+  const auth = useContext(AuthContext)
+  const token = auth?.session?.token
+  const businessId = auth?.session?.activeBusiness?.businessId
+  if (token && businessId && businessId !== 'unassigned') {
+    return <LivePosView />
+  }
+  return <LegacyPosPage />
+}
+
+function LegacyPosPage() {
   const { session, user } = useAuth()
   return (
     <PosWorkspace
