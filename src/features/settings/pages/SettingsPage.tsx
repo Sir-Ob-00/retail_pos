@@ -12,10 +12,12 @@ import {
   ReceiptIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
+  TagIcon,
   XIcon,
 } from '../../../shared/ui/icons'
 import { AuthContext } from '../../auth/context/authContextDef'
 import { BusinessProfileTab } from '../components/BusinessProfileTab'
+import { LiveBusinessBillingTab } from '../components/LiveBusinessBillingTab'
 import {
   InventorySettingsTab,
   PosCheckoutTab,
@@ -41,6 +43,7 @@ const SETTINGS_TABS: {
 }[] = [
   { id: 'theme', label: 'Themes & Brand', Icon: PaletteIcon },
   { id: 'business', label: 'Business Profile', Icon: BuildingIcon },
+  { id: 'billing', label: 'Billing & Plan', Icon: TagIcon },
   { id: 'receipt', label: 'Receipt & Taxes', Icon: PrinterIcon },
   { id: 'pos', label: 'Checkout Policies', Icon: ReceiptIcon },
   { id: 'inventory', label: 'Inventory & Ledger', Icon: BoxesIcon },
@@ -234,6 +237,16 @@ export function SettingsPage() {
         {activeTab === 'business' && (
           <BusinessProfileTab business={settings.business} onChange={updateBusinessSettings} />
         )}
+
+        {activeTab === 'billing' &&
+          (auth?.session?.token && businessId && businessId !== 'unassigned' ? (
+            <LiveBusinessBillingTab />
+          ) : (
+            <Alert variant="info" className="text-sm">
+              Sign in as a business owner to view live subscription limits, switch plans, and
+              download invoices.
+            </Alert>
+          ))}
 
         {activeTab === 'receipt' &&
           (auth?.session?.token && businessId && businessId !== 'unassigned' ? (

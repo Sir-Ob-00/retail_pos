@@ -1,11 +1,19 @@
 import { escapeHtml } from '../../../shared/lib/exportUtils'
 import type { SystemSettings, ThemeConfig } from '../types'
 
-export type SettingsTabId = 'theme' | 'business' | 'receipt' | 'pos' | 'inventory' | 'security'
+export type SettingsTabId =
+  | 'theme'
+  | 'business'
+  | 'billing'
+  | 'receipt'
+  | 'pos'
+  | 'inventory'
+  | 'security'
 
 export const VALID_SETTINGS_TABS: SettingsTabId[] = [
   'theme',
   'business',
+  'billing',
   'receipt',
   'pos',
   'inventory',
