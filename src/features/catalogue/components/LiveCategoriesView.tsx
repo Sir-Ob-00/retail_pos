@@ -8,7 +8,6 @@ import {
   type CatalogueStatusFilter,
   type LiveCategory,
 } from '../api/catalogueApi'
-import { getCategoryImage } from '../lib/categoryImages'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { CheckCircleIcon, EyeIcon, PlusIcon, SearchIcon } from '../../../shared/ui/icons'
@@ -296,7 +295,7 @@ export function LiveCategoriesView() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {filtered.map((cat) => {
                 const status = cat.status ?? 'active'
-                const coverImage = getCategoryImage(businessId, cat.id)
+                const coverImage = cat.thumbnailUrl || cat.imageUrl || null
                 const accent = cat.color || '#6B336F'
                 return (
                   <article

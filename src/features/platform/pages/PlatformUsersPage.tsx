@@ -10,6 +10,7 @@ import {
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
+import { PlatformAllUsersSection } from '../components/PlatformAllUsersSection'
 import {
   CheckCircleIcon,
   DownloadIcon,
@@ -413,7 +414,16 @@ export function PlatformUsersPage() {
                         </span>
                       </td>
 
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                        {!isSelf && (
+                          <Link
+                            to={`/platform/users/${op.id}/edit`}
+                            state={{ operator: op }}
+                            className="inline-flex items-center h-8 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-app transition"
+                          >
+                            Edit
+                          </Link>
+                        )}
                         <button
                           type="button"
                           disabled={isSelf}
@@ -482,6 +492,8 @@ export function PlatformUsersPage() {
           </div>
         )}
       </section>
+
+      <PlatformAllUsersSection />
 
       {/* Suspend / Restore Reason Modal */}
       {toggleTarget && (

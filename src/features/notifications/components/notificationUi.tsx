@@ -7,7 +7,15 @@ import {
   ShieldCheckIcon,
   ShoppingCartIcon,
 } from '../../../shared/ui/icons'
-import type { NotificationCategory } from '../data/initialNotifications'
+
+export type NotificationCategory =
+  | 'Billing'
+  | 'Security'
+  | 'Operations'
+  | 'Companies'
+  | 'Inventory'
+  | 'Sales'
+  | 'System'
 
 export function PushPinSvg({
   filled = false,

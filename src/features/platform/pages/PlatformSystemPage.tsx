@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { ThemeSettingsTab } from '../../settings/components/ThemeSettingsTab'
 import { useTheme } from '../../settings/context/useTheme'
-import type { GlobalPosConfig } from '../data/platformAdvanced'
+import { PlatformLiveSettingsPanel } from '../components/PlatformLiveSettingsPanel'
 import { Alert } from '../../../shared/ui/Alert'
 import { CheckCircleIcon, DownloadIcon, PaletteIcon, PlusIcon, SettingsIcon } from '../../../shared/ui/icons'
 
@@ -23,17 +23,9 @@ export function PlatformSystemPage() {
     resetToDefaultTheme,
   } = useTheme()
 
-  const {
-    globalPosConfig,
-    backups,
-    coupons,
-    platformBusinesses,
-    updateGlobalPosConfig,
-    triggerManualBackup,
-    toggleCouponActive,
-  } = useWorkspaceData()
+  // Backups and coupons have no backend endpoint yet, so they remain local data.
+  const { backups, coupons, triggerManualBackup, toggleCouponActive } = useWorkspaceData()
 
-  const [draft, setDraft] = useState<GlobalPosConfig>(globalPosConfig)
   const [notice, setNotice] = useState<string | null>(null)
 
   const handleSelectTab = (tab: PlatformSystemTab) => {
@@ -48,12 +40,6 @@ export function PlatformSystemPage() {
     setNotice('Theme colors restored to platform defaults.')
   }
 
-  const handleSaveConfig = (e: FormEvent) => {
-    e.preventDefault()
-    updateGlobalPosConfig(draft)
-    setNotice('Saved global POS platform configuration and logged in Audit History.')
-  }
-
   const handleManualBackup = () => {
     const created = triggerManualBackup('Manual Super Admin Full Snapshot')
     setNotice(`Created verified backup ${created.id} (${created.sizeMb} MB).`)
@@ -64,8 +50,6 @@ export function PlatformSystemPage() {
       {
         backupId,
         exportedAt: new Date().toISOString(),
-        companiesCount: platformBusinesses.length,
-        globalPosConfig,
       },
       null,
       2,
@@ -159,7 +143,7 @@ export function PlatformSystemPage() {
         <ThemeSettingsTab
           theme={theme}
           presets={presets}
-          currency={globalPosConfig.defaultCurrency || 'GHS'}
+          currency="GHS"
           onPrimaryChange={setPrimaryColor}
           onSidebarChange={setSidebarColor}
           onAppBgChange={setAppBgColor}
@@ -169,145 +153,11 @@ export function PlatformSystemPage() {
       ) : (
         <>
 
-      {/* Global POS Configuration + Backup Snapshot Status */}
+      <PlatformLiveSettingsPanel onNotice={setNotice} />
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <form
-          onSubmit={handleSaveConfig}
-          className="lg:col-span-7 rounded-xl border border-divider bg-surface p-5 space-y-4"
-        >
-          <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-            Global POS Defaults &amp; Rollout
-          </h2>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="space-y-1.5">
-              <label htmlFor="sys-curr" className="text-xs font-semibold text-ink">
-                Default Platform Currency
-              </label>
-              <select
-                id="sys-curr"
-                value={draft.defaultCurrency}
-                onChange={(e) => setDraft({ ...draft, defaultCurrency: e.target.value })}
-                className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-              >
-                <option value="GHS">GHS (Ghana Cedi)</option>
-                <option value="USD">USD (US Dollar)</option>
-                <option value="NGN">NGN (Nigerian Naira)</option>
-                <option value="KES">KES (Kenyan Shilling)</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sys-tax" className="text-xs font-semibold text-ink">
-                Default VAT / Tax Rate (%)
-              </label>
-              <input
-                id="sys-tax"
-                type="number"
-                min="0"
-                max="30"
-                step="0.5"
-                value={draft.defaultTaxRatePct}
-                onChange={(e) => setDraft({ ...draft, defaultTaxRatePct: Number(e.target.value) || 0 })}
-                className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm tabular-nums text-ink focus:border-primary focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sys-barcode" className="text-xs font-semibold text-ink">
-                Global Barcode Standard
-              </label>
-              <select
-                id="sys-barcode"
-                value={draft.barcodeStandard}
-                onChange={(e) =>
-                  setDraft({ ...draft, barcodeStandard: e.target.value as GlobalPosConfig['barcodeStandard'] })
-                }
-                className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-              >
-                <option value="EAN-13">EAN-13</option>
-                <option value="Code 128">Code 128</option>
-                <option value="UPC-A">UPC-A</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sys-release" className="text-xs font-semibold text-ink">
-                POS Terminal Release Channel
-              </label>
-              <select
-                id="sys-release"
-                value={draft.posReleaseChannel}
-                onChange={(e) =>
-                  setDraft({ ...draft, posReleaseChannel: e.target.value as GlobalPosConfig['posReleaseChannel'] })
-                }
-                className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-              >
-                <option value="Stable (v2.4.1)">Stable (v2.4.1)</option>
-                <option value="Beta (v2.5.0-rc1)">Beta (v2.5.0-rc1)</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sys-backup" className="text-xs font-semibold text-ink">
-                Automated Backup Schedule
-              </label>
-              <select
-                id="sys-backup"
-                value={draft.backupSchedule}
-                onChange={(e) =>
-                  setDraft({ ...draft, backupSchedule: e.target.value as GlobalPosConfig['backupSchedule'] })
-                }
-                className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink cursor-pointer"
-              >
-                <option value="Daily 02:00 UTC">Daily 02:00 UTC</option>
-                <option value="Every 12 Hours">Every 12 Hours</option>
-                <option value="Weekly Sunday">Weekly Sunday</option>
-              </select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="sys-retain" className="text-xs font-semibold text-ink">
-                Backup Retention (days)
-              </label>
-              <input
-                id="sys-retain"
-                type="number"
-                min="7"
-                max="365"
-                value={draft.retentionDays}
-                onChange={(e) => setDraft({ ...draft, retentionDays: Number(e.target.value) || 90 })}
-                className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm tabular-nums text-ink focus:border-primary focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="sys-footer" className="text-xs font-semibold text-ink">
-              Default Receipt Footer Branding
-            </label>
-            <input
-              id="sys-footer"
-              type="text"
-              value={draft.defaultReceiptFooter}
-              onChange={(e) => setDraft({ ...draft, defaultReceiptFooter: e.target.value })}
-              className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
-            />
-          </div>
-
-          <div className="flex justify-end pt-2 border-t border-divider/70">
-            <button
-              type="submit"
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
-            >
-              <CheckCircleIcon className="h-4 w-4" />
-              <span>Save Platform Configuration</span>
-            </button>
-          </div>
-        </form>
-
         {/* Automated Backups History */}
-        <section className="lg:col-span-5 rounded-xl border border-divider bg-surface overflow-hidden self-start">
+        <section className="lg:col-span-12 rounded-xl border border-divider bg-surface overflow-hidden self-start">
           <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
               Database Backups ({backups.length})

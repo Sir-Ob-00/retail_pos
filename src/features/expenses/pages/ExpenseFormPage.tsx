@@ -1,11 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type {
-  ExpenseCategory,
-  ExpenseRecord,
-  ExpenseStatus,
-} from '../../../app/context/workspaceDataDef'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatMoney, toMinor } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import {
   ArrowLeftIcon,
@@ -15,12 +11,21 @@ import {
   StoreIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { formatMoney } from '../../sales/data/mockSales'
+import { createExpense, getExpense, listExpenses, updateExpense } from '../api/expensesApi'
+import { listSuppliers } from '../../suppliers/api/suppliersApi'
 import {
+  CATEGORY_KEY,
   EXPENSE_CATEGORIES,
   EXPENSE_PAYMENT_METHODS,
+  METHOD_KEY,
+  STATUS_KEY,
   expenseStatusPill,
   formatExpenseDate,
+  toExpenseRecord,
+  type ExpenseCategory,
+  type ExpensePaymentMethodLabel,
+  type ExpenseRecord,
+  type ExpenseStatus,
 } from '../lib/expenseHelpers'
 
 interface ShopOption {
@@ -35,8 +40,8 @@ interface ExpenseFormContentProps {
   defaultBranchId: string
   shops: ShopOption[]
   vendorSuggestions: string[]
-  onCreate: (input: Omit<ExpenseRecord, 'id'>) => ExpenseRecord
-  onUpdate: (id: string, input: Partial<Omit<ExpenseRecord, 'id'>>) => void
+  token: string
+  businessId: string
 }
 
 function ExpenseFormContent({
@@ -46,10 +51,11 @@ function ExpenseFormContent({
   defaultBranchId,
   shops,
   vendorSuggestions,
-  onCreate,
-  onUpdate,
+  token,
+  businessId,
 }: ExpenseFormContentProps) {
   const navigate = useNavigate()
+  const [saving, setSaving] = useState(false)
   const isEditing = Boolean(existing)
 
   const [title, setTitle] = useState(existing?.title || '')
@@ -62,7 +68,7 @@ function ExpenseFormContent({
   const [vendor, setVendor] = useState(existing?.vendor || '')
   const [amount, setAmount] = useState(existing ? String(existing.amount) : '')
   const [date, setDate] = useState(existing?.date || new Date().toISOString().slice(0, 10))
-  const [paymentMethod, setPaymentMethod] = useState<ExpenseRecord['paymentMethod']>(
+  const [paymentMethod, setPaymentMethod] = useState<ExpensePaymentMethodLabel>(
     existing?.paymentMethod || 'Bank Transfer',
   )
   const [status, setStatus] = useState<ExpenseStatus>(existing?.status || 'Paid')
@@ -98,8 +104,8 @@ function ExpenseFormContent({
     return {
       title: cleanTitle,
       category,
-      branchId: selectedShop?.id || existing?.branchId || 'br_osu',
-      branchName: selectedShop?.name || existing?.branchName || 'Main Shop',
+      branchId: selectedShop?.id || existing?.branchId || '',
+      branchName: selectedShop?.name || existing?.branchName || '',
       vendor: cleanVendor,
       amount: Number(parsedAmount.toFixed(2)),
       date: date.trim(),
@@ -111,21 +117,46 @@ function ExpenseFormContent({
     }
   }
 
-  const submitForm = (addAnother: boolean) => {
+  const submitForm = async (addAnother: boolean) => {
     setError(null)
     setSavedNotice(null)
     const payload = validateAndBuild()
     if (!payload) return
-
-    if (existing) {
-      onUpdate(existing.id, payload)
-      navigate(`/expenses/${encodeURIComponent(existing.id)}`, {
-        state: { notice: `Updated expense "${payload.title}".` },
-      })
+    if (!payload.branchId) {
+      setError('Choose the shop this expense belongs to.')
       return
     }
 
-    onCreate(payload)
+    const body = {
+      title: payload.title,
+      category: CATEGORY_KEY[payload.category],
+      vendor: payload.vendor,
+      amountMinor: toMinor(payload.amount),
+      date: payload.date,
+      status: STATUS_KEY[payload.status],
+      paymentMethod: METHOD_KEY[payload.paymentMethod],
+      reference: payload.reference ?? null,
+      notes: payload.notes ?? null,
+      branchId: payload.branchId,
+    }
+
+    setSaving(true)
+    try {
+      if (existing) {
+        await updateExpense(token, businessId, existing.id, existing.version, body)
+        navigate(`/expenses/${encodeURIComponent(existing.id)}`, {
+          state: { notice: `Updated expense "${payload.title}".` },
+        })
+        return
+      }
+      await createExpense(token, businessId, body)
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Could not save the expense.'))
+      return
+    } finally {
+      setSaving(false)
+    }
+
     if (addAnother) {
       setTitle('')
       setVendor('')
@@ -142,7 +173,7 @@ function ExpenseFormContent({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    submitForm(false)
+    void submitForm(false)
   }
 
   const backHref = existing ? `/expenses/${encodeURIComponent(existing.id)}` : '/expenses'
@@ -307,7 +338,7 @@ function ExpenseFormContent({
                   id="exp-method"
                   value={paymentMethod}
                   onChange={(e) =>
-                    setPaymentMethod(e.target.value as ExpenseRecord['paymentMethod'])
+                    setPaymentMethod(e.target.value as ExpensePaymentMethodLabel)
                   }
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none cursor-pointer"
                 >
@@ -384,7 +415,8 @@ function ExpenseFormContent({
             {!isEditing && (
               <button
                 type="button"
-                onClick={() => submitForm(true)}
+                disabled={saving}
+                onClick={() => void submitForm(true)}
                 className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-primary/40 bg-surface px-4 text-xs sm:text-sm font-semibold text-primary hover:bg-selected/50 transition cursor-pointer"
               >
                 <PlusIcon className="h-4 w-4" />
@@ -393,10 +425,11 @@ function ExpenseFormContent({
             )}
             <button
               type="submit"
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+              disabled={saving}
+              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer disabled:opacity-60"
             >
               <CheckCircleIcon className="h-4 w-4" />
-              <span>{isEditing ? 'Save Changes' : 'Save Expense'}</span>
+              <span>{saving ? 'Saving…' : isEditing ? 'Save Changes' : 'Save Expense'}</span>
             </button>
           </div>
         </div>
@@ -486,46 +519,67 @@ function ExpenseFormContent({
 export function ExpenseFormPage() {
   const { id } = useParams<{ id: string }>()
   const { session, user } = useAuth()
-  const {
-    expenses,
-    suppliers = [],
-    branches: wsBranches = [],
-    addExpense,
-    updateExpense,
-  } = useWorkspaceData()
-
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
   const currency = session?.activeBusiness.currency || 'GHS'
-  const businessKey = session?.activeBusiness.businessId || 'default'
-  const existing = id ? expenses.find((e) => e.id === id) : undefined
+
+  const [existing, setExisting] = useState<ExpenseRecord | undefined>(undefined)
+  const [loading, setLoading] = useState(Boolean(id))
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [vendorSuggestions, setVendorSuggestions] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!id || !token || !businessId) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setLoadError(null)
+      await getExpense(token, businessId, id, controller.signal)
+        .then((e) => setExisting(toExpenseRecord(e)))
+        .catch((cause) => {
+          if (!controller.signal.aborted) setLoadError(extractErrorMessage(cause, 'Expense not found.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [id, token, businessId])
+
+  // Vendor suggestions: recent expense vendors + supplier names (best effort).
+  useEffect(() => {
+    if (!token || !businessId) return
+    const controller = new AbortController()
+    Promise.allSettled([
+      listExpenses(token, businessId, { limit: 100, signal: controller.signal }),
+      listSuppliers(token, businessId, { limit: 100, signal: controller.signal }),
+    ]).then(([exp, sup]) => {
+      if (controller.signal.aborted) return
+      const set = new Set<string>()
+      if (exp.status === 'fulfilled') for (const e of exp.value.items) if (e.vendor?.trim()) set.add(e.vendor.trim())
+      if (sup.status === 'fulfilled') for (const s of sup.value.items) if (s.name.trim()) set.add(s.name.trim())
+      setVendorSuggestions([...set].sort((a, b) => a.localeCompare(b)))
+    })
+    return () => controller.abort()
+  }, [token, businessId])
 
   const sessionBranches = session?.activeBusiness.branches
   const shops = useMemo<ShopOption[]>(() => {
-    const activeWs = wsBranches.filter((b) => b.status === 'Active')
-    const base =
-      activeWs.length > 0
-        ? activeWs.map((b) => ({ id: b.id, name: b.name }))
-        : (sessionBranches || []).map((b) => ({ id: b.id, name: b.name }))
-    if (existing && !base.some((s) => s.id === existing.branchId)) {
+    const base = (sessionBranches || []).map((b) => ({ id: b.id, name: b.name }))
+    if (existing && existing.branchId && !base.some((s) => s.id === existing.branchId)) {
       return [...base, { id: existing.branchId, name: existing.branchName }]
     }
     return base
-  }, [wsBranches, sessionBranches, existing])
+  }, [sessionBranches, existing])
 
-  const vendorSuggestions = useMemo(() => {
-    const set = new Set<string>()
-    for (const exp of expenses) {
-      if (exp.vendor.trim()) set.add(exp.vendor.trim())
-    }
-    for (const sup of suppliers) {
-      if (sup.name.trim()) set.add(sup.name.trim())
-    }
-    return [...set].sort((a, b) => a.localeCompare(b))
-  }, [expenses, suppliers])
+  if (id && loading) {
+    return <div className="py-16 text-center text-sm text-ink-muted">Loading expense…</div>
+  }
 
   if (id && !existing) {
     return (
       <div className="space-y-4 pb-10">
-        <Alert variant="warning">Expense not found.</Alert>
+        <Alert variant="warning">{loadError || 'Expense not found.'}</Alert>
         <Link
           to="/expenses"
           className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition"
@@ -539,15 +593,15 @@ export function ExpenseFormPage() {
 
   return (
     <ExpenseFormContent
-      key={existing ? `edit-${existing.id}-${businessKey}` : `new-${businessKey}`}
+      key={existing ? `edit-${existing.id}-${businessId}` : `new-${businessId}`}
       existing={existing}
       currency={currency}
       actorName={user?.fullName || 'Store Owner'}
       defaultBranchId={session?.activeBranch?.id || shops[0]?.id || ''}
       shops={shops}
       vendorSuggestions={vendorSuggestions}
-      onCreate={addExpense}
-      onUpdate={updateExpense}
+      token={token}
+      businessId={businessId}
     />
   )
 }

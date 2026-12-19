@@ -16,6 +16,8 @@ export interface LiveCategory {
   code: string | null
   description?: string | null
   color: string | null
+  imageUrl?: string | null
+  thumbnailUrl?: string | null
   sortOrder: number
   status?: 'active' | 'archived'
   archivedAt?: string | null
@@ -269,6 +271,35 @@ export async function reactivateCategory(
   const res = await apiRequest<ApiSuccessEnvelope<LiveCategory>>(
     bizPath(businessId, `/categories/${encodeURIComponent(categoryId)}/reactivate`),
     { method: 'POST', token, body: { reason: reason.trim() } },
+  )
+  return unwrapEnvelope(res)
+}
+
+// POST /categories/{categoryId}/image (multipart)
+export async function setCategoryImage(
+  token: string,
+  businessId: string,
+  categoryId: string,
+  file: File,
+): Promise<LiveCategory> {
+  const formData = new FormData()
+  formData.append('image', file)
+  const res = await apiRequest<ApiSuccessEnvelope<LiveCategory>>(
+    bizPath(businessId, `/categories/${encodeURIComponent(categoryId)}/image`),
+    { method: 'POST', token, body: formData },
+  )
+  return unwrapEnvelope(res)
+}
+
+// DELETE /categories/{categoryId}/image
+export async function removeCategoryImage(
+  token: string,
+  businessId: string,
+  categoryId: string,
+): Promise<LiveCategory> {
+  const res = await apiRequest<ApiSuccessEnvelope<LiveCategory>>(
+    bizPath(businessId, `/categories/${encodeURIComponent(categoryId)}/image`),
+    { method: 'DELETE', token },
   )
   return unwrapEnvelope(res)
 }
