@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import {
   formatMinorMoney,
@@ -97,6 +97,9 @@ export function LivePosView() {
   const [tillId, setTillId] = useState('')
   const [activeShift, setActiveShift] = useState<LiveShift | null>(null)
   const [basket, setBasket] = useState<LiveBasket | null>(null)
+  // ?customer=<id> (from a customer profile) attaches that customer to the basket.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedCustomerId = searchParams.get('customer') || ''
 
   // Catalogue
   const [search, setSearch] = useState('')
@@ -216,6 +219,10 @@ export function LivePosView() {
       const updated = await updateBasket(token, businessId, current.id, current.version, {
         lines: nextLines,
         discountMinor: nextDiscountMinor ?? current.discountMinor,
+        customerId:
+          requestedCustomerId && current.customer?.id !== requestedCustomerId
+            ? requestedCustomerId
+            : undefined,
       })
       setBasket(updated)
       setDiscountInput(fromMinorUnits(updated.discountMinor, updated.currencyExponent))
@@ -223,6 +230,27 @@ export function LivePosView() {
       setSaleIdemKey(generateSalesIdempotencyKey('sale'))
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to update basket.'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const clearCustomer = async () => {
+    const next = new URLSearchParams(searchParams)
+    next.delete('customer')
+    setSearchParams(next, { replace: true })
+    if (!basket?.customer || basket.status !== 'active') return
+    setBusy('update')
+    setError(null)
+    try {
+      const updated = await updateBasket(token, businessId, basket.id, basket.version, {
+        lines: basket.lines.map((l) => ({ productId: l.productId, quantity: l.quantity })),
+        discountMinor: basket.discountMinor,
+        customerId: null,
+      })
+      setBasket(updated)
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to remove the customer.'))
     } finally {
       setBusy(null)
     }
@@ -356,6 +384,11 @@ export function LivePosView() {
       )
       setCompletedSale(sale)
       setBasket(null)
+      if (requestedCustomerId) {
+        const next = new URLSearchParams(searchParams)
+        next.delete('customer')
+        setSearchParams(next, { replace: true })
+      }
       setPaymentRef('')
       setDiscountInput('0.00')
       setSaleIdemKey(generateSalesIdempotencyKey('sale'))
@@ -564,6 +597,29 @@ export function LivePosView() {
                 </button>
               )}
             </div>
+
+            {(basket?.customer || requestedCustomerId) && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-divider bg-app/50 px-3 py-2 text-xs">
+                <span className="text-ink">
+                  {basket?.customer ? (
+                    <>
+                      Customer: <strong>{basket.customer.name}</strong>
+                      {basket.customer.phone ? ` · ${basket.customer.phone}` : ''}
+                    </>
+                  ) : (
+                    'The selected customer is attached when you add the first item.'
+                  )}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void clearCustomer()}
+                  className="font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
 
             {!basket || basket.lines.length === 0 ? (
               <div className="py-10 text-center text-sm text-ink-muted">

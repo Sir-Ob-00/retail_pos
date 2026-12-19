@@ -1,38 +1,11 @@
-const STORAGE_PREFIX = 'rp_cat_img_v1:'
-
-function storageKey(businessId: string, categoryId: string): string {
-  return `${STORAGE_PREFIX}${businessId}:${categoryId}`
-}
-
-export function getCategoryImage(businessId: string, categoryId: string): string | null {
-  if (typeof window === 'undefined' || !businessId || !categoryId) return null
-  try {
-    return window.localStorage.getItem(storageKey(businessId, categoryId))
-  } catch {
-    return null
-  }
-}
-
-export function setCategoryImage(
-  businessId: string,
-  categoryId: string,
-  dataUrl: string | null,
-): void {
-  if (typeof window === 'undefined' || !businessId || !categoryId) return
-  try {
-    const key = storageKey(businessId, categoryId)
-    if (!dataUrl) {
-      window.localStorage.removeItem(key)
-    } else {
-      window.localStorage.setItem(key, dataUrl)
-    }
-  } catch {
-    // Ignore storage quota errors gracefully
-  }
-}
-
-export function removeCategoryImage(businessId: string, categoryId: string): void {
-  setCategoryImage(businessId, categoryId, null)
+/** Turns a `data:` URL (from compressCategoryImageFile) into a File for multipart upload. */
+export function dataUrlToFile(dataUrl: string, fileName = 'category.jpg'): File {
+  const [header, base64 = ''] = dataUrl.split(',')
+  const mime = /data:([^;]+)/.exec(header)?.[1] || 'image/jpeg'
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return new File([bytes], fileName, { type: mime })
 }
 
 export function compressCategoryImageFile(file: File): Promise<string> {

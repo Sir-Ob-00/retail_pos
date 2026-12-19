@@ -416,6 +416,36 @@ export async function recordBusinessSubscriptionPayment(
   return unwrapEnvelope(res)
 }
 
+export interface EntitlementLimits {
+  branches?: number | null
+  staff?: number | null
+  tills?: number | null
+}
+
+export interface BusinessEntitlementsResult {
+  plan?: { id: string; code: string; name: string }
+  status?: string
+  limits?: { branches: number; staff: number; tills: number }
+  customLimits?: EntitlementLimits
+  usage?: { branches: number; staff: number; tills: number }
+  capacityPercent?: { branches: number; staff: number; tills: number }
+  access?: { readOnly: boolean; canGrow: boolean; canSell: boolean }
+}
+
+// POST /superadmin/businesses/{businessId}/entitlement-changes
+// A null limit clears the custom value and falls back to the plan limit.
+export async function changeBusinessEntitlements(
+  token: string,
+  businessId: string,
+  payload: { limits: EntitlementLimits; reason: string },
+): Promise<BusinessEntitlementsResult> {
+  const res = await apiRequest<ApiSuccessEnvelope<BusinessEntitlementsResult>>(
+    `/superadmin/businesses/${encodeURIComponent(businessId)}/entitlement-changes`,
+    { method: 'POST', token, body: { limits: payload.limits, reason: payload.reason.trim() } },
+  )
+  return unwrapEnvelope(res)
+}
+
 // ── SUPER ADMIN: INVOICES (7) ───────────────────────────────────────────────
 
 export async function listSuperAdminInvoices(

@@ -6,7 +6,6 @@ import {
   getCategory,
   type LiveCategoryDetail,
 } from '../api/catalogueApi'
-import { getCategoryImage } from '../lib/categoryImages'
 import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon } from '../../../shared/ui/icons'
@@ -79,7 +78,7 @@ export function LiveCategoryDetailView() {
     )
   }
 
-  const coverImage = getCategoryImage(businessId, category.id)
+  const coverImage = category.imageUrl || category.thumbnailUrl || null
 
   return (
     <div className="space-y-5 pb-12">

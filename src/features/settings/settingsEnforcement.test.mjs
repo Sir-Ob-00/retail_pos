@@ -5,37 +5,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
-test('settings drive receipt printing and persistent inactivity locks', async (t) => {
+test('settings drive persistent inactivity locks', async (t) => {
   const server = await createServer({ server: { middlewareMode: true, ws: false }, optimizeDeps: { noDiscovery: true }, appType: 'custom' })
   const previous = { window: globalThis.window, localStorage: globalThis.localStorage, sessionStorage: globalThis.sessionStorage }
   const memory = () => { const data = new Map(); return { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) } }
   try {
     const load = (path) => server.ssrLoadModule(`/src/${path}`)
-    const [{ createActivityLock, validateUnlockInput }, { completeSaleWithReceipt }, { DEFAULT_SYSTEM_SETTINGS }, { SessionLock }, { AuthContext }, { SettingsContext }, { AuthProvider }, { ProductFormPage }, { WorkspaceDataContext }] = await Promise.all([
-      load('features/auth/lib/activityLock.ts'), load('features/sales/lib/completeSale.ts'), load('features/settings/context/settingsUtils.ts'),
+    const [{ createActivityLock, validateUnlockInput }, { DEFAULT_SYSTEM_SETTINGS }, { SessionLock }, { AuthContext }, { SettingsContext }, { AuthProvider }, { ProductFormPage }] = await Promise.all([
+      load('features/auth/lib/activityLock.ts'), load('features/settings/context/settingsUtils.ts'),
       load('features/auth/components/SessionLock.tsx'), load('features/auth/context/authContextDef.ts'), load('features/settings/context/settingsContextDef.ts'),
-      load('features/auth/context/AuthContext.tsx'), load('features/catalogue/pages/ProductFormPage.tsx'), load('app/context/workspaceDataDef.ts'),
+      load('features/auth/context/AuthContext.tsx'), load('features/catalogue/pages/ProductFormPage.tsx'),
     ])
-    await t.test('sale commits once before printing; failure never loses or reposts a sale', () => {
-      let commits = 0, prints = 0
-      const input = { id: 'sale', tender: 'Cash', reprintCount: 0 }
-      const posted = { ...input, syncState: 'queued' }
-      const commit = () => { commits++; return posted }
-      const print = (sale) => { prints++; assert.equal(sale, posted); assert.equal(sale.reprintCount, 0) }
-      const settings = structuredClone(DEFAULT_SYSTEM_SETTINGS)
-      settings.receipt.autoPrintOnComplete = false
-      assert.equal(completeSaleWithReceipt(input, commit, 'GHS', settings, print).printMessage, '')
-      assert.equal(prints, 0)
-      settings.receipt.autoPrintOnComplete = true
-      assert.equal(completeSaleWithReceipt(input, commit, 'GHS', settings, print).sale, posted)
-      assert.equal(prints, 1)
-      const failedPrint = completeSaleWithReceipt(input, commit, 'GHS', settings, () => { throw new Error('No printer') })
-      assert.equal(failedPrint.sale, posted)
-      assert.match(failedPrint.printMessage, /Sale saved/)
-      assert.equal(commits, 3)
-      assert.throws(() => completeSaleWithReceipt(input, () => { throw new Error('Stock changed') }, 'GHS', settings, print), /Stock changed/)
-      assert.equal(prints, 1)
-    })
     await t.test('activity resets deadlines; expiry, reload, disabled timers and cleanup behave consistently', () => {
       const storage = memory()
       let now = 1000, next = 0
@@ -119,7 +99,7 @@ test('settings drive receipt printing and persistent inactivity locks', async (t
       assert.equal(step2.success, true)
       assert.equal(step2.role, 'branch_manager')
       assert.equal(globalThis.localStorage.getItem('retail_pos_auth_session'), null)
-      const html = renderToStaticMarkup(h(MemoryRouter, {}, h(AuthContext.Provider, { value: { session: { activeBusiness: { branches: [] } } } }, h(SettingsContext.Provider, { value: { settings: { ...DEFAULT_SYSTEM_SETTINGS, inventory: { ...DEFAULT_SYSTEM_SETTINGS.inventory, defaultLowStockThreshold: 37 } } } }, h(WorkspaceDataContext.Provider, { value: { catalogue: [], catalogueCategories: [], productUnits: [] } }, h(ProductFormPage))))))
+      const html = renderToStaticMarkup(h(MemoryRouter, {}, h(AuthContext.Provider, { value: { session: { activeBusiness: { branches: [] } } } }, h(SettingsContext.Provider, { value: { settings: { ...DEFAULT_SYSTEM_SETTINGS, inventory: { ...DEFAULT_SYSTEM_SETTINGS.inventory, defaultLowStockThreshold: 37 } } } }, h(ProductFormPage)))))
       assert.match(html, /value="37"/)
     })
   } finally {

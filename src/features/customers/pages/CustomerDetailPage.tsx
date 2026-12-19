@@ -1,118 +1,106 @@
-import { useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
+import { formatDateTime, formatMoney, fromMinor } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
-import { ThumbnailImage } from '../../../shared/ui/ThumbnailImage'
 import {
   ArrowLeftIcon,
   DownloadIcon,
   EyeIcon,
-  PrinterIcon,
   SearchIcon,
   ShoppingCartIcon,
   XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
-import { RefundModal, type RefundSubmitPayload } from '../../sales/components/RefundModal'
-import { SaleDetailDrawer } from '../../sales/components/SaleDetailDrawer'
-import { useSales } from '../../sales/context/useSales'
-import { formatMoney } from '../../sales/data/mockSales'
-import { printSaleReceipt } from '../../sales/lib/printReceipt'
-import type { PaymentTender, SaleRecord } from '../../sales/types'
-import { useSettings } from '../../settings'
+import type { LivePaymentMethod, LiveSale } from '../../sales/api/posSalesApi'
+import {
+  archiveCustomer,
+  getCustomer,
+  reactivateCustomer,
+  type LiveCustomerDetail,
+} from '../api/customersApi'
 
 type PurchaseTab = 'all' | 'confirmed' | 'refunded'
 
+const PAYMENT_LABELS: Record<LivePaymentMethod, string> = {
+  cash: 'Cash',
+  mobile_money: 'Mobile Money',
+  card: 'Card',
+}
+
+function saleStatus(sale: LiveSale): 'Confirmed' | 'Refunded' | 'Partially Refunded' {
+  if (sale.refundedMinor > 0 && sale.refundedMinor >= sale.totalMinor) return 'Refunded'
+  if (sale.refundedMinor > 0) return 'Partially Refunded'
+  return 'Confirmed'
+}
+
+function statusPillClass(status: ReturnType<typeof saleStatus>) {
+  if (status === 'Confirmed') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+  if (status === 'Refunded') return 'bg-rose-50 text-rose-800 border border-rose-200/80'
+  return 'bg-amber-50 text-amber-900 border border-amber-200/80'
+}
+
 export function CustomerDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { session, user } = useAuth()
-  const { settings } = useSettings()
-  const { customers, addException } = useWorkspaceData()
-  const { sales, reprintSale, refundSale, approveReview } = useSales()
+  const location = useLocation()
+  const navNotice = (location.state as { notice?: string } | null)?.notice || null
+  const { session } = useAuth()
 
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
   const currency = session?.activeBusiness.currency || 'GHS'
-  const canRefund = can(session?.activeBusiness.role, 'refund')
   const canExport = can(session?.activeBusiness.role, 'export')
-  const customer = customers.find((c) => c.id === id)
+
+  const [customer, setCustomer] = useState<LiveCustomerDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
 
   const [purchaseTab, setPurchaseTab] = useState<PurchaseTab>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
-  const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null)
-  const [drawerTab, setDrawerTab] = useState<'details' | 'receipt'>('details')
-  const [refundTargetId, setRefundTargetId] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ variant: 'success' | 'info' | 'danger'; text: string } | null>(
-    null,
+    navNotice ? { variant: 'success', text: navNotice } : null,
   )
+  const [statusReason, setStatusReason] = useState('')
+  const [statusFormOpen, setStatusFormOpen] = useState(false)
+  const [statusBusy, setStatusBusy] = useState(false)
 
-  const customerSales = useMemo(() => {
-    if (!customer) return []
-    const cleanPhone = customer.phone?.replace(/\s+/g, '')
-    return sales.filter((s) => {
-      if ((s.currency || 'GHS') !== currency) return false
-      if (s.customerName && s.customerName.toLowerCase() === customer.name.toLowerCase()) {
-        return true
-      }
-      if (cleanPhone && s.customerPhone && s.customerPhone.replace(/\s+/g, '') === cleanPhone) {
-        return true
-      }
-      return false
-    })
-  }, [customer, sales, currency])
+  useEffect(() => {
+    if (!id || !token || !businessId) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setLoadError(null)
+      await getCustomer(token, businessId, id, controller.signal)
+        .then(setCustomer)
+        .catch((cause) => {
+          if (!controller.signal.aborted) setLoadError(extractErrorMessage(cause, 'Customer not found.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [id, token, businessId, refreshTick])
 
-  // Aggregated products bought by this customer (useful for warranty & B2B repeat orders)
-  const purchasedProducts = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        productId: string
-        name: string
-        sku: string
-        image: string
-        qty: number
-        spend: number
-        lastDate: string
-      }
-    >()
-    for (const sale of customerSales) {
-      for (const line of sale.lines) {
-        const netQty = Math.max(0, line.quantity - line.refundedQty)
-        const existing = map.get(line.productId)
-        if (existing) {
-          existing.qty += netQty
-          existing.spend += netQty * line.unitPrice
-        } else {
-          map.set(line.productId, {
-            productId: line.productId,
-            name: line.name,
-            sku: line.sku,
-            image: line.image,
-            qty: netQty,
-            spend: netQty * line.unitPrice,
-            lastDate: sale.date,
-          })
-        }
-      }
-    }
-    return [...map.values()].sort((a, b) => b.spend - a.spend)
-  }, [customerSales])
+  const customerSales = useMemo(() => customer?.recentSales ?? [], [customer])
 
-  // Payment method distribution
   const tenderStats = useMemo(() => {
-    const total = customerSales.reduce((s, r) => s + r.totalAmount, 0)
-    const methods: PaymentTender[] = ['Card', 'Mobile Money', 'Cash']
-    return methods.map((method) => {
-      const matching = customerSales.filter((s) => s.tender === method)
-      const amount = matching.reduce((sum, s) => sum + s.totalAmount, 0)
+    const total = customerSales.reduce((s, r) => s + r.totalMinor, 0)
+    return (Object.keys(PAYMENT_LABELS) as LivePaymentMethod[]).map((method) => {
+      const matching = customerSales.filter((s) => s.payment?.method === method)
+      const amountMinor = matching.reduce((sum, s) => sum + s.totalMinor, 0)
       return {
         method,
+        label: PAYMENT_LABELS[method],
         count: matching.length,
-        amount,
-        pct: total > 0 ? Number(((amount / total) * 100).toFixed(1)) : 0,
+        amount: fromMinor(amountMinor),
+        pct: total > 0 ? Number(((amountMinor / total) * 100).toFixed(1)) : 0,
       }
     })
   }, [customerSales])
@@ -120,28 +108,55 @@ export function CustomerDetailPage() {
   const filteredSales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return customerSales.filter((sale) => {
-      if (purchaseTab === 'confirmed' && sale.status !== 'Confirmed') return false
-      if (
-        purchaseTab === 'refunded' &&
-        sale.status !== 'Refunded' &&
-        sale.status !== 'Partially Refunded'
-      ) {
-        return false
-      }
+      const status = saleStatus(sale)
+      if (purchaseTab === 'confirmed' && status !== 'Confirmed') return false
+      if (purchaseTab === 'refunded' && status === 'Confirmed') return false
       if (!q) return true
       return (
-        sale.id.toLowerCase().includes(q) ||
-        sale.branchName.toLowerCase().includes(q) ||
-        sale.tender.toLowerCase().includes(q) ||
-        sale.lines.some((l) => l.name.toLowerCase().includes(q) || l.sku.toLowerCase().includes(q))
+        sale.receiptNumber.toLowerCase().includes(q) ||
+        sale.branch?.name.toLowerCase().includes(q) ||
+        (PAYMENT_LABELS[sale.payment?.method] || '').toLowerCase().includes(q)
       )
     })
   }, [customerSales, purchaseTab, searchQuery])
 
+  const changeStatus = useCallback(async () => {
+    if (!customer) return
+    const reason = statusReason.trim()
+    if (!reason) {
+      setNotice({ variant: 'danger', text: 'Give a reason for this change.' })
+      return
+    }
+    setStatusBusy(true)
+    try {
+      if (customer.status === 'archived') {
+        await reactivateCustomer(token, businessId, customer.id, reason)
+        setNotice({ variant: 'success', text: `${customer.name} is active again.` })
+      } else {
+        await archiveCustomer(token, businessId, customer.id, reason)
+        setNotice({
+          variant: 'success',
+          text: `${customer.name} was archived. Their sales history is kept.`,
+        })
+      }
+      setStatusFormOpen(false)
+      setStatusReason('')
+      setRefreshTick((t) => t + 1)
+    } catch (cause) {
+      setNotice({ variant: 'danger', text: extractErrorMessage(cause, 'Could not update this customer.') })
+    } finally {
+      setStatusBusy(false)
+    }
+  }, [customer, statusReason, token, businessId])
+
+  if (loading && !customer) {
+    return <div className="py-16 text-center text-sm text-ink-muted">Loading customer…</div>
+  }
+
   if (!customer) {
     return (
       <div className="space-y-4 pb-10">
-        <Alert variant="warning">Customer not found.</Alert>
+        <Alert variant="warning">{loadError || 'Customer not found.'}</Alert>
         <Link
           to="/customers"
           className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary"
@@ -153,98 +168,47 @@ export function CustomerDetailPage() {
     )
   }
 
-  const totalSpent = customerSales.reduce(
-    (sum, s) => sum + Math.max(0, s.totalAmount - s.refundedAmount),
-    0,
-  )
-  const totalRefunded = customerSales.reduce((sum, s) => sum + s.refundedAmount, 0)
-  const totalDiscounts = customerSales.reduce((sum, s) => sum + s.discountAmount, 0)
-  const totalItems = customerSales.reduce(
-    (sum, s) =>
-      sum + s.lines.reduce((lineSum, l) => lineSum + Math.max(0, l.quantity - l.refundedQty), 0),
-    0,
-  )
-  const avgOrder = customerSales.length > 0 ? totalSpent / customerSales.length : 0
+  const archived = customer.status === 'archived'
+  const totalSpent = fromMinor(customer.netSpendMinor)
+  const orderCount = customer.orderCount ?? 0
+  const totalRefunded = fromMinor(customerSales.reduce((sum, s) => sum + (s.refundedMinor || 0), 0))
+  const totalDiscounts = fromMinor(customerSales.reduce((sum, s) => sum + (s.discountMinor || 0), 0))
+  const avgOrder = orderCount > 0 ? totalSpent / orderCount : 0
   const lastSale = customerSales[0]
   const preferredTender = [...tenderStats].sort((a, b) => b.amount - a.amount)[0]
-
-  const confirmedCount = customerSales.filter((s) => s.status === 'Confirmed').length
-  const refundedCount = customerSales.filter(
-    (s) => s.status === 'Refunded' || s.status === 'Partially Refunded',
-  ).length
+  const confirmedCount = customerSales.filter((s) => saleStatus(s) === 'Confirmed').length
+  const refundedCount = customerSales.length - confirmedCount
 
   const totalPages = Math.max(1, Math.ceil(filteredSales.length / pageSize))
   const safePage = Math.min(currentPage, totalPages)
   const paginatedSales = filteredSales.slice((safePage - 1) * pageSize, safePage * pageSize)
 
-  const selectedSale = customerSales.find((s) => s.id === selectedSaleId) || null
-  const refundTargetSale = customerSales.find((s) => s.id === refundTargetId) || null
-
-  const handlePrintReceipt = (sale: SaleRecord) => {
-    try {
-      const nextCount = reprintSale(sale.id)
-      printSaleReceipt({ ...sale, reprintCount: nextCount }, currency, settings)
-      setNotice({ variant: 'info', text: `Print dialog opened for receipt ${sale.id}.` })
-    } catch {
-      setNotice({ variant: 'danger', text: `Could not open print dialog for ${sale.id}.` })
-    }
-  }
-
-  const handleConfirmRefund = (payload: RefundSubmitPayload) => {
-    if (!refundTargetSale) return
-    try {
-      const refId = refundSale(refundTargetSale.id, payload, user?.fullName || 'Store Manager')
-      setRefundTargetId(null)
-      setNotice({
-        variant: 'success',
-        text: `Refund ${refId} (${currency} ${formatMoney(payload.totalRefunded)}) posted for ${refundTargetSale.id}.`,
-      })
-    } catch (err) {
-      setRefundTargetId(null)
-      setNotice({
-        variant: 'danger',
-        text: err instanceof Error ? err.message : 'Could not post refund.',
-      })
-    }
-  }
-
   const handleExportPurchases = () => {
     downloadCsvFile(`customer_${customer.name.toLowerCase().replace(/\s+/g, '_')}_purchases.csv`, [
       [
         'Receipt',
-        'Date',
-        'Time',
+        'Completed',
         'Shop',
         'Cashier',
-        'Tender',
-        'Items',
+        'Payment',
         `Discount (${currency})`,
         `Total (${currency})`,
         `Refunded (${currency})`,
         'Status',
       ],
       ...customerSales.map((s) => [
-        s.id,
-        s.date,
-        s.time,
-        s.branchName,
-        s.cashierName,
-        s.tender,
-        s.lines.map((l) => `${l.quantity}x ${l.name}`).join('; '),
-        s.discountAmount,
-        s.totalAmount,
-        s.refundedAmount,
-        s.status,
+        s.receiptNumber,
+        s.completedAt,
+        s.branch?.name || '',
+        s.cashier?.name || '',
+        PAYMENT_LABELS[s.payment?.method] || s.payment?.method || '',
+        fromMinor(s.discountMinor),
+        fromMinor(s.totalMinor),
+        fromMinor(s.refundedMinor),
+        saleStatus(s),
       ]),
     ])
     setNotice({ variant: 'success', text: `Exported ${customerSales.length} purchases to CSV.` })
-  }
-
-  const statusPillClass = (status: SaleRecord['status']) => {
-    if (status === 'Confirmed') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-    if (status === 'Refunded') return 'bg-rose-50 text-rose-800 border border-rose-200/80'
-    if (status === 'Partially Refunded') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
-    return 'bg-sky-50 text-sky-800 border border-sky-200/80'
   }
 
   return (
@@ -262,6 +226,11 @@ export function CustomerDetailPage() {
           <div className="min-w-0">
             <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink truncate">
               {customer.name}
+              {archived && (
+                <span className="ml-2 align-middle inline-flex rounded-full border border-divider bg-app px-2 py-0.5 text-[11px] font-semibold text-ink-muted">
+                  Archived
+                </span>
+              )}
             </h1>
             <p className="text-xs text-ink-muted truncate">
               {customer.company ? `${customer.company} · ` : ''}
@@ -285,19 +254,30 @@ export function CustomerDetailPage() {
               <span>Export CSV</span>
             </button>
           )}
-          <Link
-            to={`/customers/${customer.id}/edit`}
-            className="inline-flex items-center h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
+          <button
+            type="button"
+            onClick={() => setStatusFormOpen((v) => !v)}
+            className="inline-flex items-center h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition cursor-pointer"
           >
-            Edit Profile
-          </Link>
-          <Link
-            to={`/pos?customer=${encodeURIComponent(customer.id)}`}
-            className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
-          >
-            <ShoppingCartIcon className="h-3.5 w-3.5" />
-            <span>New Sale</span>
-          </Link>
+            {archived ? 'Reactivate' : 'Archive'}
+          </button>
+          {!archived && (
+            <Link
+              to={`/customers/${customer.id}/edit`}
+              className="inline-flex items-center h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs font-semibold text-ink hover:border-primary/40 hover:text-primary transition"
+            >
+              Edit Profile
+            </Link>
+          )}
+          {!archived && (
+            <Link
+              to={`/pos?customer=${encodeURIComponent(customer.id)}`}
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
+            >
+              <ShoppingCartIcon className="h-3.5 w-3.5" />
+              <span>New Sale</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -307,7 +287,42 @@ export function CustomerDetailPage() {
         </Alert>
       )}
 
-      {/* 4 Uniform White Executive KPI Cards */}
+      {statusFormOpen && (
+        <section className="rounded-xl border border-divider bg-surface p-4 space-y-3">
+          <p className="text-sm font-semibold text-ink">
+            {archived
+              ? `Reactivate ${customer.name}?`
+              : `Archive ${customer.name}? They will be hidden from the list and the till; their sales stay.`}
+          </p>
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={statusReason}
+            onChange={(e) => setStatusReason(e.target.value)}
+            placeholder="Reason (required)"
+            className="w-full rounded-lg border border-divider bg-surface p-3 text-sm text-ink focus:border-primary focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setStatusFormOpen(false)}
+              className="h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-app cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={statusBusy || !statusReason.trim()}
+              onClick={() => void changeStatus()}
+              className="h-9 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
+            >
+              {statusBusy ? 'Saving…' : archived ? 'Reactivate' : 'Archive'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
           <p className="text-xs sm:text-sm font-bold text-black">Total Spent</p>
@@ -322,181 +337,118 @@ export function CustomerDetailPage() {
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
           <p className="text-xs sm:text-sm font-bold text-black">Orders</p>
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
-            {customerSales.length}
+            {orderCount}
           </p>
           <p className="mt-1 text-[11px] text-ink-muted tabular-nums">
             {totalRefunded > 0
               ? `Refunded ${currency} ${formatMoney(totalRefunded)}`
-              : `${confirmedCount} confirmed`}
+              : `${confirmedCount} confirmed recently`}
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
           <p className="text-xs sm:text-sm font-bold text-black">Items Purchased</p>
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
-            {totalItems}
+            {customer.itemCount ?? '—'}
           </p>
           <p className="mt-1 text-[11px] text-ink-muted tabular-nums truncate">
             {totalDiscounts > 0
               ? `Saved ${currency} ${formatMoney(totalDiscounts)} in discounts`
-              : `${purchasedProducts.length} distinct products`}
+              : 'Across all purchases'}
           </p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 min-w-0">
           <p className="text-xs sm:text-sm font-bold text-black">Last Purchase</p>
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink truncate">
-            {lastSale ? lastSale.dateLabel : '—'}
+            {customer.lastPurchaseAt ? formatDateTime(customer.lastPurchaseAt) : '—'}
           </p>
           <p className="mt-1 text-[11px] text-ink-muted truncate">
             {lastSale
-              ? `${preferredTender?.amount ? `Prefers ${preferredTender.method}` : lastSale.branchName}`
+              ? preferredTender?.amount
+                ? `Prefers ${preferredTender.label}`
+                : lastSale.branch?.name
               : 'No purchases yet'}
           </p>
         </div>
       </div>
 
-      {/* 2-Column Customer Intelligence Row: Profile + Products Bought */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left: Profile & Payment Preferences */}
-        <section className="lg:col-span-5 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-5">
-          <div>
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black mb-3">
-              Customer Profile
-            </h2>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
-              <div>
-                <dt className="text-xs text-ink-muted">Phone</dt>
-                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
-                  {customer.phone || '—'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs text-ink-muted">Company</dt>
-                <dd className="mt-0.5 font-semibold text-ink">
-                  {customer.company || 'Individual'}
-                </dd>
-              </div>
+      {/* Profile & Payment Preferences */}
+      <section className="rounded-xl border border-divider bg-surface p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div>
+          <h2 className="font-heading text-sm sm:text-base font-bold text-black mb-3">Customer Profile</h2>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+            <div>
+              <dt className="text-xs text-ink-muted">Phone</dt>
+              <dd className="mt-0.5 font-semibold text-ink tabular-nums">{customer.phone || '—'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-ink-muted">Company</dt>
+              <dd className="mt-0.5 font-semibold text-ink">{customer.company || 'Individual'}</dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-ink-muted">Email</dt>
+              <dd className="mt-0.5 font-semibold text-ink break-all">{customer.email || '—'}</dd>
+            </div>
+            {customer.notes && (
               <div className="sm:col-span-2">
-                <dt className="text-xs text-ink-muted">Email</dt>
-                <dd className="mt-0.5 font-semibold text-ink break-all">
-                  {customer.email || '—'}
-                </dd>
+                <dt className="text-xs text-ink-muted">Notes</dt>
+                <dd className="mt-0.5 text-xs text-ink leading-relaxed">{customer.notes}</dd>
               </div>
-              {customer.notes && (
-                <div className="sm:col-span-2">
-                  <dt className="text-xs text-ink-muted">Notes</dt>
-                  <dd className="mt-0.5 text-xs text-ink leading-relaxed">{customer.notes}</dd>
-                </div>
-              )}
-            </dl>
-          </div>
+            )}
+            {archived && customer.archivedReason && (
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-ink-muted">Archived because</dt>
+                <dd className="mt-0.5 text-xs text-ink leading-relaxed">{customer.archivedReason}</dd>
+              </div>
+            )}
+          </dl>
+        </div>
 
-          {/* Payment Breakdown */}
-          {customerSales.length > 0 && (
-            <div className="pt-4 border-t border-divider/70 space-y-3">
-              <h3 className="font-heading text-xs sm:text-sm font-bold text-black">
-                Payment Breakdown
-              </h3>
-              <div className="space-y-2.5">
-                {tenderStats
-                  .filter((t) => t.count > 0)
-                  .map((t) => (
-                    <div key={t.method} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-ink">
-                          {t.method} ({t.count})
-                        </span>
-                        <span className="font-semibold text-ink tabular-nums">
-                          {currency} {formatMoney(t.amount)} · {t.pct}%
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-app overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            t.method === 'Card'
-                              ? 'bg-emerald-600'
-                              : t.method === 'Mobile Money'
-                                ? 'bg-sky-600'
-                                : 'bg-primary'
-                          }`}
-                          style={{ width: `${Math.min(100, t.pct)}%` }}
-                        />
-                      </div>
+        {customerSales.length > 0 && (
+          <div className="space-y-3 lg:border-l lg:border-divider/70 lg:pl-5">
+            <h3 className="font-heading text-xs sm:text-sm font-bold text-black">
+              Payment Breakdown (recent purchases)
+            </h3>
+            <div className="space-y-2.5">
+              {tenderStats
+                .filter((t) => t.count > 0)
+                .map((t) => (
+                  <div key={t.method} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-ink">
+                        {t.label} ({t.count})
+                      </span>
+                      <span className="font-semibold text-ink tabular-nums">
+                        {currency} {formatMoney(t.amount)} · {t.pct}%
+                      </span>
                     </div>
-                  ))}
-              </div>
+                    <div className="h-1.5 w-full rounded-full bg-app overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          t.method === 'card'
+                            ? 'bg-emerald-600'
+                            : t.method === 'mobile_money'
+                              ? 'bg-sky-600'
+                              : 'bg-primary'
+                        }`}
+                        style={{ width: `${Math.min(100, t.pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
             </div>
-          )}
-        </section>
-
-        {/* Right: Products Purchased Summary */}
-        <section className="lg:col-span-7 rounded-xl border border-divider bg-surface overflow-hidden flex flex-col">
-          <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-3">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Products Purchased ({purchasedProducts.length})
-            </h2>
-            <span className="text-xs text-ink-muted">Itemized lifetime summary</span>
           </div>
+        )}
+      </section>
 
-          {purchasedProducts.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-ink-muted">
-              No products purchased yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto flex-1">
-              <table className="w-full min-w-[480px] text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    <th className="px-4 py-2.5">Product</th>
-                    <th className="px-3 py-2.5 text-center">Qty</th>
-                    <th className="px-3 py-2.5 text-right">Total Spend</th>
-                    <th className="px-4 py-2.5 text-right">Last Bought</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-divider/60">
-                  {purchasedProducts.map((prod) => (
-                    <tr key={prod.productId} className="hover:bg-app/40 transition-colors">
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <ThumbnailImage
-                            src={prod.image}
-                            alt={prod.name}
-                            className="h-8 w-8 rounded-md shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-ink truncate max-w-[220px]">
-                              {prod.name}
-                            </div>
-                            <div className="font-mono text-[11px] text-ink-muted">{prod.sku}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-center font-semibold text-ink tabular-nums">
-                        {prod.qty}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
-                        {currency} {formatMoney(prod.spend)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right text-xs text-ink-muted whitespace-nowrap">
-                        {prod.lastDate}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Complete Interactive Purchase History Table */}
+      {/* Purchase History */}
       <section className="rounded-xl border border-divider bg-surface overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-divider px-4 pt-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
             {(
               [
-                ['all', 'All Purchases', customerSales.length],
+                ['all', 'Recent Purchases', customerSales.length],
                 ['confirmed', 'Confirmed', confirmedCount],
                 ['refunded', 'Refunded', refundedCount],
               ] as const
@@ -516,9 +468,7 @@ export function CustomerDetailPage() {
                 >
                   <span>{label}</span>
                   <span className="text-[11px] text-ink-muted tabular-nums">{count}</span>
-                  {active && (
-                    <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary rounded-full" />
-                  )}
+                  {active && <span className="absolute inset-x-0 bottom-0 h-0.5 bg-primary rounded-full" />}
                 </button>
               )
             })}
@@ -528,7 +478,7 @@ export function CustomerDetailPage() {
             <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
             <input
               type="text"
-              placeholder="Search receipt or product..."
+              placeholder="Search receipt or shop..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value)
@@ -555,22 +505,21 @@ export function CustomerDetailPage() {
         <div className="overflow-x-auto">
           {paginatedSales.length === 0 ? (
             <div className="px-4 py-10 text-center space-y-2">
-              <p className="text-sm text-ink-muted">
-                No purchases match this filter for {customer.name}.
-              </p>
-              <Link
-                to={`/pos?customer=${encodeURIComponent(customer.id)}`}
-                className="inline-flex items-center gap-1.5 h-8.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary"
-              >
-                Create a Sale at POS
-              </Link>
+              <p className="text-sm text-ink-muted">No purchases match this filter for {customer.name}.</p>
+              {!archived && (
+                <Link
+                  to={`/pos?customer=${encodeURIComponent(customer.id)}`}
+                  className="inline-flex items-center gap-1.5 h-8.5 rounded-lg bg-primary px-3.5 text-xs font-semibold text-on-primary"
+                >
+                  Create a Sale at POS
+                </Link>
+              )}
             </div>
           ) : (
-            <table className="w-full min-w-[740px] text-left text-xs sm:text-sm">
+            <table className="w-full min-w-[680px] text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   <th className="px-4 py-2.5">Receipt / Date</th>
-                  <th className="px-3 py-2.5">Items Purchased</th>
                   <th className="px-3 py-2.5">Shop &amp; Cashier</th>
                   <th className="px-3 py-2.5">Payment</th>
                   <th className="px-3 py-2.5 text-right">Amount</th>
@@ -579,105 +528,74 @@ export function CustomerDetailPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-divider/60">
-                {paginatedSales.map((sale) => (
-                  <tr
-                    key={sale.id}
-                    onClick={() => {
-                      setDrawerTab('details')
-                      setSelectedSaleId(sale.id)
-                    }}
-                    className="hover:bg-app/40 transition-colors cursor-pointer"
-                  >
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-mono text-xs font-semibold text-ink">{sale.id}</div>
-                      <div className="text-[11px] text-ink-muted">
-                        {sale.date} · {sale.time}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 max-w-xs">
-                      <ul className="space-y-1 text-xs text-ink">
-                        {sale.lines.map((line) => (
-                          <li key={line.id} className="flex items-center justify-between gap-2">
-                            <span className="truncate">
-                              <strong className="tabular-nums">{line.quantity}×</strong> {line.name}
-                              {line.refundedQty > 0 && (
-                                <span className="ml-1 text-rose-700">({line.refundedQty} ret)</span>
-                              )}
-                            </span>
-                            <span className="text-[11px] text-ink-muted tabular-nums shrink-0">
-                              {formatMoney(line.unitPrice * line.quantity)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <div className="text-ink font-medium">{sale.branchName}</div>
-                      <div className="text-[11px] text-ink-muted">{sale.cashierName}</div>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span className="inline-flex items-center rounded-md bg-app border border-divider/70 px-2 py-0.5 text-xs font-medium text-ink">
-                        {sale.tender}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
-                      <div>
-                        {currency} {formatMoney(sale.totalAmount)}
-                      </div>
-                      {sale.discountAmount > 0 && (
-                        <div className="text-[11px] font-normal text-ink-muted">
-                          Disc -{formatMoney(sale.discountAmount)}
+                {paginatedSales.map((sale) => {
+                  const status = saleStatus(sale)
+                  return (
+                    <tr key={sale.id} className="hover:bg-app/40 transition-colors">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="font-mono text-xs font-semibold text-ink">{sale.receiptNumber}</div>
+                        <div className="text-[11px] text-ink-muted">{formatDateTime(sale.completedAt)}</div>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="text-ink font-medium">{sale.branch?.name}</div>
+                        <div className="text-[11px] text-ink-muted">{sale.cashier?.name}</div>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-md bg-app border border-divider/70 px-2 py-0.5 text-xs font-medium text-ink">
+                          {PAYMENT_LABELS[sale.payment?.method] || sale.payment?.method || '—'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
+                        <div>
+                          {sale.currency || currency} {formatMoney(fromMinor(sale.totalMinor))}
                         </div>
-                      )}
-                      {sale.refundedAmount > 0 && (
-                        <div className="text-[11px] font-semibold text-rose-700">
-                          Ref -{formatMoney(sale.refundedAmount)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-right whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPillClass(
-                          sale.status,
-                        )}`}
-                      >
-                        {sale.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div
-                        className="inline-flex items-center gap-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDrawerTab('details')
-                            setSelectedSaleId(sale.id)
-                          }}
-                          title="Inspect receipt"
-                          aria-label={`Inspect ${sale.id}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition cursor-pointer"
+                        {sale.discountMinor > 0 && (
+                          <div className="text-[11px] font-normal text-ink-muted">
+                            Disc -{formatMoney(fromMinor(sale.discountMinor))}
+                          </div>
+                        )}
+                        {sale.refundedMinor > 0 && (
+                          <div className="text-[11px] font-semibold text-rose-700">
+                            Ref -{formatMoney(fromMinor(sale.refundedMinor))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPillClass(status)}`}
+                        >
+                          {status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <Link
+                          to={`/sales?search=${encodeURIComponent(sale.receiptNumber)}`}
+                          title="Open in Sales to inspect, reprint or refund"
+                          aria-label={`Open ${sale.receiptNumber} in Sales`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-sky-200/80 bg-sky-50 text-sky-700 hover:bg-sky-100 hover:border-sky-300 transition"
                         >
                           <EyeIcon className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePrintReceipt(sale)}
-                          title="Print receipt"
-                          aria-label={`Print ${sale.id}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-violet-200/80 bg-violet-50 text-violet-700 hover:bg-violet-100 hover:border-violet-300 transition cursor-pointer"
-                        >
-                          <PrinterIcon className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                        </Link>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           )}
         </div>
+
+        {customer.hasMoreSales && (
+          <p className="border-t border-divider px-4 py-2.5 text-xs text-ink-muted">
+            Showing the most recent purchases.{' '}
+            <Link
+              to={`/sales?customerId=${encodeURIComponent(customer.id)}`}
+              className="font-semibold text-primary hover:underline"
+            >
+              See all in Sales
+            </Link>
+          </p>
+        )}
 
         {filteredSales.length > pageSize && (
           <TablePagination
@@ -693,60 +611,6 @@ export function CustomerDetailPage() {
           />
         )}
       </section>
-
-      {/* Receipt Inspection & Reprint Drawer */}
-      <SaleDetailDrawer
-        sale={selectedSale}
-        activeView={drawerTab}
-        onChangeView={setDrawerTab}
-        currency={selectedSale?.currency || currency}
-        canRefund={canRefund}
-        onReportDispute={(sale, reason) => {
-          try {
-            addException({
-              type: 'Disputed Sale',
-              severity: 'Medium',
-              branchId: sale.branchId,
-              branchName: sale.branchName,
-              referenceId: sale.id,
-              summary: `Customer dispute (${customer.name}): ${sale.id}`,
-              details: reason,
-              reportedBy: user?.fullName || 'Staff',
-            })
-            setSelectedSaleId(null)
-            setNotice({ variant: 'info', text: 'Dispute recorded in Audit → Exceptions.' })
-          } catch (err) {
-            setNotice({
-              variant: 'danger',
-              text: err instanceof Error ? err.message : 'Unable to record dispute.',
-            })
-          }
-        }}
-        onClose={() => setSelectedSaleId(null)}
-        onReprint={handlePrintReceipt}
-        onOpenRefund={(sale) => setRefundTargetId(sale.id)}
-        onApproveReview={(sale) => {
-          try {
-            approveReview(sale.id, 'Verified and confirmed by manager.')
-            setNotice({ variant: 'success', text: `Receipt ${sale.id} verified and confirmed.` })
-          } catch (err) {
-            setNotice({
-              variant: 'danger',
-              text: err instanceof Error ? err.message : 'Could not verify this receipt.',
-            })
-          }
-        }}
-      />
-
-      {/* Refund Modal */}
-      {refundTargetSale && (
-        <RefundModal
-          sale={refundTargetSale}
-          currency={refundTargetSale.currency || currency}
-          onClose={() => setRefundTargetId(null)}
-          onConfirmRefund={handleConfirmRefund}
-        />
-      )}
     </div>
   )
 }

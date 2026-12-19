@@ -1,72 +1,153 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { useAllPages } from '../../../shared/hooks/useAllPages'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
+import { formatDateTime } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import { DownloadIcon, SearchIcon } from '../../../shared/ui/icons'
+import { useAuth } from '../../auth/context/useAuth'
+import {
+  getDeviceHealth,
+  listTerminals,
+  requestTerminalSync,
+  revokeTerminal,
+  type DeviceHealth,
+  type PlatformTerminal,
+  type TerminalConnection,
+} from '../api/platformTerminalsApi'
+
+type StatusLabel = 'Online' | 'Offline' | 'Revoked'
+const STATUS_LABEL: Record<TerminalConnection, StatusLabel> = {
+  online: 'Online',
+  offline: 'Offline',
+  revoked: 'Revoked',
+}
 
 export function PlatformTerminalsPage() {
+  const { session } = useAuth()
+  const token = session?.token || ''
+
   const {
-    platformTerminals,
-    platformBusinesses,
-    syncPlatformTerminal,
-    togglePlatformTerminalRevoke,
-  } = useWorkspaceData()
+    items: platformTerminals,
+    loading,
+    error: loadError,
+    truncated,
+    reload,
+  } = useAllPages<PlatformTerminal>(
+    token ? 'terminals:all' : null,
+    (cursor, signal) => listTerminals(token, { cursor, limit: 100, signal }),
+    'Unable to load terminals.',
+  )
+  const [health, setHealth] = useState<DeviceHealth | null>(null)
+  const [healthTick, setHealthTick] = useState(0)
+
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+    getDeviceHealth(token, controller.signal)
+      .then(setHealth)
+      .catch(() => setHealth(null))
+    return () => controller.abort()
+  }, [token, healthTick])
 
   const [companyFilter, setCompanyFilter] = useState('All')
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Online' | 'Offline' | 'Revoked'>('All')
+  const [statusFilter, setStatusFilter] = useState<'All' | StatusLabel>('All')
   const [searchQuery, setSearchQuery] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ variant: 'info' | 'danger'; text: string } | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<PlatformTerminal | null>(null)
+  const [revokeReason, setRevokeReason] = useState('')
+
+  const companies = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const t of platformTerminals) if (t.business?.id) map.set(t.business.id, t.business.name)
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+  }, [platformTerminals])
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return platformTerminals.filter((t) => {
-      if (companyFilter !== 'All' && t.businessId !== companyFilter) return false
-      if (statusFilter !== 'All' && t.status !== statusFilter) return false
+      if (companyFilter !== 'All' && t.business?.id !== companyFilter) return false
+      if (statusFilter !== 'All' && STATUS_LABEL[t.connection] !== statusFilter) return false
       if (!q) return true
-      return (
-        t.code.toLowerCase().includes(q) ||
-        t.name.toLowerCase().includes(q) ||
-        t.businessName.toLowerCase().includes(q) ||
-        t.branchName.toLowerCase().includes(q) ||
-        t.activeCashier.toLowerCase().includes(q)
-      )
+      return [t.receiptPrefix, t.till?.name, t.business?.name, t.branch?.name, t.installationId, t.appVersion]
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
     })
   }, [platformTerminals, companyFilter, statusFilter, searchQuery])
 
   const safePage = Math.min(currentPage, Math.max(1, Math.ceil(filtered.length / pageSize)))
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize)
 
-  const onlineCount = platformTerminals.filter((t) => t.status === 'Online').length
-  const offlineCount = platformTerminals.filter((t) => t.status === 'Offline').length
-  const revokedCount = platformTerminals.filter((t) => t.status === 'Revoked').length
-  const totalQueued = platformTerminals.reduce((s, t) => s + t.pendingOfflineTx, 0)
+  const onlineCount = health?.terminals.online ?? platformTerminals.filter((t) => t.connection === 'online').length
+  const offlineCount =
+    health?.terminals.offline ?? platformTerminals.filter((t) => t.connection === 'offline').length
+  const revokedCount = platformTerminals.filter((t) => t.connection === 'revoked').length
+  const totalQueued =
+    health?.uploads.reportedQueued ?? platformTerminals.reduce((s, t) => s + (t.reported?.queueDepth ?? 0), 0)
+  const branchCount = new Set(platformTerminals.map((t) => t.branch?.id).filter(Boolean)).size
 
-  const statusPill = (status: 'Online' | 'Offline' | 'Revoked') => {
+  const statusPill = (status: StatusLabel) => {
     if (status === 'Online') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
     if (status === 'Offline') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
     return 'bg-rose-50 text-rose-800 border border-rose-200/80'
   }
 
+  const handleSync = async (t: PlatformTerminal) => {
+    setBusyId(t.id)
+    try {
+      const res = await requestTerminalSync(token, t.id, 'Requested from the Super Admin terminal list')
+      setNotice({
+        variant: 'info',
+        text: `Asked ${t.till?.name || t.receiptPrefix} (${t.business?.name}) to upload. Status: ${res.status}.`,
+      })
+    } catch (cause) {
+      setNotice({ variant: 'danger', text: extractErrorMessage(cause, 'Could not request a sync.') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleRevoke = async () => {
+    if (!revokeTarget || !revokeReason.trim()) return
+    setBusyId(revokeTarget.id)
+    try {
+      await revokeTerminal(token, revokeTarget.id, revokeReason)
+      setNotice({ variant: 'info', text: `Revoked terminal ${revokeTarget.till?.name || revokeTarget.receiptPrefix}.` })
+      setRevokeTarget(null)
+      setRevokeReason('')
+      reload()
+      setHealthTick((x) => x + 1)
+    } catch (cause) {
+      setNotice({ variant: 'danger', text: extractErrorMessage(cause, 'Could not revoke the terminal.') })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   const handleExport = () => {
     downloadCsvFile(`platform_terminals_${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Code', 'Terminal Name', 'Company', 'Branch', 'Status', 'Version', 'Last Sync', 'Queued Offline Tx', 'Active Cashier'],
+      ['Receipt Prefix', 'Till', 'Company', 'Branch', 'Status', 'Platform', 'Version', 'Last Seen', 'Last Upload', 'Queued Events', 'Open Exceptions'],
       ...filtered.map((t) => [
-        t.code,
-        t.name,
-        t.businessName,
-        t.branchName,
-        t.status,
+        t.receiptPrefix,
+        t.till?.name || '',
+        t.business?.name || '',
+        t.branch?.name || '',
+        STATUS_LABEL[t.connection],
+        t.platform,
         t.appVersion,
-        t.lastSyncAt,
-        t.pendingOfflineTx,
-        t.activeCashier,
+        t.lastSeenAt || '',
+        t.lastPushAt || '',
+        t.reported?.queueDepth ?? '',
+        t.openExceptions,
       ]),
     ])
-    setNotice(`Exported ${filtered.length} POS terminal records to CSV.`)
+    setNotice({ variant: 'info', text: `Exported ${filtered.length} POS terminal records to CSV.` })
   }
 
   return (
@@ -92,9 +173,68 @@ export function PlatformTerminalsPage() {
       </div>
 
       {notice && (
-        <Alert variant="info" onDismiss={() => setNotice(null)} className="text-sm">
-          {notice}
+        <Alert variant={notice.variant} onDismiss={() => setNotice(null)} className="text-sm">
+          {notice.text}
         </Alert>
+      )}
+
+      {loadError && (
+        <Alert variant="danger" className="text-sm">
+          <span>{loadError}</span>{' '}
+          <button type="button" onClick={reload} className="font-semibold underline cursor-pointer">
+            Retry
+          </button>
+        </Alert>
+      )}
+
+      {truncated && (
+        <Alert variant="warning" className="text-sm">
+          Showing the first {platformTerminals.length} terminals.
+        </Alert>
+      )}
+
+      {health && health.versions.belowMinimum > 0 && (
+        <Alert variant="warning" className="text-sm">
+          {health.versions.belowMinimum} terminal{health.versions.belowMinimum === 1 ? ' is' : 's are'} below the
+          minimum till version {health.versions.minimum}.
+        </Alert>
+      )}
+
+      {revokeTarget && (
+        <section className="rounded-xl border border-rose-200 bg-surface p-4 space-y-3">
+          <p className="text-sm font-semibold text-ink">
+            Revoke {revokeTarget.till?.name || revokeTarget.receiptPrefix} at {revokeTarget.business?.name}? The till
+            must be enrolled again before it can sell or upload.
+          </p>
+          <input
+            type="text"
+            value={revokeReason}
+            maxLength={500}
+            onChange={(e) => setRevokeReason(e.target.value)}
+            placeholder="Reason (required)"
+            className="h-9 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRevokeTarget(null)
+                setRevokeReason('')
+              }}
+              className="h-8.5 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!revokeReason.trim() || busyId === revokeTarget.id}
+              onClick={() => void handleRevoke()}
+              className="h-8.5 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+            >
+              Revoke Terminal
+            </button>
+          </div>
+        </section>
       )}
 
       {/* 4 KPI Cards */}
@@ -104,9 +244,7 @@ export function PlatformTerminalsPage() {
           <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
             {platformTerminals.length}
           </p>
-          <p className="mt-1 text-xs text-ink-muted">
-            Across {platformBusinesses.reduce((s, b) => s + b.activeShops, 0)} branches
-          </p>
+          <p className="mt-1 text-xs text-ink-muted">Across {branchCount} branches</p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
@@ -127,7 +265,7 @@ export function PlatformTerminalsPage() {
             {offlineCount}
           </p>
           <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {totalQueued} queued sales
+            {totalQueued} queued events
           </p>
         </div>
 
@@ -154,7 +292,7 @@ export function PlatformTerminalsPage() {
               className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
             >
               <option value="All">All Companies</option>
-              {platformBusinesses.map((b) => (
+              {companies.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
@@ -165,7 +303,7 @@ export function PlatformTerminalsPage() {
               aria-label="Filter terminals by status"
               value={statusFilter}
               onChange={(e) => {
-                setStatusFilter(e.target.value as 'All' | 'Online' | 'Offline' | 'Revoked')
+                setStatusFilter(e.target.value as 'All' | StatusLabel)
                 setCurrentPage(1)
               }}
               className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
@@ -181,7 +319,7 @@ export function PlatformTerminalsPage() {
             <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
             <input
               type="text"
-              placeholder="Search code, branch, cashier..."
+              placeholder="Search till, branch, version..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value)
@@ -198,7 +336,7 @@ export function PlatformTerminalsPage() {
               <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 <th className="py-2.5 px-4">Terminal</th>
                 <th className="py-2.5 px-3">Company / Branch</th>
-                <th className="py-2.5 px-3">Active Cashier</th>
+                <th className="py-2.5 px-3">Platform</th>
                 <th className="py-2.5 px-3">App Version</th>
                 <th className="py-2.5 px-3">Sync &amp; Queue</th>
                 <th className="py-2.5 px-3">Status</th>
@@ -209,72 +347,83 @@ export function PlatformTerminalsPage() {
               {paginated.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-xs text-ink-muted">
-                    No terminals match your filter.
+                    {loading ? 'Loading terminals…' : 'No terminals match your filter.'}
                   </td>
                 </tr>
               ) : (
-                paginated.map((t) => (
-                  <tr key={t.id} className="hover:bg-app/40 transition-colors">
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <div className="font-mono font-semibold text-ink">{t.code}</div>
-                      <div className="text-[11px] text-ink-muted">{t.name}</div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <Link
-                        to={`/platform/businesses/${t.businessId}`}
-                        className="font-semibold text-ink hover:text-primary hover:underline"
-                      >
-                        {t.businessName}
-                      </Link>
-                      <div className="text-[11px] text-ink-muted">{t.branchName}</div>
-                    </td>
-                    <td className="py-3 px-3 text-ink whitespace-nowrap">{t.activeCashier}</td>
-                    <td className="py-3 px-3 font-mono text-xs text-ink-muted whitespace-nowrap">
-                      {t.appVersion}
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <div className="text-xs text-ink">{t.lastSyncAt}</div>
-                      {t.pendingOfflineTx > 0 && (
-                        <div className="text-[10px] font-semibold text-amber-800 tabular-nums">
-                          {t.pendingOfflineTx} offline tx queued
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(t.status)}`}>
-                        {t.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5">
-                      {(t.status === 'Offline' || t.pendingOfflineTx > 0) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            syncPlatformTerminal(t.id)
-                            setNotice(`Triggered sync on ${t.code} (${t.businessName}).`)
-                          }}
-                          className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+                paginated.map((t) => {
+                  const status = STATUS_LABEL[t.connection]
+                  const queued = t.reported?.queueDepth ?? 0
+                  return (
+                    <tr key={t.id} className="hover:bg-app/40 transition-colors">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="font-mono font-semibold text-ink">{t.receiptPrefix}</div>
+                        <div className="text-[11px] text-ink-muted">{t.till?.name}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <Link
+                          to={`/platform/businesses/${t.business?.id}`}
+                          className="font-semibold text-ink hover:text-primary hover:underline"
                         >
-                          Force Sync
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          togglePlatformTerminalRevoke(t.id)
-                          setNotice(
-                            `${t.status === 'Revoked' ? 'Reactivated' : 'Revoked'} terminal ${t.code}.`,
-                          )
-                        }}
-                        className={`text-xs font-semibold hover:underline cursor-pointer ${
-                          t.status === 'Revoked' ? 'text-emerald-700' : 'text-rose-700'
-                        }`}
-                      >
-                        {t.status === 'Revoked' ? 'Reactivate' : 'Revoke'}
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                          {t.business?.name}
+                        </Link>
+                        <div className="text-[11px] text-ink-muted">{t.branch?.name}</div>
+                      </td>
+                      <td className="py-3 px-3 text-ink whitespace-nowrap">{t.platform}</td>
+                      <td className="py-3 px-3 font-mono text-xs text-ink-muted whitespace-nowrap">{t.appVersion}</td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="text-xs text-ink">
+                          {t.lastPushAt ? formatDateTime(t.lastPushAt) : 'Never uploaded'}
+                        </div>
+                        {queued > 0 && (
+                          <div className="text-[10px] font-semibold text-amber-800 tabular-nums">
+                            {queued} offline events queued
+                          </div>
+                        )}
+                        {t.openExceptions > 0 && (
+                          <div className="text-[10px] font-semibold text-rose-700 tabular-nums">
+                            {t.openExceptions} open exception{t.openExceptions === 1 ? '' : 's'}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(status)}`}>
+                          {status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2.5">
+                        {t.connection !== 'revoked' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === t.id}
+                              onClick={() => void handleSync(t)}
+                              className="text-xs font-semibold text-primary hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              Force Sync
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === t.id}
+                              onClick={() => {
+                                setRevokeTarget(t)
+                                setRevokeReason('')
+                              }}
+                              className="text-xs font-semibold text-rose-700 hover:underline cursor-pointer disabled:opacity-50"
+                            >
+                              Revoke
+                            </button>
+                          </>
+                        )}
+                        {t.connection === 'revoked' && (
+                          <span className="text-[11px] text-ink-muted" title={t.revokedReason || undefined}>
+                            Re-enrol to restore
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
