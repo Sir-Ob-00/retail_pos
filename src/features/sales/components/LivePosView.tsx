@@ -539,7 +539,7 @@ export function LivePosView() {
               No active products match your search.
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {products.map((prod) => {
                 const branchRow = prod.branches?.find((b) => b.branchId === branchId)
                 const displayPrice = branchRow?.priceMinor ?? prod.defaultPriceMinor
@@ -549,8 +549,23 @@ export function LivePosView() {
                     type="button"
                     disabled={restricted || !tillId || Boolean(busy)}
                     onClick={() => handleAddProduct(prod.id)}
-                    className="flex flex-col justify-between rounded-xl border border-divider bg-surface p-3.5 text-left hover:border-primary hover:shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                    className="flex flex-col overflow-hidden rounded-xl border border-divider bg-surface text-left hover:border-primary hover:shadow-xs transition-all disabled:opacity-50 cursor-pointer"
                   >
+                    <div className="aspect-[4/3] w-full shrink-0 border-b border-divider bg-app">
+                      {prod.image?.thumbnailUrl || prod.image?.url ? (
+                        <img
+                          src={prod.image.thumbnailUrl || prod.image.url}
+                          alt={prod.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-lg font-bold uppercase text-ink-muted/70">
+                          {prod.name.trim().slice(0, 2) || '?'}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-1 flex-col justify-between p-3">
                     <div>
                       <div className="font-semibold text-sm text-ink line-clamp-1">
                         {prod.name}
@@ -568,6 +583,7 @@ export function LivePosView() {
                           Stock: {branchRow.onHand}
                         </span>
                       )}
+                    </div>
                     </div>
                   </button>
                 )

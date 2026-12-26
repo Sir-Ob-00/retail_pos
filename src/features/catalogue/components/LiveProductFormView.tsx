@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import {
   createProduct,
@@ -18,6 +18,15 @@ import {
 } from '../api/catalogueApi'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
+import { listInventoryBalances, type LiveStockBalance } from '../../inventory/api/inventoryApi'
+import {
+  approveStockDocument,
+  createStockDocument,
+  generateStockDocIdempotencyKey,
+  postStockDocument,
+  submitStockDocument,
+  updateStockDocument,
+} from '../../inventory/api/stockDocumentsApi'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
@@ -26,6 +35,7 @@ const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024
 export function LiveProductFormView() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { session } = useAuth()
   const isEdit = Boolean(id)
 
@@ -33,6 +43,10 @@ export function LiveProductFormView() {
   const businessId = session?.activeBusiness.businessId || ''
   const currency = session?.activeBusiness.currency || 'GHS'
   const exponent = session?.activeBusiness.currencyExponent ?? 2
+  const role = session?.activeBusiness.role
+  const stockBranches = session?.activeBusiness.branches ?? []
+  const canEnterStock = role === 'business_owner' || role === 'branch_manager' || role === 'stockkeeper'
+  const canPostStock = role === 'business_owner' || role === 'branch_manager'
 
   const [existing, setExisting] = useState<LiveProduct | null>(null)
   const [categories, setCategories] = useState<LiveCategory[]>([])
@@ -41,15 +55,22 @@ export function LiveProductFormView() {
   const [reloadTick, setReloadTick] = useState(0)
 
   const [name, setName] = useState('')
-  const [sku, setSku] = useState('')
+  const [description, setDescription] = useState('')
   const [barcode, setBarcode] = useState('')
-  const [categoryId, setCategoryId] = useState('')
+  // ?categoryId= preselects the category when adding from a category page.
+  const [categoryId, setCategoryId] = useState(() => (id ? '' : searchParams.get('categoryId') || ''))
   const [unitId, setUnitId] = useState('')
   const [defaultPrice, setDefaultPrice] = useState('')
   const [costPrice, setCostPrice] = useState('')
   const [taxable, setTaxable] = useState(true)
   const [trackStock, setTrackStock] = useState(true)
   const [reorderThreshold, setReorderThreshold] = useState('10')
+  const [openingStock, setOpeningStock] = useState('')
+  /** Current balances of this product by branch (edit only). */
+  const [balancesByBranch, setBalancesByBranch] = useState<Record<string, LiveStockBalance>>({})
+  const [stockBranchId, setStockBranchId] = useState(
+    () => session?.activeBranch?.id || session?.activeBusiness.branches?.[0]?.id || '',
+  )
   const [image, setImage] = useState<LiveProductImage | null>(null)
   const [uploadedUnattachedId, setUploadedUnattachedId] = useState<string | null>(null)
 
@@ -77,7 +98,7 @@ export function LiveProductFormView() {
         if (prodRes) {
           setExisting(prodRes)
           setName(prodRes.name)
-          setSku(prodRes.sku)
+          setDescription(prodRes.description || '')
           setBarcode(prodRes.barcode || '')
           setCategoryId(prodRes.category?.id || '')
           setUnitId(prodRes.unit?.id || '')
@@ -151,6 +172,66 @@ export function LiveProductFormView() {
     }
   }
 
+  useEffect(() => {
+    if (!isEdit || !id || !token || !businessId || !canEnterStock) return
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const res = await listInventoryBalances(token, businessId, {
+          productId: id,
+          productStatus: 'all',
+          limit: 100,
+          signal: controller.signal,
+        })
+        const map: Record<string, LiveStockBalance> = {}
+        for (const b of res.balances) map[b.branch.id] = b
+        setBalancesByBranch(map)
+      } catch {
+        // Best effort: without balances the field still works, it just shows no current value.
+      }
+    })()
+    return () => controller.abort()
+  }, [isEdit, id, token, businessId, canEnterStock])
+
+  const currentBalance = balancesByBranch[stockBranchId]
+
+  /**
+   * Opening stock is set through an "opening" stock document (draft → quantities → submit →
+   * approve → post). Stockkeepers can only submit; an owner or manager approves and posts it.
+   * The product already exists at this point, so failures are reported, not thrown.
+   */
+  const postOpeningStock = async (
+    productId: string,
+    productName: string,
+    quantity: number,
+    kind: 'opening' | 'count' = 'opening',
+  ): Promise<string> => {
+    const branchName = stockBranches.find((b) => b.id === stockBranchId)?.name || 'the branch'
+    const label = isEdit ? 'Saved' : 'Created'
+    try {
+      let doc = await createStockDocument(token, businessId, {
+        kind,
+        branchId: stockBranchId,
+        productIds: [productId],
+        reference: `${kind === 'opening' ? 'Opening stock' : 'Stock update'}: ${productName}`.slice(0, 80),
+      })
+      doc = await updateStockDocument(token, businessId, doc.id, doc.version, {
+        lines: [{ productId, countedQuantity: quantity }],
+        // A count with a difference needs a note before it can be submitted.
+        note: kind === 'count' ? 'Stock quantity set from the product edit page.' : undefined,
+      })
+      doc = await submitStockDocument(token, businessId, doc.id, doc.version)
+      if (!canPostStock) {
+        return `${label} product "${productName}". Stock of ${quantity} at ${branchName} was sent for approval.`
+      }
+      doc = await approveStockDocument(token, businessId, doc.id, doc.version)
+      await postStockDocument(token, businessId, doc.id, doc.version, generateStockDocIdempotencyKey())
+      return `${label} product "${productName}" with ${quantity} in stock at ${branchName}.`
+    } catch (err) {
+      return `${label} product "${productName}", but the stock was not saved: ${extractErrorMessage(err, 'unknown error')}. Set it from Inventory → Stock Counts.`
+    }
+  }
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -161,8 +242,8 @@ export function LiveProductFormView() {
     if (!name.trim() || name.trim().length > 160) {
       nextFieldErrors.name = 'Product name must be 1–160 characters.'
     }
-    if (!sku.trim() || sku.trim().length > 64) {
-      nextFieldErrors.sku = 'SKU must be 1–64 characters.'
+    if (description.trim().length > 1000) {
+      nextFieldErrors.description = 'Description must be 1,000 characters or fewer.'
     }
     const defaultPriceMinor = toMinorUnits(defaultPrice, exponent)
     if (defaultPriceMinor === null || defaultPriceMinor > 1000000000) {
@@ -171,6 +252,14 @@ export function LiveProductFormView() {
     const costPriceMinor = costPrice.trim() ? toMinorUnits(costPrice, exponent) : null
     if (costPrice.trim() && (costPriceMinor === null || costPriceMinor > 1000000000)) {
       nextFieldErrors.costPriceMinor = 'Enter a valid non-negative cost price.'
+    }
+    const openingQty = openingStock.trim() === '' ? null : Number(openingStock)
+    if (trackStock && openingQty !== null) {
+      if (!Number.isFinite(openingQty) || openingQty < 0 || openingQty > 1_000_000) {
+        nextFieldErrors.openingStock = 'Opening stock must be a number from 0 to 1,000,000.'
+      } else if (!stockBranchId) {
+        nextFieldErrors.openingStock = 'Choose the branch that holds this stock.'
+      }
     }
     const threshold = Number(reorderThreshold)
     if (!Number.isInteger(threshold) || threshold < 0 || threshold > 1000000) {
@@ -194,7 +283,8 @@ export function LiveProductFormView() {
         }
         const updated = await updateProduct(token, businessId, id, version, {
           name,
-          sku,
+          // Sent only when changed, so edits keep working before the backend accepts it.
+          description: description.trim() !== (existing?.description || '').trim() ? description : undefined,
           barcode: barcode.trim() || null,
           categoryId: categoryId || null,
           unitId: unitId || undefined,
@@ -205,6 +295,19 @@ export function LiveProductFormView() {
           reorderThreshold: threshold,
           imageId: image?.id ?? null,
         })
+        let editNotice: string | null = null
+        if (updated.trackStock && openingQty !== null && canEnterStock) {
+          const balance = balancesByBranch[stockBranchId]
+          if (!balance || !balance.initialized) {
+            if (openingQty > 0) editNotice = await postOpeningStock(updated.id, updated.name, openingQty, 'opening')
+          } else if (balance.onHand !== openingQty) {
+            editNotice = await postOpeningStock(updated.id, updated.name, openingQty, 'count')
+          }
+        }
+        if (editNotice) {
+          navigate(`/catalogue/${updated.id}`, { state: { notice: editNotice } })
+          return
+        }
         navigate(`/catalogue/${updated.id}`, {
           state: { notice: `Updated product "${updated.name}".` },
         })
@@ -213,7 +316,7 @@ export function LiveProductFormView() {
 
       const created = await createProduct(token, businessId, {
         name,
-        sku,
+        description,
         barcode: barcode.trim() || null,
         categoryId: categoryId || null,
         unitId: unitId || undefined,
@@ -224,13 +327,20 @@ export function LiveProductFormView() {
         reorderThreshold: threshold,
         imageId: image?.id ?? null,
       })
-      navigate(`/catalogue/${created.id}`, {
-        state: { notice: `Created product "${created.name}". Opening stock can be posted via Stock Documents.` },
-      })
+      let notice = `Created product "${created.name}".`
+      if (trackStock && openingQty !== null && openingQty > 0 && canEnterStock) {
+        notice = await postOpeningStock(created.id, created.name, openingQty)
+      }
+      // Opened from a category page: go back there so work continues inside the category.
+      const fromCategory = searchParams.get('categoryId')
+      if (fromCategory && created.category?.id === fromCategory) {
+        navigate(`/catalogue/categories/${fromCategory}`, { state: { notice } })
+      } else {
+        navigate(`/catalogue/${created.id}`, { state: { notice } })
+      }
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.code === 'DUPLICATE_SKU') setFieldErrors({ sku: err.message })
-        else if (err.code === 'DUPLICATE_BARCODE') setFieldErrors({ barcode: err.message })
+        if (err.code === 'DUPLICATE_BARCODE') setFieldErrors({ barcode: err.message })
         else if (err.code === 'INVALID_CATEGORY') setFieldErrors({ categoryId: err.message })
         else if (err.code === 'INVALID_UNIT') setFieldErrors({ unitId: err.message })
         else if (err.code === 'PRECONDITION_FAILED') setIsStale(true)
@@ -249,10 +359,16 @@ export function LiveProductFormView() {
   }
 
   return (
-    <div className="max-w-3xl space-y-5 pb-12">
+    <div className="w-full space-y-5 pb-12">
       <div className="flex items-center gap-3">
         <Link
-          to={isEdit && id ? `/catalogue/${id}` : '/catalogue'}
+          to={
+            isEdit && id
+              ? `/catalogue/${id}`
+              : searchParams.get('categoryId')
+                ? `/catalogue/categories/${searchParams.get('categoryId')}`
+                : '/catalogue'
+          }
           className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-divider bg-surface text-ink hover:bg-app transition"
           aria-label="Back to Catalogue"
         >
@@ -265,7 +381,7 @@ export function LiveProductFormView() {
           <p className="text-xs text-ink-muted mt-0.5">
             {isEdit
               ? 'Update product identity, default pricing, image, and tracking rules'
-              : 'Create a product in your business catalogue (stock is initialized separately via stock documents)'}
+              : 'Create a product in your business catalogue and set its opening stock'}
           </p>
         </div>
       </div>
@@ -359,21 +475,23 @@ export function LiveProductFormView() {
               {fieldErrors.name && <p className="text-xs text-rose-700">{fieldErrors.name}</p>}
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="prod-sku" className="text-xs font-semibold text-ink">
-                SKU *
-              </label>
-              <input
-                id="prod-sku"
-                type="text"
-                required
-                maxLength={64}
-                value={sku}
-                onChange={(e) => setSku(e.target.value)}
-                placeholder="e.g. IND-CHK-70"
-                className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 font-mono text-sm text-ink focus:border-primary focus:outline-none"
+            <div className="sm:col-span-2 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="prod-description" className="text-xs font-semibold text-ink">
+                  Description <span className="font-normal text-ink-muted">(optional)</span>
+                </label>
+                <span className="text-[11px] text-ink-muted tabular-nums">{description.length}/1000</span>
+              </div>
+              <textarea
+                id="prod-description"
+                rows={3}
+                maxLength={1000}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. Instant noodles, chicken flavour, 70g pack"
+                className="w-full rounded-lg border border-divider bg-surface px-3.5 py-2 text-sm text-ink focus:border-primary focus:outline-none resize-y"
               />
-              {fieldErrors.sku && <p className="text-xs text-rose-700">{fieldErrors.sku}</p>}
+              {fieldErrors.description && <p className="text-xs text-rose-700">{fieldErrors.description}</p>}
             </div>
 
             <div className="space-y-1.5">
@@ -490,6 +608,62 @@ export function LiveProductFormView() {
                 <p className="text-xs text-rose-700">{fieldErrors.reorderThreshold}</p>
               )}
             </div>
+
+            {trackStock && canEnterStock && (
+              <>
+                <div className="space-y-1.5">
+                  <label htmlFor="prod-opening-stock" className="text-xs font-semibold text-ink">
+                    {isEdit ? 'Stock on Hand' : 'Opening Stock (quantity on hand)'}
+                  </label>
+                  <input
+                    id="prod-opening-stock"
+                    type="number"
+                    min={0}
+                    max={1000000}
+                    step="any"
+                    value={openingStock}
+                    onChange={(e) => setOpeningStock(e.target.value)}
+                    placeholder={
+                      isEdit && currentBalance?.initialized ? `Now ${currentBalance.onHand}` : 'e.g. 50'
+                    }
+                    className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm tabular-nums text-ink focus:border-primary focus:outline-none"
+                  />
+                  {fieldErrors.openingStock ? (
+                    <p className="text-xs text-rose-700">{fieldErrors.openingStock}</p>
+                  ) : (
+                    <p className="text-[11px] text-ink-muted">
+                      {isEdit
+                        ? currentBalance?.initialized
+                          ? `Currently ${currentBalance.onHand} at this branch. Enter the new total to recount it, or leave empty to keep it.`
+                          : 'No stock recorded at this branch yet. Enter the quantity to set opening stock.'
+                        : canPostStock
+                          ? 'Posted to stock as soon as the product is created. Leave empty to add later.'
+                          : 'Sent to an owner or manager for approval after the product is created.'}
+                      {isEdit && !canPostStock ? ' An owner or manager approves the change.' : ''}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="prod-stock-branch" className="text-xs font-semibold text-ink">
+                    Stock Branch
+                  </label>
+                  <select
+                    id="prod-stock-branch"
+                    value={stockBranchId}
+                    onChange={(e) => setStockBranchId(e.target.value)}
+                    className="h-10 w-full rounded-lg border border-divider bg-surface px-3.5 text-sm text-ink cursor-pointer focus:border-primary focus:outline-none"
+                  >
+                    {stockBranches.length === 0 && <option value="">No branch available</option>}
+                    {stockBranches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Toggles */}

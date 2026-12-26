@@ -32,11 +32,19 @@ function stockStatePill(state?: string): string {
   return 'bg-app text-ink-muted border border-divider'
 }
 
-export function LiveCatalogueView() {
+export interface LiveCatalogueViewProps {
+  /** Locks the list to one category (used inside the category detail page). */
+  fixedCategoryId?: string
+  /** Hides the page title and catalogue navigation when shown inside another page. */
+  embedded?: boolean
+}
+
+export function LiveCatalogueView({ fixedCategoryId, embedded = false }: LiveCatalogueViewProps = {}) {
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const { session } = useAuth()
-  const navNotice = (location.state as { notice?: string } | null)?.notice || null
+  // The host page shows navigation notices itself when embedded.
+  const navNotice = embedded ? null : (location.state as { notice?: string } | null)?.notice || null
 
   const token = session?.token || ''
   const businessId = session?.activeBusiness.businessId || ''
@@ -55,7 +63,10 @@ export function LiveCatalogueView() {
 
   const [searchInput, setSearchInput] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState(searchParams.get('categoryId') || '')
+  const [categoryFilter, setCategoryFilter] = useState(fixedCategoryId || searchParams.get('categoryId') || '')
+  const newProductHref = categoryFilter
+    ? `/catalogue/new?categoryId=${encodeURIComponent(categoryFilter)}`
+    : '/catalogue/new'
   const [statusFilter, setStatusFilter] = useState<ProductStatusFilter>('active')
   const [branchFilter, setBranchFilter] = useState('')
   const [stockStateFilter, setStockStateFilter] = useState<'' | ProductStockStateFilter>('')
@@ -214,31 +225,39 @@ export function LiveCatalogueView() {
     <div className="space-y-5 pb-12">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <BoxesIcon className="h-5 w-5 text-primary shrink-0" />
-            <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-              Product Catalogue
-            </h1>
+        {embedded ? (
+          <h2 className="font-heading text-sm sm:text-base font-bold text-black">Products in this category</h2>
+        ) : (
+          <div>
+            <div className="flex items-center gap-2">
+              <BoxesIcon className="h-5 w-5 text-primary shrink-0" />
+              <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
+                Product Catalogue
+              </h1>
+            </div>
+            <p className="text-xs text-ink-muted mt-0.5">
+              Manage SKUs, barcodes, pricing, images, and per-branch availability
+            </p>
           </div>
-          <p className="text-xs text-ink-muted mt-0.5">
-            Manage SKUs, barcodes, pricing, images, and per-branch availability
-          </p>
-        </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link
-            to="/catalogue/categories"
-            className="inline-flex h-9 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition"
-          >
-            Categories
-          </Link>
-          <Link
-            to="/catalogue/options"
-            className="inline-flex h-9 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition"
-          >
-            Units
-          </Link>
+          {!embedded && (
+            <>
+              <Link
+                to="/catalogue/categories"
+                className="inline-flex h-9 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition"
+              >
+                Categories
+              </Link>
+              <Link
+                to="/catalogue/options"
+                className="inline-flex h-9 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition"
+              >
+                Units
+              </Link>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -252,6 +271,7 @@ export function LiveCatalogueView() {
           </button>
           {isOwner && (
             <>
+              {!embedded && (
               <Link
                 to="/catalogue/import"
                 className={`inline-flex h-9 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition whitespace-nowrap ${
@@ -260,8 +280,9 @@ export function LiveCatalogueView() {
               >
                 Import CSV
               </Link>
+              )}
               <Link
-                to="/catalogue/new"
+                to={newProductHref}
                 className={`inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition whitespace-nowrap ${
                   isRestricted ? 'pointer-events-none opacity-50' : ''
                 }`}
@@ -306,6 +327,7 @@ export function LiveCatalogueView() {
               />
             </div>
 
+            {!fixedCategoryId && (
             <select
               aria-label="Filter by category"
               value={categoryFilter}
@@ -322,6 +344,7 @@ export function LiveCatalogueView() {
                 </option>
               ))}
             </select>
+            )}
 
             {branches.length > 0 && (
               <select

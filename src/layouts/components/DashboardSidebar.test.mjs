@@ -44,7 +44,9 @@ test('sidebar highlights only the most specific visible navigation link', async 
       assert.ok(ownerHtml.includes(label), `expected sidebar label ${label}`)
     }
     assert.ok(!ownerHtml.includes('/demo/roles'))
-    assert.ok(!ownerHtml.includes('/approvals'))
-    assert.ok(!ownerHtml.includes('/tills'))
+    // Owners can open Approvals, Tills and Shifts, so their links must be shown.
+    assert.ok(ownerHtml.includes('/approvals'))
+    assert.ok(ownerHtml.includes('/tills'))
+    assert.ok(ownerHtml.includes('/shifts'))
   } finally { await server.close() }
 })
