@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type { SupplierRecord } from '../../../app/context/workspaceDataDef'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatMoney, fromMinor, toMinor } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import {
   ArrowLeftIcon,
@@ -12,7 +12,12 @@ import {
   UserIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { formatMoney } from '../../sales/data/mockSales'
+import {
+  createSupplier,
+  getSupplier,
+  updateSupplier,
+  type LiveSupplier,
+} from '../api/suppliersApi'
 
 const STANDARD_PAYMENT_TERMS = [
   'Cash on Delivery',
@@ -34,23 +39,16 @@ function getInitials(name: string): string {
 }
 
 interface SupplierFormContentProps {
-  existing?: SupplierRecord
+  existing?: LiveSupplier
   currency: string
-  existingNames: { id: string; name: string }[]
-  deliveriesCount: number
-  onCreate: (input: Omit<SupplierRecord, 'id' | 'createdAt' | 'payments'>) => SupplierRecord
-  onUpdate: (id: string, input: Partial<Omit<SupplierRecord, 'id' | 'createdAt' | 'payments'>>) => void
+  token: string
+  businessId: string
 }
 
-function SupplierFormContent({
-  existing,
-  currency,
-  existingNames,
-  deliveriesCount,
-  onCreate,
-  onUpdate,
-}: SupplierFormContentProps) {
+function SupplierFormContent({ existing, currency, token, businessId }: SupplierFormContentProps) {
   const navigate = useNavigate()
+  const deliveriesCount = existing?.deliveryCount ?? 0
+  const [saving, setSaving] = useState(false)
   const isEditing = Boolean(existing)
 
   const [name, setName] = useState(existing?.name || '')
@@ -59,7 +57,7 @@ function SupplierFormContent({
   const [email, setEmail] = useState(existing?.email || '')
   const [paymentTerms, setPaymentTerms] = useState(existing?.paymentTerms || 'Net 30')
   const [outstandingBalance, setOutstandingBalance] = useState(
-    existing ? String(existing.outstandingBalance) : '0',
+    existing ? String(fromMinor(existing.outstandingBalanceMinor)) : '0',
   )
   const [notes, setNotes] = useState(existing?.notes || '')
   const [error, setError] = useState<string | null>(null)
@@ -77,14 +75,6 @@ function SupplierFormContent({
     const cleanName = name.trim()
     if (!cleanName) {
       setError('Supplier company name is required.')
-      return null
-    }
-
-    const duplicate = existingNames.find(
-      (item) => item.id !== existing?.id && item.name.trim().toLowerCase() === cleanName.toLowerCase(),
-    )
-    if (duplicate) {
-      setError(`A supplier named "${duplicate.name}" already exists.`)
       return null
     }
 
@@ -111,21 +101,40 @@ function SupplierFormContent({
     }
   }
 
-  const submitForm = (addAnother: boolean) => {
+  const submitForm = async (addAnother: boolean) => {
     setError(null)
     setSavedNotice(null)
     const payload = validateAndBuild()
     if (!payload) return
 
-    if (existing) {
-      onUpdate(existing.id, payload)
-      navigate(`/suppliers/${existing.id}`, {
-        state: { notice: `Updated supplier "${payload.name}".` },
+    setSaving(true)
+    try {
+      if (existing) {
+        // The balance only moves with deliveries and payments after creation.
+        await updateSupplier(token, businessId, existing.id, existing.version, {
+          name: payload.name,
+          contactName: payload.contactName ?? null,
+          phone: payload.phone ?? null,
+          email: payload.email ?? null,
+          paymentTerms: payload.paymentTerms,
+          notes: payload.notes ?? null,
+        })
+        navigate(`/suppliers/${existing.id}`, {
+          state: { notice: `Updated supplier "${payload.name}".` },
+        })
+        return
+      }
+      await createSupplier(token, businessId, {
+        ...payload,
+        outstandingBalanceMinor: toMinor(payload.outstandingBalance),
       })
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Could not save the supplier.'))
       return
+    } finally {
+      setSaving(false)
     }
 
-    onCreate(payload)
     if (addAnother) {
       setName('')
       setContactName('')
@@ -144,7 +153,7 @@ function SupplierFormContent({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    submitForm(false)
+    void submitForm(false)
   }
 
   const backHref = existing ? `/suppliers/${existing.id}` : '/suppliers'
@@ -313,13 +322,15 @@ function SupplierFormContent({
                   min="0"
                   step="0.01"
                   value={outstandingBalance}
+                  disabled={isEditing}
+                  title={isEditing ? 'The balance changes with deliveries and payments.' : undefined}
                   onChange={(e) => setOutstandingBalance(e.target.value)}
                   className="h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm font-semibold tabular-nums text-ink focus:border-primary focus:outline-none"
                 />
               </div>
               {isEditing && (
                 <p className="sm:col-span-2 text-[11px] text-ink-muted">
-                  Tip: To log payments with a transfer reference and method, use{' '}
+                  The opening balance can only be set when the supplier is added. To log payments, use{' '}
                   <strong className="text-ink">Record Payment</strong> on the supplier profile page.
                 </p>
               )}
@@ -337,7 +348,8 @@ function SupplierFormContent({
             {!isEditing && (
               <button
                 type="button"
-                onClick={() => submitForm(true)}
+                disabled={saving}
+                onClick={() => void submitForm(true)}
                 className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-primary/40 bg-surface px-4 text-xs sm:text-sm font-semibold text-primary hover:bg-selected/50 transition cursor-pointer"
               >
                 <PlusIcon className="h-4 w-4" />
@@ -346,10 +358,11 @@ function SupplierFormContent({
             )}
             <button
               type="submit"
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+              disabled={saving}
+              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer disabled:opacity-60"
             >
               <CheckCircleIcon className="h-4 w-4" />
-              <span>{isEditing ? 'Save Changes' : 'Add Supplier'}</span>
+              <span>{saving ? 'Saving…' : isEditing ? 'Save Changes' : 'Add Supplier'}</span>
             </button>
           </div>
         </div>
@@ -438,16 +451,39 @@ function SupplierFormContent({
 export function SupplierFormPage() {
   const { id } = useParams<{ id: string }>()
   const { session } = useAuth()
-  const { suppliers, deliveries, addSupplier, updateSupplier } = useWorkspaceData()
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
   const currency = session?.activeBusiness.currency || 'GHS'
-  const businessKey = session?.activeBusiness.businessId || 'default'
+  const [existing, setExisting] = useState<LiveSupplier | undefined>(undefined)
+  const [loading, setLoading] = useState(Boolean(id))
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const existing = id ? suppliers.find((s) => s.id === id) : undefined
+  useEffect(() => {
+    if (!id || !token || !businessId) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setLoadError(null)
+      await getSupplier(token, businessId, id, controller.signal)
+        .then(setExisting)
+        .catch((cause) => {
+          if (!controller.signal.aborted) setLoadError(extractErrorMessage(cause, 'Supplier not found.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [id, token, businessId])
+
+  if (id && loading) {
+    return <div className="py-16 text-center text-sm text-ink-muted">Loading supplier…</div>
+  }
 
   if (id && !existing) {
     return (
       <div className="space-y-4 pb-10">
-        <Alert variant="warning">Supplier not found.</Alert>
+        <Alert variant="warning">{loadError || 'Supplier not found.'}</Alert>
         <Link
           to="/suppliers"
           className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition"
@@ -459,19 +495,13 @@ export function SupplierFormPage() {
     )
   }
 
-  const deliveriesCount = existing
-    ? deliveries.filter((d) => d.supplier.toLowerCase() === existing.name.toLowerCase()).length
-    : 0
-
   return (
     <SupplierFormContent
-      key={existing ? `edit-${existing.id}-${businessKey}` : `new-${businessKey}`}
+      key={existing ? `edit-${existing.id}-${businessId}` : `new-${businessId}`}
       existing={existing}
       currency={currency}
-      existingNames={suppliers.map((s) => ({ id: s.id, name: s.name }))}
-      deliveriesCount={deliveriesCount}
-      onCreate={addSupplier}
-      onUpdate={updateSupplier}
+      token={token}
+      businessId={businessId}
     />
   )
 }

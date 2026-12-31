@@ -4,14 +4,12 @@ import { useAuth } from '../../auth/context/useAuth'
 import {
   createCategory,
   getCategory,
+  removeCategoryImage,
+  setCategoryImage,
   updateCategory,
   type LiveCategoryDetail,
 } from '../api/catalogueApi'
-import {
-  compressCategoryImageFile,
-  getCategoryImage,
-  setCategoryImage,
-} from '../lib/categoryImages'
+import { compressCategoryImageFile, dataUrlToFile } from '../lib/categoryImages'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon, TrashIcon } from '../../../shared/ui/icons'
@@ -36,9 +34,10 @@ export function LiveCategoryFormView() {
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('#6B336F')
   const [sortOrder, setSortOrder] = useState('0')
-  const [imagePreview, setImagePreview] = useState<string | null>(() =>
-    isEdit && id && businessId ? getCategoryImage(businessId, id) : null,
-  )
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
+  /** Newly chosen picture, uploaded after the category is saved. */
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
+  const [imageRemoved, setImageRemoved] = useState(false)
   const [imageError, setImageError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -62,7 +61,7 @@ export function LiveCategoryFormView() {
         setDescription(cat.description || '')
         setColor(cat.color || '#6B336F')
         setSortOrder(String(cat.sortOrder ?? 0))
-        setImagePreview(getCategoryImage(businessId, cat.id))
+        setImagePreview(cat.imageUrl || null)
         setError(null)
         setIsStale(false)
       } catch (err) {
@@ -87,10 +86,26 @@ export function LiveCategoryFormView() {
     try {
       const dataUrl = await compressCategoryImageFile(file)
       setImagePreview(dataUrl)
+      setImageDataUrl(dataUrl)
+      setImageRemoved(false)
     } catch (err) {
       setImageError(err instanceof Error ? err.message : 'Unable to process image.')
     } finally {
       e.target.value = ''
+    }
+  }
+
+  /** Uploads or removes the picture; returns a warning when that step fails after the save. */
+  const syncImage = async (categoryId: string): Promise<string | null> => {
+    try {
+      if (imageDataUrl) {
+        await setCategoryImage(token, businessId, categoryId, dataUrlToFile(imageDataUrl))
+      } else if (imageRemoved && existing?.imageUrl) {
+        await removeCategoryImage(token, businessId, categoryId)
+      }
+      return null
+    } catch (err) {
+      return extractErrorMessage(err, 'The picture could not be saved.')
     }
   }
 
@@ -133,9 +148,13 @@ export function LiveCategoryFormView() {
           color: color.trim() || null,
           sortOrder: orderNum,
         })
-        setCategoryImage(businessId, updated.id, imagePreview)
+        const imageWarning = await syncImage(updated.id)
         navigate(`/catalogue/categories/${updated.id}`, {
-          state: { notice: `Updated category "${updated.name}".` },
+          state: {
+            notice: imageWarning
+              ? `Updated category "${updated.name}", but ${imageWarning}`
+              : `Updated category "${updated.name}".`,
+          },
         })
         return
       }
@@ -147,11 +166,13 @@ export function LiveCategoryFormView() {
         color: color.trim() || undefined,
         sortOrder: orderNum,
       })
-      if (imagePreview) {
-        setCategoryImage(businessId, created.id, imagePreview)
-      }
+      const imageWarning = await syncImage(created.id)
       navigate('/catalogue/categories', {
-        state: { notice: `Created category "${created.name}".` },
+        state: {
+          notice: imageWarning
+            ? `Created category "${created.name}", but ${imageWarning}`
+            : `Created category "${created.name}".`,
+        },
       })
     } catch (err) {
       if (err instanceof ApiError) {
@@ -232,7 +253,11 @@ export function LiveCategoryFormView() {
               {imagePreview && (
                 <button
                   type="button"
-                  onClick={() => setImagePreview(null)}
+                  onClick={() => {
+                    setImagePreview(null)
+                    setImageDataUrl(null)
+                    setImageRemoved(true)
+                  }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-rose-700 hover:underline cursor-pointer"
                 >
                   <TrashIcon className="h-3.5 w-3.5" />

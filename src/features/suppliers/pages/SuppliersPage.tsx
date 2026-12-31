@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type { SupplierRecord } from '../../../app/context/workspaceDataDef'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { useAllPages } from '../../../shared/hooks/useAllPages'
+import { formatMoney, fromMinor } from '../../../shared/lib/money'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
@@ -18,15 +19,16 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
-import { formatMoney } from '../../sales/data/mockSales'
+import { deleteSupplier, listSuppliers, type LiveSupplier } from '../api/suppliersApi'
 
 type PayableFilter = 'all' | 'payable' | 'settled'
-type SupplierSortBy = 'payable_desc' | 'supplied_desc' | 'name_asc' | 'recent'
+type SupplierSortBy = 'payable_desc' | 'deliveries_desc' | 'name_asc' | 'recent'
 type SupplierViewMode = 'cards' | 'list'
 
-interface EnrichedSupplier extends SupplierRecord {
+interface EnrichedSupplier extends LiveSupplier {
+  /** Major units, converted from outstandingBalanceMinor. */
+  outstandingBalance: number
   deliveriesCount: number
-  totalSupplied: number
   paymentsCount: number
 }
 
@@ -70,10 +72,25 @@ export function SuppliersPage() {
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { suppliers, deliveries, deleteSupplier } = useWorkspaceData()
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
+  const {
+    items: suppliers,
+    loading,
+    error: loadError,
+    truncated,
+    reload,
+  } = useAllPages(
+    token && businessId ? `${businessId}:suppliers` : null,
+    (cursor, signal) => listSuppliers(token, businessId, { cursor, limit: 100, signal }),
+    'Unable to load suppliers.',
+  )
+  const [deleting, setDeleting] = useState(false)
   const currency = session?.activeBusiness.currency || 'GHS'
   const role = session?.activeBusiness.role
   const canManage = can(role, 'stock.receive')
+  // DELETE /suppliers/{id} is owner-only (suppliers.delete).
+  const canDelete = role === 'business_owner'
   const canExport = can(role, 'export')
 
   const [viewMode, setViewMode] = useState<SupplierViewMode>('cards')
@@ -98,20 +115,16 @@ export function SuppliersPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [deleteTarget])
 
-  const enriched = useMemo<EnrichedSupplier[]>(() => {
-    return suppliers.map((sup) => {
-      const matchingDeliveries = deliveries.filter(
-        (d) => d.supplier.toLowerCase() === sup.name.toLowerCase(),
-      )
-      const totalSupplied = matchingDeliveries.reduce((sum, d) => sum + d.totalCost, 0)
-      return {
+  const enriched = useMemo<EnrichedSupplier[]>(
+    () =>
+      suppliers.map((sup) => ({
         ...sup,
-        deliveriesCount: matchingDeliveries.length,
-        totalSupplied,
-        paymentsCount: sup.payments?.length ?? 0,
-      }
-    })
-  }, [suppliers, deliveries])
+        outstandingBalance: fromMinor(sup.outstandingBalanceMinor),
+        deliveriesCount: sup.deliveryCount ?? 0,
+        paymentsCount: sup.paymentCount ?? 0,
+      })),
+    [suppliers],
+  )
 
   const paymentTermsOptions = useMemo(() => {
     const terms = new Set<string>(enriched.map((s) => s.paymentTerms).filter(Boolean))
@@ -121,14 +134,12 @@ export function SuppliersPage() {
   const summary = useMemo(() => {
     let withPayable = 0
     let settled = 0
-    let totalSupplied = 0
     let totalPayable = 0
     let totalDeliveries = 0
 
     for (const s of enriched) {
       if (s.outstandingBalance > 0) withPayable += 1
       else settled += 1
-      totalSupplied += s.totalSupplied
       totalPayable += s.outstandingBalance
       totalDeliveries += s.deliveriesCount
     }
@@ -137,7 +148,6 @@ export function SuppliersPage() {
       total: enriched.length,
       withPayable,
       settled,
-      totalSupplied,
       totalPayable,
       totalDeliveries,
     }
@@ -163,8 +173,8 @@ export function SuppliersPage() {
         }
         return a.name.localeCompare(b.name)
       }
-      if (sortBy === 'supplied_desc') {
-        if (b.totalSupplied !== a.totalSupplied) return b.totalSupplied - a.totalSupplied
+      if (sortBy === 'deliveries_desc') {
+        if (b.deliveriesCount !== a.deliveriesCount) return b.deliveriesCount - a.deliveriesCount
         return a.name.localeCompare(b.name)
       }
       if (sortBy === 'name_asc') {
@@ -197,7 +207,7 @@ export function SuppliersPage() {
         'Email',
         'Terms',
         'Deliveries',
-        `Total Supplied (${currency})`,
+        'Payments',
         `Payable (${currency})`,
       ],
       ...filtered.map((s) => [
@@ -207,7 +217,7 @@ export function SuppliersPage() {
         s.email || '',
         s.paymentTerms,
         s.deliveriesCount,
-        s.totalSupplied.toFixed(2),
+        s.paymentsCount,
         s.outstandingBalance.toFixed(2),
       ]),
     ])
@@ -217,14 +227,19 @@ export function SuppliersPage() {
     })
   }
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return
-    const result = deleteSupplier(deleteTarget.id)
-    setFeedback({
-      variant: result.ok ? 'success' : 'danger',
-      message: result.message,
-    })
-    setDeleteTarget(null)
+    setDeleting(true)
+    try {
+      await deleteSupplier(token, businessId, deleteTarget.id)
+      setFeedback({ variant: 'success', message: `Deleted supplier "${deleteTarget.name}".` })
+      reload()
+    } catch (cause) {
+      setFeedback({ variant: 'danger', message: extractErrorMessage(cause, 'Could not delete the supplier.') })
+    } finally {
+      setDeleting(false)
+      setDeleteTarget(null)
+    }
   }
 
   const renderActions = (s: EnrichedSupplier) => (
@@ -255,6 +270,7 @@ export function SuppliersPage() {
           >
             <PencilSvg className="h-3.5 w-3.5" />
           </Link>
+          {canDelete && (
           <button
             type="button"
             onClick={() => setDeleteTarget(s)}
@@ -264,6 +280,7 @@ export function SuppliersPage() {
           >
             <TrashIcon className="h-3.5 w-3.5" />
           </button>
+          )}
         </>
       )}
     </div>
@@ -309,6 +326,21 @@ export function SuppliersPage() {
       {feedback && (
         <Alert variant={feedback.variant} onDismiss={() => setFeedback(null)} className="text-sm">
           {feedback.message}
+        </Alert>
+      )}
+
+      {loadError && (
+        <Alert variant="danger" className="text-sm">
+          <span>{loadError}</span>{' '}
+          <button type="button" onClick={reload} className="font-semibold underline cursor-pointer">
+            Retry
+          </button>
+        </Alert>
+      )}
+
+      {truncated && (
+        <Alert variant="warning" className="text-sm">
+          Showing the first {suppliers.length} suppliers.
         </Alert>
       )}
 
@@ -360,18 +392,16 @@ export function SuppliersPage() {
           type="button"
           onClick={() => {
             setPayableFilter('all')
-            setSortBy('supplied_desc')
+            setSortBy('deliveries_desc')
             setCurrentPage(1)
           }}
           className="text-left rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-primary/40 transition cursor-pointer"
         >
-          <p className="text-xs sm:text-sm font-bold text-black">Total Supplied</p>
+          <p className="text-xs sm:text-sm font-bold text-black">Posted Deliveries</p>
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
-            {currency} {formatMoney(summary.totalSupplied)}
+            {summary.totalDeliveries}
           </p>
-          <p className="mt-1 text-[11px] text-ink-muted">
-            {summary.totalDeliveries} posted deliver{summary.totalDeliveries === 1 ? 'y' : 'ies'}
-          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Across all suppliers</p>
         </button>
 
         <button
@@ -468,7 +498,7 @@ export function SuppliersPage() {
               className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none cursor-pointer"
             >
               <option value="payable_desc">Highest Payable</option>
-              <option value="supplied_desc">Most Supplied</option>
+              <option value="deliveries_desc">Most Deliveries</option>
               <option value="name_asc">Name (A–Z)</option>
               <option value="recent">Newest First</option>
             </select>
@@ -533,7 +563,7 @@ export function SuppliersPage() {
               <BuildingIcon className="h-5 w-5" />
             </div>
             <p className="mt-3 font-heading text-sm font-bold text-ink">
-              {suppliers.length === 0 ? 'No suppliers added yet' : 'No matching suppliers'}
+              {loading ? 'Loading suppliers…' : suppliers.length === 0 ? 'No suppliers added yet' : 'No matching suppliers'}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
               {suppliers.length === 0
@@ -614,10 +644,10 @@ export function SuppliersPage() {
                     </div>
                     <div className="min-w-0 text-right">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
-                        Supplied
+                        Payments
                       </p>
                       <p className="text-xs sm:text-sm font-bold text-ink tabular-nums truncate mt-0.5">
-                        {currency} {formatMoney(s.totalSupplied)}
+                        {s.paymentsCount}
                       </p>
                     </div>
                   </div>
@@ -641,7 +671,7 @@ export function SuppliersPage() {
                 <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   <th className="px-4 py-2.5">Supplier</th>
                   <th className="px-3 py-2.5">Contact</th>
-                  <th className="px-3 py-2.5 text-right">Supplied</th>
+                  <th className="px-3 py-2.5 text-right">Payments</th>
                   <th className="px-3 py-2.5 text-right">Payable</th>
                   <th className="px-4 py-2.5 text-right">Actions</th>
                 </tr>
@@ -675,7 +705,7 @@ export function SuppliersPage() {
                         </div>
                       </td>
                       <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
-                        {currency} {formatMoney(s.totalSupplied)}
+                        {s.paymentsCount}
                       </td>
                       <td className="px-3 py-3 text-right whitespace-nowrap">
                         <span
@@ -780,8 +810,13 @@ export function SuppliersPage() {
               </button>
               <button
                 type="button"
-                disabled={deleteTarget.deliveriesCount > 0 || deleteTarget.outstandingBalance > 0}
-                onClick={handleConfirmDelete}
+                disabled={
+                  deleting ||
+                  deleteTarget.deliveriesCount > 0 ||
+                  deleteTarget.paymentsCount > 0 ||
+                  deleteTarget.outstandingBalance > 0
+                }
+                onClick={() => void handleConfirmDelete()}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-45 disabled:pointer-events-none transition cursor-pointer"
               >
                 <TrashIcon className="h-3.5 w-3.5" />

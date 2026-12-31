@@ -1,147 +1,124 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type { PlatformInvoiceStatus, SubscriptionStatus } from '../../../app/context/workspaceDataDef'
-import { downloadCsvFile } from '../../../shared/lib/exportUtils'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatDateTime, formatMoney, fromMinor } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
-import { DownloadIcon, PaletteIcon, PlusIcon, ReceiptIcon } from '../../../shared/ui/icons'
-import { formatMoney } from '../../sales/data/mockSales'
+import { DownloadIcon, PaletteIcon, PlusIcon, ReceiptIcon, RefreshCwIcon } from '../../../shared/ui/icons'
+import { useAuth } from '../../auth/context/useAuth'
+import {
+  downloadPlatformReportCsv,
+  getPlatformDashboard,
+  getPlatformReport,
+  getPlatformSettings,
+  getServiceHealth,
+  type PlatformDashboard,
+  type PlatformReport,
+  type ServiceHealth,
+} from '../api/platformSystemApi'
 
-const SERVICES_HEALTH = [
-  { name: 'POS Checkout Gateway', status: 'Operational', latency: '42 ms', uptime: '99.98%' },
-  { name: 'Offline Sync Ingest', status: 'Operational', latency: '68 ms', uptime: '99.95%' },
-  { name: 'Billing & Entitlements', status: 'Operational', latency: '51 ms', uptime: '99.99%' },
-  { name: 'Receipt & GRN Storage', status: 'Operational', latency: '37 ms', uptime: '100.0%' },
-]
+const SUBSCRIPTION_STATE_LABELS: Record<string, string> = {
+  trialing: 'Trial',
+  active: 'Active',
+  past_due: 'Past due',
+  grace_period: 'Grace period',
+  suspended: 'Suspended',
+  cancelled: 'Cancelled',
+}
+
+function KpiCard({
+  to,
+  title,
+  value,
+  sub,
+  tone = 'text-ink',
+}: {
+  to: string
+  title: string
+  value: string | number
+  sub: string
+  tone?: string
+}) {
+  return (
+    <Link
+      to={to}
+      className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
+    >
+      <p className="text-sm sm:text-base font-bold text-black">{title}</p>
+      <p className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums truncate ${tone}`}>{value}</p>
+      <p className="mt-1 text-xs text-ink-muted tabular-nums truncate">{sub}</p>
+    </Link>
+  )
+}
+
+function activityLabel(event: Record<string, unknown>): string {
+  const action = String(event.action || 'event')
+  return action
+    .toLowerCase()
+    .split('_')
+    .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+    .join(' ')
+}
 
 export function PlatformConsolePage() {
-  const {
-    platformBusinesses,
-    platformInvoices,
-    platformSettings,
-    supportSessions,
-    plans,
-    revokeSupportAccess,
-    markPlatformInvoicePaid,
-  } = useWorkspaceData()
+  const { session } = useAuth()
+  const token = session?.token || ''
 
+  const [dashboard, setDashboard] = useState<PlatformDashboard | null>(null)
+  const [report, setReport] = useState<PlatformReport | null>(null)
+  const [health, setHealth] = useState<ServiceHealth | null>(null)
+  const [maintenance, setMaintenance] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
 
-  const totalMrr = platformBusinesses.reduce((sum, b) => sum + b.mrr, 0)
-  const monthlyRevenueReceived = platformBusinesses
-    .filter((b) => b.status === 'Active')
-    .reduce((sum, b) => sum + b.mrr, 0)
-  const annualRunRate = monthlyRevenueReceived * 12
-  const activeCount = platformBusinesses.filter((b) => b.status === 'Active').length
-  const trialCount = platformBusinesses.filter((b) => b.status === 'Trial').length
-  const atRiskAccounts = platformBusinesses.filter(
-    (b) => b.status === 'Past Due' || b.status === 'Grace Period' || b.status === 'Suspended',
-  )
-  const activeSupportSessions = supportSessions.filter((s) => s.status === 'Active')
-
-  const paidInvoices = platformInvoices.filter((i) => i.status === 'Paid')
-  const pastDueInvoices = platformInvoices.filter((i) => i.status === 'Past Due')
-  const pendingInvoices = platformInvoices.filter((i) => i.status === 'Pending')
-  const collectedTotal = paidInvoices.reduce((s, i) => s + i.amount, 0)
-  const overdueTotal = pastDueInvoices.reduce((s, i) => s + i.amount, 0)
-  const billableTotal = collectedTotal + overdueTotal + pendingInvoices.reduce((s, i) => s + i.amount, 0)
-  const collectionRate = billableTotal > 0 ? Math.round((collectedTotal / billableTotal) * 100) : 100
-
-  const mrrTrendData = useMemo(() => {
-    const multipliers = [
-      { month: 'Jul', factor: 0.54 },
-      { month: 'Aug', factor: 0.63 },
-      { month: 'Sep', factor: 0.72 },
-      { month: 'Oct', factor: 0.82 },
-      { month: 'Nov', factor: 0.91 },
-      { month: 'Dec', factor: 1.0 },
-    ]
-    return multipliers.map((m) => ({
-      month: m.month,
-      mrr: Math.round(totalMrr * m.factor),
-    }))
-  }, [totalMrr])
-
-  const planBreakdownData = useMemo(() => {
-    return plans.map((plan) => {
-      const matching = platformBusinesses.filter((b) => b.planId === plan.id)
-      return {
-        plan: plan.name,
-        companies: matching.length,
-        mrr: matching.reduce((sum, b) => sum + b.mrr, 0),
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const [dash, rep, svc, settings] = await Promise.allSettled([
+          getPlatformDashboard(token, controller.signal),
+          getPlatformReport(token, 6, controller.signal),
+          getServiceHealth(token, controller.signal),
+          getPlatformSettings(token, controller.signal),
+        ])
+        if (controller.signal.aborted) return
+        if (dash.status === 'rejected') throw dash.reason
+        setDashboard(dash.value)
+        setReport(rep.status === 'fulfilled' ? rep.value : null)
+        setHealth(svc.status === 'fulfilled' ? svc.value : null)
+        setMaintenance(settings.status === 'fulfilled' ? settings.value.settings.maintenanceMessage : null)
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(extractErrorMessage(cause, 'Unable to load the platform overview.'))
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
       }
-    })
-  }, [plans, platformBusinesses])
+    })()
+    return () => controller.abort()
+  }, [token, refreshTick])
 
-  const billingChartData = useMemo(
-    () => [
-      { status: 'Paid', amount: collectedTotal, color: '#059669' },
-      { status: 'Pending', amount: pendingInvoices.reduce((s, i) => s + i.amount, 0), color: '#0284c7' },
-      { status: 'Past Due', amount: overdueTotal, color: '#d97706' },
-    ],
-    [collectedTotal, pendingInvoices, overdueTotal],
-  )
-
-  const lifecycleBreakdown = useMemo(() => {
-    const statuses: { label: SubscriptionStatus; bar: string }[] = [
-      { label: 'Active', bar: 'bg-emerald-500' },
-      { label: 'Trial', bar: 'bg-sky-500' },
-      { label: 'Past Due', bar: 'bg-amber-500' },
-      { label: 'Grace Period', bar: 'bg-amber-400' },
-      { label: 'Suspended', bar: 'bg-rose-500' },
-    ]
-    const total = Math.max(1, platformBusinesses.length)
-    return statuses.map((item) => {
-      const count = platformBusinesses.filter((b) => b.status === item.label).length
-      return { ...item, count, pct: Math.round((count / total) * 100) }
-    })
-  }, [platformBusinesses])
-
-  const statusPill = (status: SubscriptionStatus) => {
-    if (status === 'Active') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-    if (status === 'Trial') return 'bg-sky-50 text-sky-800 border border-sky-200/80'
-    if (status === 'Past Due' || status === 'Grace Period') {
-      return 'bg-amber-50 text-amber-900 border border-amber-200/80'
+  const handleExport = useCallback(async () => {
+    try {
+      await downloadPlatformReportCsv(token, 12)
+      setNotice('Downloaded the 12-month platform report.')
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Could not download the report.'))
     }
-    return 'bg-rose-50 text-rose-800 border border-rose-200/80'
-  }
+  }, [token])
 
-  const invoicePill = (status: PlatformInvoiceStatus) => {
-    if (status === 'Paid') return 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
-    if (status === 'Pending') return 'bg-sky-50 text-sky-800 border border-sky-200/80'
-    if (status === 'Past Due') return 'bg-amber-50 text-amber-900 border border-amber-200/80'
-    return 'bg-app text-ink-muted border border-divider'
-  }
-
-  const handleExportSnapshot = () => {
-    downloadCsvFile(`super_admin_snapshot_${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Company', 'Owner', 'Plan', 'Cycle', 'Status', 'Shops', 'Tills Online', 'MRR', 'Health'],
-      ...platformBusinesses.map((b) => [
-        b.name,
-        b.ownerName,
-        b.planId,
-        b.billingCycle || 'monthly',
-        b.status,
-        `${b.activeShops}/${b.maxShops}`,
-        `${b.onlineTills}/${b.activeTills}`,
-        b.mrr,
-        b.healthStatus,
-      ]),
-    ])
-    setNotice(`Exported platform snapshot for ${platformBusinesses.length} companies.`)
-  }
+  const currency = dashboard?.currency || report?.currency || 'GHS'
+  const revenueTrend = (report?.months ?? []).map((m) => ({
+    month: m.month,
+    received: fromMinor(m.receivedMinor),
+    joined: m.joined,
+  }))
+  const subscriptionStates = Object.entries(dashboard?.subscriptions ?? {}).filter(
+    ([key]) => key !== 'trialsEndingSoon',
+  )
 
   return (
     <div className="space-y-5 pb-10">
@@ -153,6 +130,7 @@ export function PlatformConsolePage() {
           </h1>
           <p className="text-xs text-ink-muted mt-0.5">
             SaaS revenue, tenant health, billing collections, and platform infrastructure
+            {dashboard?.asOf ? ` · as of ${formatDateTime(dashboard.asOf)}` : ''}
           </p>
         </div>
 
@@ -166,7 +144,15 @@ export function PlatformConsolePage() {
           </Link>
           <button
             type="button"
-            onClick={handleExportSnapshot}
+            onClick={() => setRefreshTick((t) => t + 1)}
+            className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
+          >
+            <RefreshCwIcon className="h-3.5 w-3.5 text-ink-muted" />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExport()}
             className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
           >
             <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
@@ -189,9 +175,15 @@ export function PlatformConsolePage() {
         </div>
       </div>
 
-      {platformSettings.maintenanceBanner.trim() && (
+      {maintenance?.trim() && (
         <Alert variant="warning" className="text-sm">
-          <strong>Maintenance Notice Active:</strong> {platformSettings.maintenanceBanner}
+          <strong>Maintenance Notice Active:</strong> {maintenance}
+        </Alert>
+      )}
+
+      {error && (
+        <Alert variant="danger" onDismiss={() => setError(null)} className="text-sm">
+          {error}
         </Alert>
       )}
 
@@ -201,400 +193,203 @@ export function PlatformConsolePage() {
         </Alert>
       )}
 
-      {/* 4 Executive KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Link
-          to="/platform/companies"
-          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
-        >
-          <p className="text-sm sm:text-base font-bold text-black">Total Companies</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-ink tabular-nums">
-            {platformBusinesses.length}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {activeCount} active · {trialCount} trial · {atRiskAccounts.length} at risk
-          </p>
-        </Link>
-
-        <Link
-          to="/platform/subscriptions"
-          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
-        >
-          <p className="text-sm sm:text-base font-bold text-black">Monthly Revenue</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-primary tabular-nums truncate">
-            GHS {formatMoney(monthlyRevenueReceived)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums truncate">
-            Yearly GHS {formatMoney(annualRunRate)} · {activeCount} active
-          </p>
-        </Link>
-
-        <Link
-          to="/platform/subscriptions"
-          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
-        >
-          <p className="text-sm sm:text-base font-bold text-black">Total Revenue</p>
-          <p className="mt-2 font-heading text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums truncate">
-            GHS {formatMoney(collectedTotal)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {paidInvoices.length} paid · {collectionRate}% paid
-          </p>
-        </Link>
-
-        <Link
-          to="/platform/subscriptions"
-          className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 hover:border-primary/40 transition"
-        >
-          <p className="text-sm sm:text-base font-bold text-black">Unpaid Balance</p>
-          <p
-            className={`mt-2 font-heading text-xl sm:text-2xl font-extrabold tabular-nums truncate ${
-              overdueTotal > 0 ? 'text-amber-800' : 'text-ink'
-            }`}
-          >
-            GHS {formatMoney(overdueTotal)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {pastDueInvoices.length} unpaid invoice{pastDueInvoices.length === 1 ? '' : 's'}
-          </p>
-        </Link>
-      </div>
-
-      {/* 4 Live SaaS Analytics Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* 1. Revenue Trend */}
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <div className="flex items-baseline justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Monthly Revenue
-            </h2>
-            <span className="text-xs text-ink-muted">Last 6 months</span>
+      {loading && !dashboard ? (
+        <div className="py-16 text-center text-sm text-ink-muted">Loading platform overview…</div>
+      ) : dashboard ? (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <KpiCard
+              to="/platform/companies"
+              title="Total Companies"
+              value={dashboard.businesses.total}
+              sub={`${dashboard.businesses.active} active · ${dashboard.businesses.suspended} suspended · ${dashboard.businesses.newThisMonth} new this month`}
+            />
+            <KpiCard
+              to="/platform/subscriptions"
+              title="Monthly Revenue"
+              tone="text-primary"
+              value={`${currency} ${formatMoney(fromMinor(dashboard.revenue.mrrMinor))}`}
+              sub={`Yearly ${currency} ${formatMoney(fromMinor(dashboard.revenue.arrMinor))}`}
+            />
+            <KpiCard
+              to="/platform/transactions"
+              title="Unpaid Balance"
+              tone={dashboard.invoices.overdue > 0 ? 'text-amber-800' : 'text-ink'}
+              value={`${currency} ${formatMoney(fromMinor(dashboard.invoices.unpaidMinor))}`}
+              sub={`${dashboard.invoices.unpaid} unpaid · ${dashboard.invoices.overdue} overdue (${currency} ${formatMoney(fromMinor(dashboard.invoices.overdueMinor))})`}
+            />
+            <KpiCard
+              to="/platform/security"
+              title="Security Alerts"
+              tone={dashboard.securityAlerts.high > 0 ? 'text-rose-700' : 'text-ink'}
+              value={dashboard.securityAlerts.open}
+              sub={`${dashboard.securityAlerts.high} high · ${dashboard.securityAlerts.medium} medium · ${dashboard.securityAlerts.low} low`}
+            />
           </div>
-          <div className="h-52 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={mrrTrendData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="mrrGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#1d4ed8" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Revenue']}
-                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="mrr"
-                  stroke="#1d4ed8"
-                  strokeWidth={2.2}
-                  fill="url(#mrrGrad)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
 
-        {/* 2. Plans */}
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <div className="flex items-baseline justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Plan Revenue
-            </h2>
-            <Link to="/platform/plans" className="text-xs font-semibold text-primary hover:underline">
-              Manage &rarr;
-            </Link>
-          </div>
-          <div className="h-52 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={planBreakdownData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                <XAxis dataKey="plan" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Revenue']}
-                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
-                />
-                <Bar dataKey="mrr" fill="#0f766e" radius={[6, 6, 0, 0]} maxBarSize={46} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* 3. Invoices */}
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <div className="flex items-baseline justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Invoice Status
-            </h2>
-            <Link to="/platform/subscriptions" className="text-xs font-semibold text-primary hover:underline">
-              View all &rarr;
-            </Link>
-          </div>
-          <div className="h-52 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={billingChartData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                <XAxis dataKey="status" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Total']}
-                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
-                />
-                <Bar dataKey="amount" radius={[6, 6, 0, 0]} maxBarSize={52}>
-                  {billingChartData.map((entry) => (
-                    <Cell key={entry.status} fill={entry.color} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* 4. Accounts */}
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0 flex flex-col justify-between">
-          <div className="flex items-baseline justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Company Status
-            </h2>
-            <span className="text-xs text-ink-muted tabular-nums">
-              {platformBusinesses.length} companies
-            </span>
-          </div>
-          <div className="space-y-3.5 my-auto">
-            {lifecycleBreakdown.map((row) => (
-              <div key={row.label} className="space-y-1">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-ink">{row.label}</span>
-                  <span className="text-ink-muted tabular-nums">
-                    {row.count} ({row.pct}%)
-                  </span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-app overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${row.bar} transition-all`}
-                    style={{ width: `${row.pct}%` }}
-                  />
-                </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Revenue trend */}
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+              <div className="flex items-baseline justify-between gap-2 mb-4">
+                <h2 className="font-heading text-sm sm:text-base font-bold text-black">Payments Received</h2>
+                <Link to="/platform/reports" className="text-xs font-semibold text-primary hover:underline">
+                  Full report
+                </Link>
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Attention Queue + Core Services Health */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Alerts
-            </h2>
-            <Link to="/platform/support" className="text-xs font-semibold text-primary hover:underline">
-              Support &amp; fleet &rarr;
-            </Link>
-          </div>
-
-          {atRiskAccounts.length === 0 && activeSupportSessions.length === 0 ? (
-            <p className="text-xs text-ink-muted py-4">
-              All tenant accounts are in good standing with no active support escalations.
-            </p>
-          ) : (
-            <div className="divide-y divide-divider/60">
-              {atRiskAccounts.map((biz) => (
-                <div key={biz.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <Link
-                      to={`/platform/businesses/${biz.id}`}
-                      className="text-xs sm:text-sm font-semibold text-ink hover:text-primary hover:underline truncate block"
-                    >
-                      {biz.name}
-                    </Link>
-                    <p className="text-xs text-ink-muted truncate">
-                      {biz.ownerName} · {biz.planId} plan · Renewal {biz.renewalDate || '—'}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusPill(biz.status)}`}>
-                      {biz.status}
-                    </span>
-                    <Link
-                      to={`/platform/businesses/${biz.id}`}
-                      className="inline-flex items-center h-7.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-primary hover:bg-selected/40 transition"
-                    >
-                      Resolve
-                    </Link>
-                  </div>
+              {revenueTrend.length === 0 ? (
+                <p className="py-10 text-center text-sm text-ink-muted">No report data yet.</p>
+              ) : (
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={revenueTrend} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-divider, #e5e7eb)" />
+                      <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} width={60} />
+                      <Tooltip formatter={(v) => `${currency} ${formatMoney(Number(v))}`} />
+                      <Bar dataKey="received" fill="var(--color-primary, #4f46e5)" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
-              ))}
-
-              {activeSupportSessions.map((sess) => (
-                <div key={sess.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs sm:text-sm font-semibold text-ink truncate">
-                      Support Session: {sess.businessName}
-                    </p>
-                    <p className="text-xs text-ink-muted truncate">
-                      {sess.reason} · {sess.durationMinutes} min grant
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      revokeSupportAccess(sess.id)
-                      setNotice(`Revoked support session ${sess.id} for ${sess.businessName}.`)
-                    }}
-                    className="inline-flex items-center h-7.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 transition cursor-pointer shrink-0"
-                  >
-                    Revoke
-                  </button>
-                </div>
-              ))}
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="lg:col-span-5 rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Services
-            </h2>
-            <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-              All Operational
-            </span>
-          </div>
-          <div className="divide-y divide-divider/60">
-            {SERVICES_HEALTH.map((svc) => (
-              <div key={svc.name} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <p className="font-semibold text-ink">{svc.name}</p>
-                  <p className="text-[11px] text-ink-muted">Latency {svc.latency}</p>
-                </div>
-                <div className="text-right">
-                  <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                    {svc.status}
-                  </span>
-                  <p className="text-[11px] text-ink-muted tabular-nums mt-0.5">{svc.uptime}</p>
-                </div>
+            {/* Subscriptions */}
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+              <div className="flex items-baseline justify-between gap-2 mb-4">
+                <h2 className="font-heading text-sm sm:text-base font-bold text-black">Subscriptions</h2>
+                <span className="text-xs text-ink-muted">
+                  {dashboard.subscriptions.trialsEndingSoon ?? 0} trial
+                  {(dashboard.subscriptions.trialsEndingSoon ?? 0) === 1 ? '' : 's'} ending within 7 days
+                </span>
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
+              <ul className="space-y-2.5">
+                {subscriptionStates.length === 0 && <li className="text-sm text-ink-muted">No subscriptions yet.</li>}
+                {subscriptionStates.map(([state, count]) => {
+                  const total = subscriptionStates.reduce((s, [, c]) => s + c, 0) || 1
+                  const pct = Math.round((count / total) * 100)
+                  return (
+                    <li key={state} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-ink">{SUBSCRIPTION_STATE_LABELS[state] || state}</span>
+                        <span className="font-semibold text-ink tabular-nums">
+                          {count} · {pct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-app overflow-hidden">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
 
-      {/* Bottom Summary Tables: Recent Companies + Recent Invoices */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="rounded-xl border border-divider bg-surface overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Companies
-            </h2>
-            <Link to="/platform/companies" className="text-xs font-semibold text-primary hover:underline">
-              View all ({platformBusinesses.length}) &rarr;
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-divider/70 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="py-2.5 px-4">Company</th>
-                  <th className="py-2.5 px-3">Plan</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-4 text-right">Monthly</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider/60">
-                {platformBusinesses.slice(0, 5).map((biz) => (
-                  <tr key={biz.id} className="hover:bg-app/40 transition-colors">
-                    <td className="py-2.5 px-4">
-                      <Link
-                        to={`/platform/businesses/${biz.id}`}
-                        className="font-semibold text-ink hover:text-primary hover:underline"
-                      >
-                        {biz.name}
-                      </Link>
-                      <div className="text-[11px] text-ink-muted">{biz.ownerName}</div>
-                    </td>
-                    <td className="py-2.5 px-3 capitalize font-medium text-ink">{biz.planId}</td>
-                    <td className="py-2.5 px-3">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusPill(biz.status)}`}>
-                        {biz.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-semibold text-ink tabular-nums">
-                      {biz.currency} {formatMoney(biz.mrr)}
-                    </td>
-                  </tr>
+            {/* Terminals */}
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+              <div className="flex items-baseline justify-between gap-2 mb-4">
+                <h2 className="font-heading text-sm sm:text-base font-bold text-black">Till Fleet</h2>
+                <Link to="/platform/terminals" className="text-xs font-semibold text-primary hover:underline">
+                  View terminals
+                </Link>
+              </div>
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                {(
+                  [
+                    ['Active', dashboard.terminals.active, 'text-ink'],
+                    ['Online', dashboard.terminals.online, 'text-emerald-700'],
+                    ['Offline', dashboard.terminals.offline, 'text-amber-800'],
+                    ['Silent > 24 h', dashboard.terminals.silentOver24Hours, 'text-rose-700'],
+                  ] as const
+                ).map(([label, value, tone]) => (
+                  <div key={label} className="rounded-lg border border-divider/70 bg-app/40 p-3">
+                    <dt className="text-xs text-ink-muted">{label}</dt>
+                    <dd className={`mt-0.5 font-heading text-lg font-extrabold tabular-nums ${tone}`}>{value}</dd>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              </dl>
+            </div>
 
-        <section className="rounded-xl border border-divider bg-surface overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Invoices
-            </h2>
-            <Link to="/platform/subscriptions" className="text-xs font-semibold text-primary hover:underline">
-              View all ({platformInvoices.length}) &rarr;
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-divider/70 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                  <th className="py-2.5 px-4">Invoice / Company</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Amount</th>
-                  <th className="py-2.5 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-divider/60">
-                {platformInvoices.slice(0, 5).map((inv) => (
-                  <tr key={inv.id} className="hover:bg-app/40 transition-colors">
-                    <td className="py-2.5 px-4">
-                      <div className="font-mono font-semibold text-ink">{inv.id}</div>
-                      <div className="text-[11px] text-ink-muted truncate max-w-[170px]">{inv.businessName}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${invoicePill(inv.status)}`}>
-                        {inv.status}
+            {/* Service health */}
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+              <div className="flex items-baseline justify-between gap-2 mb-4">
+                <h2 className="font-heading text-sm sm:text-base font-bold text-black">Service Health</h2>
+                {health && (
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      health.status === 'ok'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                        : 'bg-amber-50 text-amber-900 border border-amber-200/80'
+                    }`}
+                  >
+                    {health.status === 'ok' ? 'Operational' : 'Degraded'}
+                  </span>
+                )}
+              </div>
+              {!health ? (
+                <p className="text-sm text-ink-muted">Service health is unavailable.</p>
+              ) : (
+                <ul className="divide-y divide-divider/60 text-xs">
+                  <li className="flex items-center justify-between py-2">
+                    <span className="font-medium text-ink">Database</span>
+                    <span className="tabular-nums text-ink-muted">
+                      {health.database.status === 'ok' ? 'OK' : 'Down'}
+                      {health.database.latencyMs !== null ? ` · ${health.database.latencyMs} ms` : ''}
+                    </span>
+                  </li>
+                  {health.jobs.map((job) => (
+                    <li key={job.name} className="flex items-center justify-between py-2">
+                      <span className="font-medium text-ink">{job.name}</span>
+                      <span className={job.status === 'ok' ? 'text-emerald-700' : 'text-rose-700'}>
+                        {job.status === 'ok' ? 'OK' : 'Failed'} · {formatDateTime(job.lastRunAt)}
                       </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
-                      {inv.currency} {formatMoney(inv.amount)}
-                    </td>
-                    <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                      {inv.status === 'Pending' || inv.status === 'Past Due' ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markPlatformInvoicePaid(inv.id)
-                            setNotice(`Marked ${inv.id} Paid and synced ${inv.businessName}.`)
-                          }}
-                          className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer"
-                        >
-                          Mark Paid
-                        </button>
-                      ) : (
-                        <Link
-                          to={`/platform/businesses/${inv.businessId}`}
-                          className="text-xs font-semibold text-primary hover:underline"
-                        >
-                          Company
-                        </Link>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </li>
+                  ))}
+                  {health.tillUploadsLastHour && (
+                    <li className="flex items-center justify-between py-2">
+                      <span className="font-medium text-ink">Till uploads (last hour)</span>
+                      <span className="tabular-nums text-ink-muted">
+                        {health.tillUploadsLastHour.accepted} accepted ·{' '}
+                        {health.tillUploadsLastHour.reviewRequired} review · {health.tillUploadsLastHour.rejected}{' '}
+                        rejected
+                      </span>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </div>
           </div>
-        </section>
-      </div>
+
+          {/* Recent activity */}
+          <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-3">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black">Recent Platform Activity</h2>
+              <Link to="/platform/security#audit" className="text-xs font-semibold text-primary hover:underline">
+                Audit log
+              </Link>
+            </div>
+            {dashboard.recentActivity.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-ink-muted">No recent activity.</p>
+            ) : (
+              <ul className="divide-y divide-divider/60">
+                {dashboard.recentActivity.map((event) => (
+                  <li key={event.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-ink truncate">{activityLabel(event)}</p>
+                      <p className="text-ink-muted truncate">
+                        {event.actor?.fullName || event.actor?.email || 'System'}
+                        {event.businessName ? ` · ${event.businessName}` : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-ink-muted tabular-nums">
+                      {formatDateTime(event.createdAt || event.timestamp)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </>
+      ) : null}
     </div>
   )
 }

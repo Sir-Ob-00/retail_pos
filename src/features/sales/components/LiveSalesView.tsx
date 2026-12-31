@@ -86,13 +86,16 @@ export function LiveSalesView() {
   const restricted = Boolean(session?.subscription?.restricted)
 
   const activeTab: SalesTab = searchParams.get('tab') === 'refunds' ? 'refunds' : 'sales'
+  // ?customerId= limits the sales list to one customer (linked from the customer profile).
+  const customerFilter = searchParams.get('customerId') || ''
   const [branchId, setBranchId] = useState('')
   const [refreshTick, setRefreshTick] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
 
   // Sales list state
-  const [saleSearch, setSaleSearch] = useState('')
-  const [debouncedSaleSearch, setDebouncedSaleSearch] = useState('')
+  // ?search= deep link (e.g. from a customer's purchase history) pre-fills the receipt search.
+  const [saleSearch, setSaleSearch] = useState(() => searchParams.get('search') || '')
+  const [debouncedSaleSearch, setDebouncedSaleSearch] = useState(() => searchParams.get('search') || '')
   const [paymentMethod, setPaymentMethod] = useState<'' | LivePaymentMethod>('')
   const [refundStatus, setRefundStatus] = useState('')
   const [dateFrom, setDateFrom] = useState('')
@@ -148,6 +151,7 @@ export function LiveSalesView() {
           branchId: branchId || undefined,
           paymentMethod: paymentMethod || undefined,
           refundStatus: refundStatus || undefined,
+          customerId: customerFilter || undefined,
           search: debouncedSaleSearch || undefined,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
@@ -175,6 +179,7 @@ export function LiveSalesView() {
     branchId,
     paymentMethod,
     refundStatus,
+    customerFilter,
     debouncedSaleSearch,
     dateFrom,
     dateTo,
@@ -423,6 +428,23 @@ export function LiveSalesView() {
         </Alert>
       )}
 
+      {customerFilter && activeTab === 'sales' && (
+        <Alert variant="info">
+          <span>Showing sales for one customer.</span>{' '}
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams)
+              next.delete('customerId')
+              setSearchParams(next)
+            }}
+            className="font-semibold underline cursor-pointer"
+          >
+            Show all sales
+          </button>
+        </Alert>
+      )}
+
       {/* Tabs + Branch */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-divider pb-3">
         <div className="flex items-center gap-1.5">
@@ -630,6 +652,7 @@ export function LiveSalesView() {
                         branchId: branchId || undefined,
                         paymentMethod: paymentMethod || undefined,
                         refundStatus: refundStatus || undefined,
+                        customerId: customerFilter || undefined,
                         search: debouncedSaleSearch || undefined,
                         dateFrom: dateFrom || undefined,
                         dateTo: dateTo || undefined,

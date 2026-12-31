@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { useAuth } from '../../auth/context/useAuth'
+import { listTerminals, type PlatformTerminal } from '../api/platformTerminalsApi'
 import {
   listSupportSessions,
   revokeSupportSession,
@@ -13,7 +14,6 @@ import {
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import {
-  CheckCircleIcon,
   PlusIcon,
   SearchIcon,
   ShieldCheckIcon,
@@ -44,11 +44,10 @@ function formatEndedBy(endedBy: SupportSessionEndedBy | null): string {
 
 export function PlatformSupportPage() {
   const { session, user } = useAuth()
-  const {
-    platformBusinesses,
-    platformSettings,
-    updatePlatformSettings,
-  } = useWorkspaceData()
+  // Self-serve signups and owner MFA enforcement have no backend endpoint yet, so they stay local.
+  const { platformSettings, updatePlatformSettings } = useWorkspaceData()
+  const [watchTerminals, setWatchTerminals] = useState<PlatformTerminal[]>([])
+  const [watchError, setWatchError] = useState<string | null>(null)
 
   // Live support sessions state
   const [sessions, setSessions] = useState<SupportSession[]>([])
@@ -78,9 +77,24 @@ export function PlatformSupportPage() {
   const [revokeError, setRevokeError] = useState<string | null>(null)
   const [isRevoking, setIsRevoking] = useState(false)
 
-  // Governance settings state
-  const [bannerDraft, setBannerDraft] = useState(platformSettings.maintenanceBanner)
-  const [graceDaysDraft, setGraceDaysDraft] = useState(String(platformSettings.autoGracePeriodDays))
+  useEffect(() => {
+    const token = session?.token
+    if (!token) return
+    const controller = new AbortController()
+    listTerminals(token, { limit: 100, signal: controller.signal })
+      .then((page) =>
+        setWatchTerminals(
+          page.items.filter(
+            (t) =>
+              t.connection === 'offline' || (t.reported?.queueDepth ?? 0) > 0 || t.openExceptions > 0,
+          ),
+        ),
+      )
+      .catch((err) => {
+        if (!controller.signal.aborted) setWatchError(extractErrorMessage(err, 'Unable to load terminals.'))
+      })
+    return () => controller.abort()
+  }, [session?.token])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -264,17 +278,6 @@ export function PlatformSupportPage() {
   }
 
   const activeCount = sessions.filter((s) => s.status === 'active').length
-  const fleetWatchlist = platformBusinesses.filter(
-    (b) => b.pendingSyncEvents > 0 || b.onlineTills < b.activeTills || b.healthStatus !== 'Healthy',
-  )
-
-  const handleSavePolicy = () => {
-    updatePlatformSettings({
-      maintenanceBanner: bannerDraft.trim(),
-      autoGracePeriodDays: Math.max(1, Math.min(30, Number(graceDaysDraft) || 7)),
-    })
-    setNotice('Saved global platform policies and logged in Audit History.')
-  }
 
   return (
     <div className="space-y-5 pb-10">
@@ -525,51 +528,45 @@ export function PlatformSupportPage() {
       {/* Fleet Sync Watchlist & Platform Policy Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <section className="lg:col-span-7 rounded-xl border border-divider bg-surface overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between gap-2">
             <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Fleet Sync &amp; Offline Till Watchlist ({fleetWatchlist.length})
+              Fleet Sync &amp; Offline Till Watchlist ({watchTerminals.length})
             </h2>
+            <Link to="/platform/terminals" className="text-xs font-semibold text-primary hover:underline">
+              All terminals →
+            </Link>
           </div>
-          {fleetWatchlist.length === 0 ? (
+          {watchError ? (
+            <p className="p-5 text-xs text-rose-700">{watchError}</p>
+          ) : watchTerminals.length === 0 ? (
             <p className="p-5 text-xs text-ink-muted">
-              All tenant tills are online with zero queued offline sync events.
+              All tills are online with no queued offline events or open exceptions.
             </p>
           ) : (
             <div className="divide-y divide-divider/60">
-              {fleetWatchlist.map((biz) => (
-                <div
-                  key={biz.id}
-                  className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-xs"
-                >
+              {watchTerminals.map((t) => (
+                <div key={t.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <Link
-                      to={`/platform/businesses/${biz.id}`}
+                      to={`/platform/businesses/${t.business?.id}`}
                       className="text-sm font-semibold text-ink hover:text-primary hover:underline"
                     >
-                      {biz.name}
+                      {t.business?.name}
                     </Link>
                     <p className="text-ink-muted mt-0.5 tabular-nums">
-                      {biz.onlineTills}/{biz.activeTills} tills online · {biz.pendingSyncEvents}{' '}
-                      queued sync events · Last active {biz.lastActivityAt}
+                      {t.till?.name || t.receiptPrefix} · {t.branch?.name} · {t.reported?.queueDepth ?? 0} queued ·{' '}
+                      {t.openExceptions} open exception{t.openExceptions === 1 ? '' : 's'}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        biz.healthStatus === 'Critical'
-                          ? 'bg-rose-50 text-rose-800 border border-rose-200/80'
-                          : 'bg-amber-50 text-amber-900 border border-amber-200/80'
-                      }`}
-                    >
-                      {biz.healthStatus}
-                    </span>
-                    <Link
-                      to={`/platform/businesses/${biz.id}`}
-                      className="inline-flex items-center h-7.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-semibold text-primary hover:bg-selected/40"
-                    >
-                      Inspect
-                    </Link>
-                  </div>
+                  <span
+                    className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold shrink-0 ${
+                      t.connection === 'offline'
+                        ? 'bg-amber-50 text-amber-900 border border-amber-200/80'
+                        : 'bg-emerald-50 text-emerald-800 border border-emerald-200/80'
+                    }`}
+                  >
+                    {t.connection === 'offline' ? 'Offline' : 'Online'}
+                  </span>
                 </div>
               ))}
             </div>
@@ -621,43 +618,13 @@ export function PlatformSupportPage() {
             />
           </label>
 
-          <div className="space-y-1.5 pt-2 border-t border-divider/60">
-            <label htmlFor="grace-days" className="text-xs font-semibold text-ink">
-              Auto-Grace Window Before Suspension (days)
-            </label>
-            <input
-              id="grace-days"
-              type="number"
-              min="1"
-              max="30"
-              value={graceDaysDraft}
-              onChange={(e) => setGraceDaysDraft(e.target.value)}
-              className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-sm tabular-nums text-ink focus:border-primary focus:outline-none"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="maint-banner" className="text-xs font-semibold text-ink">
-              Maintenance Notice Banner (leave blank to hide)
-            </label>
-            <input
-              id="maint-banner"
-              type="text"
-              value={bannerDraft}
-              onChange={(e) => setBannerDraft(e.target.value)}
-              placeholder="e.g. Scheduled billing gateway maintenance Sunday 02:00 UTC"
-              className="h-9.5 w-full rounded-lg border border-divider bg-surface px-3 text-xs text-ink focus:border-primary focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSavePolicy}
-            className="inline-flex h-9.5 w-full items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
-          >
-            <CheckCircleIcon className="h-4 w-4" />
-            <span>Save Governance Settings</span>
-          </button>
+          <p className="text-[11px] text-ink-muted pt-2 border-t border-divider/60">
+            The payment grace period and maintenance message are set under{' '}
+            <Link to="/platform/system" className="font-semibold text-primary hover:underline">
+              System Settings
+            </Link>
+            .
+          </p>
         </section>
       </div>
 

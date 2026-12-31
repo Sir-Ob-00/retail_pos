@@ -951,3 +951,32 @@ export const authApi: AuthApi = {
     })
   },
 }
+
+export interface MyBusinessSummary {
+  id: string
+  name: string
+  status: string
+  currency: string
+  timezone: string
+  role: string
+}
+
+/** GET /businesses — the businesses the signed-in user belongs to (compact list). */
+export async function listMyBusinesses(
+  token: string,
+  params: { cursor?: string | null; limit?: number; signal?: AbortSignal } = {},
+): Promise<{ items: MyBusinessSummary[]; nextCursor: string | null; hasMore: boolean }> {
+  const query = new URLSearchParams()
+  if (params.cursor) query.set('cursor', params.cursor)
+  if (typeof params.limit === 'number') query.set('limit', String(Math.min(100, Math.max(1, params.limit))))
+  const qs = query.toString()
+  const raw = await apiRequest<{ data: MyBusinessSummary[]; meta?: { nextCursor?: string | null; hasMore?: boolean } }>(
+    `/businesses${qs ? `?${qs}` : ''}`,
+    { method: 'GET', token, signal: params.signal },
+  )
+  return {
+    items: Array.isArray(raw?.data) ? raw.data : [],
+    nextCursor: raw?.meta?.nextCursor ?? null,
+    hasMore: Boolean(raw?.meta?.hasMore),
+  }
+}

@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
@@ -14,8 +13,9 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
-import { useSales } from '../../sales/context/useSales'
-import { formatMoney } from '../../sales/data/mockSales'
+import { formatDateTime, formatMoney, fromMinor } from '../../../shared/lib/money'
+import { useAllPages, useDebouncedValue } from '../../../shared/hooks/useAllPages'
+import { listCustomers } from '../api/customersApi'
 
 type CustomerTypeFilter = 'all' | 'business' | 'individual'
 type BuyerActivityFilter = 'all' | 'active' | 'inactive'
@@ -45,8 +45,6 @@ export function CustomersPage() {
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { customers } = useWorkspaceData()
-  const { sales } = useSales()
   const currency = session?.activeBusiness.currency || 'GHS'
   const canExport = can(session?.activeBusiness.role, 'export')
 
@@ -54,6 +52,26 @@ export function CustomersPage() {
   const [activityFilter, setActivityFilter] = useState<BuyerActivityFilter>('all')
   const [sortBy, setSortBy] = useState<CustomerSortBy>('spend')
   const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearch = useDebouncedValue(searchQuery, 350)
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
+  const {
+    items: customers,
+    loading,
+    error: loadError,
+    truncated,
+    reload,
+  } = useAllPages(
+    token && businessId ? `${businessId}:customers:${debouncedSearch.trim()}` : null,
+    (cursor, signal) => listCustomers(token, businessId, {
+        status: 'active',
+        search: debouncedSearch,
+        cursor,
+        limit: 100,
+        signal,
+      }),
+    'Unable to load customers.',
+  )
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
   const [feedback, setFeedback] = useState<{
@@ -61,34 +79,18 @@ export function CustomersPage() {
     message: string
   } | null>(navNotice ? { variant: 'success', message: navNotice } : null)
 
-  // Enrich each customer with currency-scoped live sales count & spend
-  const enriched = useMemo(() => {
-    const currencySales = sales.filter((s) => (s.currency || 'GHS') === currency)
-    return customers.map((customer) => {
-      const cleanPhone = customer.phone?.replace(/\s+/g, '')
-      const matchingSales = currencySales.filter((s) => {
-        if (s.customerName && s.customerName.toLowerCase() === customer.name.toLowerCase()) {
-          return true
-        }
-        if (cleanPhone && s.customerPhone && s.customerPhone.replace(/\s+/g, '') === cleanPhone) {
-          return true
-        }
-        return false
-      })
-      const totalSpent = matchingSales.reduce(
-        (sum, s) => sum + Math.max(0, s.totalAmount - s.refundedAmount),
-        0,
-      )
-      const lastSale = matchingSales[0]
-      return {
+  // Spend and order counts come from the server (completed sales net of refunds).
+  const enriched = useMemo(
+    () =>
+      customers.map((customer) => ({
         ...customer,
-        isBusiness: Boolean(customer.company?.trim()),
-        orderCount: matchingSales.length,
-        totalSpent,
-        lastPurchase: lastSale ? `${lastSale.dateLabel}, ${lastSale.time}` : '—',
-      }
-    })
-  }, [customers, sales, currency])
+        isBusiness: customer.type === 'business' || Boolean(customer.company?.trim()),
+        orderCount: customer.orderCount ?? 0,
+        totalSpent: fromMinor(customer.netSpendMinor),
+        lastPurchase: customer.lastPurchaseAt ? formatDateTime(customer.lastPurchaseAt) : '—',
+      })),
+    [customers],
+  )
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -208,6 +210,21 @@ export function CustomersPage() {
       {feedback && (
         <Alert variant={feedback.variant} onDismiss={() => setFeedback(null)} className="text-sm">
           {feedback.message}
+        </Alert>
+      )}
+
+      {loadError && (
+        <Alert variant="danger" className="text-sm">
+          <span>{loadError}</span>{' '}
+          <button type="button" onClick={reload} className="font-semibold underline cursor-pointer">
+            Retry
+          </button>
+        </Alert>
+      )}
+
+      {truncated && (
+        <Alert variant="warning" className="text-sm">
+          Showing the first {customers.length} matching customers. Search by name, phone or company to narrow the list.
         </Alert>
       )}
 
@@ -362,7 +379,13 @@ export function CustomersPage() {
         <div className="divide-y divide-divider/60 md:hidden">
           {paginated.length === 0 ? (
             <div className="px-4 py-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-ink">No customers match your filters</p>
+              <p className="text-sm font-semibold text-ink">
+                {loading
+                  ? 'Loading customers…'
+                  : customers.length === 0
+                    ? 'No customers yet'
+                    : 'No customers match your filters'}
+              </p>
               {hasFilters && (
                 <button
                   type="button"
@@ -449,7 +472,13 @@ export function CustomersPage() {
         <div className="hidden md:block overflow-x-auto">
           {paginated.length === 0 ? (
             <div className="px-4 py-10 text-center space-y-2">
-              <p className="text-sm font-semibold text-ink">No customers match your filters</p>
+              <p className="text-sm font-semibold text-ink">
+                {loading
+                  ? 'Loading customers…'
+                  : customers.length === 0
+                    ? 'No customers yet'
+                    : 'No customers match your filters'}
+              </p>
               {hasFilters && (
                 <button
                   type="button"

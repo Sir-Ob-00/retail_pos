@@ -216,6 +216,9 @@ export function LiveProductDetailView() {
               {product.category?.name || 'Uncategorised'} · Sold per {product.unit?.name || 'Each'}
               {product.barcode ? ` · Barcode ${product.barcode}` : ''}
             </p>
+            {product.description && (
+              <p className="mt-1 max-w-2xl text-sm text-ink whitespace-pre-line">{product.description}</p>
+            )}
           </div>
         </div>
 

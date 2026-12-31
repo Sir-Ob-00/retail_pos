@@ -1,10 +1,9 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useWorkspaceData } from '../../app/context/useWorkspaceData'
 import { useAuth } from '../../features/auth/context/useAuth'
 import { canVisit, landingPath, ROLE_LABELS } from '../../features/auth/lib/permissions'
-import { getVisibleUnreadCount } from '../../features/notifications/data/initialNotifications'
 import { useLiveUnreadCount } from '../../features/notifications/lib/useLiveUnreadCount'
+import { useSidebarBadges } from './useSidebarBadges'
 import {
   ArrowRightLeftIcon,
   BarChart3Icon,
@@ -115,39 +114,20 @@ export function DashboardSidebar({
   const location = useLocation()
   const navigate = useNavigate()
   const { session, logout } = useAuth()
-  const {
-    branches: wsBranches = [],
-    planMaxShops,
-    exceptions = [],
-    securityAlerts = [],
-    notifications = [],
-    notificationSettings,
-  } = useWorkspaceData()
-
   const currentRole = session?.activeBusiness.role
-  const activeBranchCount = wsBranches.filter((b) => b.status === 'Active').length
-  const shopQuotaBadge =
-    typeof planMaxShops === 'number' && planMaxShops > 0
-      ? `${activeBranchCount}/${planMaxShops}`
-      : undefined
-  const openExceptionsCount = exceptions.filter(
-    (e) => e.status === 'Open' || e.status === 'Under Review',
-  ).length
-  const openSecurityCount = securityAlerts.filter(
-    (a) => a.status === 'Open' || a.status === 'Investigating',
-  ).length
-  const prefList = notificationSettings?.preferences ?? []
-  const livePlatformUnread = useLiveUnreadCount(
+  const isPlatform = currentRole === 'platform_operator'
+  const businessId = isPlatform ? undefined : session?.activeBusiness.businessId
+  const {
+    shopQuota: shopQuotaBadge,
+    openExceptions: openExceptionsCount,
+    openSecurityAlerts: openSecurityCount,
+  } = useSidebarBadges(session?.token, currentRole, businessId)
+  const liveUnread = useLiveUnreadCount(
     session?.token,
-    currentRole === 'platform_operator' ? { kind: 'superadmin' } : null,
+    isPlatform ? { kind: 'superadmin' } : businessId ? { kind: 'business', businessId } : null,
   )
-  const unreadPlatformNotifications = livePlatformUnread ?? 0
-  const unreadMerchantNotifications = getVisibleUnreadCount(
-    notifications,
-    'merchant',
-    currentRole,
-    prefList,
-  )
+  const unreadPlatformNotifications = isPlatform ? (liveUnread ?? 0) : 0
+  const unreadMerchantNotifications = isPlatform ? 0 : (liveUnread ?? 0)
 
   useEffect(() => {
     if (!isMobileOpen) return
@@ -266,8 +246,6 @@ export function DashboardSidebar({
                 name: 'Audit Logs',
                 href: '/audit',
                 icon: <ClipboardCheckSvg />,
-                badge: openExceptionsCount > 0 ? String(openExceptionsCount) : undefined,
-                badgeTone: 'alert',
               },
               {
                 name: 'System & Backups',

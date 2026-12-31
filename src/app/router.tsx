@@ -36,8 +36,6 @@ import NewTransferPage from '../features/inventory/pages/NewTransferPage'
 import ReceiveDeliveryPage from '../features/inventory/pages/ReceiveDeliveryPage'
 import StockBalanceDetailPage from '../features/inventory/pages/StockBalanceDetailPage'
 import StockEntryPage from '../features/inventory/pages/StockEntryPage'
-import { InventoryProvider } from '../features/inventory/context/InventoryProvider'
-import { DemoProvider } from '../features/demo/context/DemoProvider'
 import TransferDetailPage from '../features/inventory/pages/TransferDetailPage'
 import TransfersPage from '../features/inventory/pages/TransfersPage'
 import { StockDocumentsPage } from '../features/inventory/pages/StockDocumentsPage'
@@ -68,7 +66,7 @@ import PlatformTerminalsPage from '../features/platform/pages/PlatformTerminalsP
 import PlatformTransactionsPage from '../features/platform/pages/PlatformTransactionsPage'
 import PlatformUsersPage from '../features/platform/pages/PlatformUsersPage'
 import ReportsPage from '../features/reports/pages/ReportsPage'
-import { PosPage, SalesPage, SalesProvider } from '../features/sales'
+import { PosPage, SalesPage } from '../features/sales'
 import { SettingsPage, SettingsProvider, ThemeProvider } from '../features/settings'
 import StaffDetailPage from '../features/staff/pages/StaffDetailPage'
 import StaffFormPage from '../features/staff/pages/StaffFormPage'
@@ -120,10 +118,7 @@ export default function AppRouter() {
     <ThemeProvider>
       <AuthProvider>
         <SettingsProvider>
-          <DemoProvider>
-          <InventoryProvider>
           <WorkspaceDataProvider>
-          <SalesProvider>
             <BrowserRouter>
               <Routes>
           {/* Index Route: Direct Login Screen */}
@@ -589,6 +584,14 @@ export default function AppRouter() {
             }
           />
           <Route
+            path="/platform/announcements/:id/edit"
+            element={
+              <DashboardLayout>
+                <NewAnnouncementPage />
+              </DashboardLayout>
+            }
+          />
+          <Route
             path="/platform/notifications"
             element={
               <DashboardLayout>
@@ -736,10 +739,7 @@ export default function AppRouter() {
           <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </BrowserRouter>
-          </SalesProvider>
           </WorkspaceDataProvider>
-          </InventoryProvider>
-          </DemoProvider>
         </SettingsProvider>
       </AuthProvider>
     </ThemeProvider>

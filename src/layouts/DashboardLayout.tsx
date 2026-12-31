@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { RequireAccess } from '../features/auth/components/RequireAccess'
 import DashboardHeader from './components/DashboardHeader'
 import DashboardSidebar from './components/DashboardSidebar'
+import { MaintenanceBanner } from './components/MaintenanceBanner'
 
 export interface DashboardLayoutProps {
   children: React.ReactNode
@@ -30,6 +31,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         />
 
         {/* Scrollable Page Body */}
+        <MaintenanceBanner />
         <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5 lg:px-8 lg:py-6">
           <div className="mx-auto max-w-7xl min-w-0">
             <RequireAccess>{children}</RequireAccess>

@@ -80,6 +80,7 @@ export interface LiveBasket {
   voidReason: string | null
   createdAt: string
   version: number
+  customer?: { id: string; name: string; phone: string | null } | null
   requiredApprovals?: string[]
   stockRevisions?: Array<{ productId: string; revision: number }>
 }
@@ -329,6 +330,8 @@ export async function updateBasket(
   payload: {
     lines: Array<{ productId: string; quantity: number }>
     discountMinor?: number
+    /** Attach (id) or detach (null) the buying customer; omit to leave unchanged. */
+    customerId?: string | null
   },
 ): Promise<LiveBasket> {
   const body: Record<string, unknown> = {
@@ -340,6 +343,7 @@ export async function updateBasket(
   if (typeof payload.discountMinor === 'number') {
     body.discountMinor = Math.max(0, Math.trunc(payload.discountMinor))
   }
+  if (payload.customerId !== undefined) body.customerId = payload.customerId
   const res = await apiRequest<ApiSuccessEnvelope<LiveBasket>>(
     `/businesses/${encodeURIComponent(businessId)}/checkout-baskets/${encodeURIComponent(basketId)}`,
     { method: 'PATCH', token, ifMatch: version, body },
@@ -386,6 +390,7 @@ export async function listSales(
     shiftId?: string
     cashierUserId?: string
     productId?: string
+    customerId?: string
     paymentMethod?: LivePaymentMethod
     refundStatus?: string
     search?: string
@@ -402,6 +407,7 @@ export async function listSales(
   if (params.shiftId?.trim()) query.set('shiftId', params.shiftId.trim())
   if (params.cashierUserId?.trim()) query.set('cashierUserId', params.cashierUserId.trim())
   if (params.productId?.trim()) query.set('productId', params.productId.trim())
+  if (params.customerId?.trim()) query.set('customerId', params.customerId.trim())
   if (params.paymentMethod) query.set('paymentMethod', params.paymentMethod)
   if (params.refundStatus?.trim()) query.set('refundStatus', params.refundStatus.trim())
   if (params.search?.trim()) query.set('search', params.search.trim())

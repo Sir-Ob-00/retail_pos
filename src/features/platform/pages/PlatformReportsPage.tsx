@@ -1,330 +1,294 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState } from 'react'
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import { downloadCsvFile } from '../../../shared/lib/exportUtils'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatDateTime, formatMoney, fromMinor } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import { DownloadIcon } from '../../../shared/ui/icons'
-import { formatMoney } from '../../sales/data/mockSales'
+import { useAuth } from '../../auth/context/useAuth'
+import { downloadPlatformReportCsv, getPlatformReport, type PlatformReport } from '../api/platformSystemApi'
 
-type ReportPeriod = '7d' | '30d' | '90d'
+type ReportPeriod = 3 | 6 | 12 | 24
 
-const PERIOD_MULTIPLIER: Record<ReportPeriod, number> = {
-  '7d': 0.28,
-  '30d': 1.0,
-  '90d': 2.85,
+const STATE_LABELS: Record<string, string> = {
+  trialing: 'Trial',
+  active: 'Active',
+  past_due: 'Past due',
+  grace_period: 'Grace period',
+  suspended: 'Suspended',
+  cancelled: 'Cancelled',
 }
 
 export function PlatformReportsPage() {
-  const { platformBusinesses, platformTransactions, platformInvoices } = useWorkspaceData()
-  const [period, setPeriod] = useState<ReportPeriod>('30d')
+  const { session } = useAuth()
+  const token = session?.token || ''
+  const [period, setPeriod] = useState<ReportPeriod>(12)
+  const [report, setReport] = useState<PlatformReport | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const scale = PERIOD_MULTIPLIER[period]
+  useEffect(() => {
+    if (!token) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setError(null)
+      await getPlatformReport(token, period, controller.signal)
+        .then(setReport)
+        .catch((cause) => {
+          if (!controller.signal.aborted) setError(extractErrorMessage(cause, 'Unable to load the platform report.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [token, period])
 
-  const baseGmv = platformTransactions
-    .filter((t) => t.status === 'Completed' || t.status === 'Flagged')
-    .reduce((s, t) => s + t.amount, 0)
-  const scaledGmv = Math.round(baseGmv * 12 * scale)
-  const totalMrr = platformBusinesses.reduce((s, b) => s + b.mrr, 0)
-  const activeCompanies = platformBusinesses.filter((b) => b.status === 'Active').length
-  const arpu = activeCompanies > 0 ? Math.round(totalMrr / activeCompanies) : 0
-  const collectedBilling = platformInvoices
-    .filter((i) => i.status === 'Paid')
-    .reduce((s, i) => s + i.amount, 0)
-  const refundAndFailCount = platformTransactions.filter(
-    (t) => t.status === 'Refunded' || t.status === 'Failed',
-  ).length
-  const issueRate =
-    platformTransactions.length > 0
-      ? ((refundAndFailCount / platformTransactions.length) * 100).toFixed(1)
-      : '0.0'
-
-  const revenueTrendData = useMemo(() => {
-    const labels =
-      period === '7d'
-        ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-        : period === '30d'
-          ? ['Week 1', 'Week 2', 'Week 3', 'Week 4']
-          : ['Oct', 'Nov', 'Dec']
-    return labels.map((label, idx) => {
-      const weight = 0.72 + idx * (0.35 / Math.max(1, labels.length - 1))
-      return {
-        label,
-        gmv: Math.round((scaledGmv / labels.length) * weight),
-        saas: Math.round((totalMrr * (period === '90d' ? 1 : period === '30d' ? 0.25 : 0.04)) * weight),
-      }
-    })
-  }, [period, scaledGmv, totalMrr])
-
-  const paymentMethodData = useMemo(() => {
-    const methods: { method: string; color: string }[] = [
-      { method: 'Card', color: '#1d4ed8' },
-      { method: 'Mobile Money', color: '#0f766e' },
-      { method: 'Bank Transfer', color: '#0284c7' },
-      { method: 'Cash', color: '#475569' },
-    ]
-    return methods.map((m) => ({
-      method: m.method,
-      color: m.color,
-      volume: Math.round(
-        platformTransactions
-          .filter((t) => t.paymentMethod === m.method && t.status !== 'Failed')
-          .reduce((s, t) => s + t.amount, 0) *
-          12 *
-          scale,
-      ),
-    }))
-  }, [platformTransactions, scale])
-
-  const topMerchants = useMemo(() => {
-    return platformBusinesses
-      .map((biz) => {
-        const bizTxs = platformTransactions.filter((t) => t.businessId === biz.id)
-        const txVol = bizTxs
-          .filter((t) => t.status === 'Completed' || t.status === 'Flagged')
-          .reduce((s, t) => s + t.amount, 0)
-        return {
-          ...biz,
-          txCount: Math.max(bizTxs.length * 14, biz.activeShops * 18),
-          gmv: Math.round(txVol * 12 * scale),
-        }
-      })
-      .sort((a, b) => b.gmv - a.gmv)
-  }, [platformBusinesses, platformTransactions, scale])
-
-  const handleExport = () => {
-    downloadCsvFile(`platform_executive_report_${period}_${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Company', 'Plan', 'Status', 'Active Shops', 'Online Tills', 'Est. Transactions', 'Est. GMV (GHS)', 'SaaS MRR (GHS)'],
-      ...topMerchants.map((m) => [
-        m.name,
-        m.planId,
-        m.status,
-        m.activeShops,
-        `${m.onlineTills}/${m.activeTills}`,
-        m.txCount,
-        m.gmv,
-        m.mrr,
-      ]),
-    ])
-    setNotice(`Exported platform executive report (${period}) to CSV.`)
+  const handleExport = async () => {
+    try {
+      await downloadPlatformReportCsv(token, period)
+      setNotice(`Downloaded the ${period}-month platform report.`)
+    } catch (cause) {
+      setError(extractErrorMessage(cause, 'Could not download the report.'))
+    }
   }
+
+  const currency = report?.currency || 'GHS'
+  const months = (report?.months ?? []).map((m) => ({
+    ...m,
+    received: fromMinor(m.receivedMinor),
+  }))
+  const totalReceived = months.reduce((s, m) => s + m.received, 0)
+  const joined = months.reduce((s, m) => s + m.joined, 0)
+  const left = months.reduce((s, m) => s + m.left, 0)
+  const states = Object.entries(report?.subscriptionStates ?? {})
 
   return (
     <div className="space-y-5 pb-10">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
-            Platform Analytics &amp; Reports
+            Platform Reports
           </h1>
           <p className="text-xs text-ink-muted mt-0.5">
-            Cross-merchant sales volume, SaaS subscription revenue, payment rails, and top performers
+            Recurring revenue, growth and churn, plan mix and geography
+            {report?.asOf ? ` · as of ${formatDateTime(report.asOf)}` : ''}
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="inline-flex rounded-lg border border-divider bg-surface p-0.5">
-            {(
-              [
-                { id: '7d', label: '7 Days' },
-                { id: '30d', label: '30 Days' },
-                { id: '90d', label: 'Quarter' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setPeriod(opt.id)}
-                className={`h-8 rounded-md px-3 text-xs font-semibold transition cursor-pointer ${
-                  period === opt.id
-                    ? 'bg-primary text-on-primary'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
+        <div className="flex items-center gap-2 shrink-0">
+          <select
+            aria-label="Report period"
+            value={period}
+            onChange={(e) => setPeriod(Number(e.target.value) as ReportPeriod)}
+            className="h-9 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink cursor-pointer"
+          >
+            <option value={3}>Last 3 months</option>
+            <option value={6}>Last 6 months</option>
+            <option value={12}>Last 12 months</option>
+            <option value={24}>Last 24 months</option>
+          </select>
           <button
             type="button"
-            onClick={handleExport}
+            onClick={() => void handleExport()}
             className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-divider bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-app transition cursor-pointer"
           >
             <DownloadIcon className="h-3.5 w-3.5 text-ink-muted" />
-            <span>Export Report CSV</span>
+            <span>Export CSV</span>
           </button>
         </div>
       </div>
 
+      {error && (
+        <Alert variant="danger" onDismiss={() => setError(null)} className="text-sm">
+          {error}
+        </Alert>
+      )}
       {notice && (
-        <Alert variant="info" onDismiss={() => setNotice(null)} className="text-sm">
+        <Alert variant="success" onDismiss={() => setNotice(null)} className="text-sm">
           {notice}
         </Alert>
       )}
 
-      {/* 4 BI KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Total Sales</p>
-          <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
-            GHS {formatMoney(scaledGmv)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">All POS sales</p>
-        </div>
+      {loading && !report ? (
+        <div className="py-16 text-center text-sm text-ink-muted">Loading report…</div>
+      ) : report ? (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+              <p className="text-sm font-bold text-black">Monthly Recurring Revenue</p>
+              <p className="mt-2 font-heading text-xl font-extrabold text-primary tabular-nums truncate">
+                {currency} {formatMoney(fromMinor(report.now.mrrMinor))}
+              </p>
+              <p className="mt-1 text-xs text-ink-muted tabular-nums truncate">
+                ARR {currency} {formatMoney(fromMinor(report.now.arrMinor))}
+              </p>
+            </div>
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+              <p className="text-sm font-bold text-black">Paying Businesses</p>
+              <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
+                {report.now.payingBusinesses}
+              </p>
+              <p className="mt-1 text-xs text-ink-muted tabular-nums">
+                of {report.now.activeBusinesses} active
+              </p>
+            </div>
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+              <p className="text-sm font-bold text-black">Average MRR per Payer</p>
+              <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums truncate">
+                {currency} {formatMoney(fromMinor(report.now.averageMrrPerPayingMinor))}
+              </p>
+              <p className="mt-1 text-xs text-ink-muted">Per paying business</p>
+            </div>
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
+              <p className="text-sm font-bold text-black">Received in Period</p>
+              <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums truncate">
+                {currency} {formatMoney(totalReceived)}
+              </p>
+              <p className="mt-1 text-xs text-ink-muted tabular-nums">
+                +{joined} joined · −{left} left
+              </p>
+            </div>
+          </div>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Total Revenue</p>
-          <p className="mt-2 font-heading text-xl font-extrabold text-emerald-700 tabular-nums truncate">
-            GHS {formatMoney(collectedBilling)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            Monthly GHS {formatMoney(totalMrr)}
-          </p>
-        </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black mb-4">Payments Received</h2>
+              <div className="h-60">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={months} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-divider, #e5e7eb)" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} width={60} />
+                    <Tooltip formatter={(v) => `${currency} ${formatMoney(Number(v))}`} />
+                    <Area
+                      type="monotone"
+                      dataKey="received"
+                      stroke="var(--color-primary, #4f46e5)"
+                      fill="var(--color-primary, #4f46e5)"
+                      fillOpacity={0.15}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Average Revenue</p>
-          <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
-            GHS {formatMoney(arpu)}
-          </p>
-          <p className="mt-1 text-xs text-ink-muted">Per active company</p>
-        </div>
+            <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black mb-4">Growth &amp; Churn</h2>
+              <div className="h-60">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={months} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--color-divider, #e5e7eb)" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} width={40} allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="joined" name="Joined" fill="#059669" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="left" name="Left" fill="#e11d48" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
 
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5">
-          <p className="text-sm font-bold text-black">Failed Sales</p>
-          <p className="mt-2 font-heading text-xl font-extrabold text-ink tabular-nums">
-            {issueRate}%
-          </p>
-          <p className="mt-1 text-xs text-ink-muted tabular-nums">
-            {refundAndFailCount} refunds or failed
-          </p>
-        </div>
-      </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <section className="rounded-xl border border-divider bg-surface overflow-hidden lg:col-span-2">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black px-4 py-3 border-b border-divider">
+                Plan Mix
+              </h2>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[480px] text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                      <th className="px-4 py-2.5">Plan</th>
+                      <th className="px-3 py-2.5 text-right">Businesses</th>
+                      <th className="px-3 py-2.5 text-right">Share</th>
+                      <th className="px-4 py-2.5 text-right">MRR</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-divider/60">
+                    {report.plans.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-6 text-center text-ink-muted">
+                          No plans yet.
+                        </td>
+                      </tr>
+                    )}
+                    {report.plans.map((row, idx) => (
+                      <tr key={row.plan?.id || `none-${idx}`}>
+                        <td className="px-4 py-2.5 font-semibold text-ink">{row.plan?.name || 'No plan'}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{row.businesses}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{row.sharePercent}%</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums">
+                          {currency} {formatMoney(fromMinor(row.mrrMinor))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
-      {/* 2 Analytics Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <div className="flex items-baseline justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Total Sales
+            <section className="rounded-xl border border-divider bg-surface p-4 sm:p-5 space-y-3">
+              <h2 className="font-heading text-sm sm:text-base font-bold text-black">Subscription States</h2>
+              <ul className="space-y-2 text-xs">
+                {states.map(([state, count]) => (
+                  <li key={state} className="flex items-center justify-between">
+                    <span className="text-ink">{STATE_LABELS[state] || state}</span>
+                    <span className="font-semibold text-ink tabular-nums">{count}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <section className="rounded-xl border border-divider bg-surface overflow-hidden">
+            <h2 className="font-heading text-sm sm:text-base font-bold text-black px-4 py-3 border-b border-divider">
+              Businesses by Country
             </h2>
-            <span className="text-xs text-ink-muted">GHS</span>
-          </div>
-          <div className="h-56 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={revenueTrendData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gmvGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#1d4ed8" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'GMV']}
-                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
-                />
-                <Area type="monotone" dataKey="gmv" stroke="#1d4ed8" strokeWidth={2.2} fill="url(#gmvGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-divider bg-surface p-4 sm:p-5 min-w-0">
-          <div className="flex items-baseline justify-between gap-2 mb-4">
-            <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-              Payment Methods
-            </h2>
-            <Link to="/platform/transactions" className="text-xs font-semibold text-primary hover:underline">
-              Transactions &rarr;
-            </Link>
-          </div>
-          <div className="h-56 w-full min-w-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={paymentMethodData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
-                <XAxis dataKey="method" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  formatter={(v) => [`GHS ${formatMoney(Number(v ?? 0))}`, 'Volume']}
-                  contentStyle={{ borderRadius: 10, borderColor: '#e5e7eb', fontSize: 12 }}
-                />
-                <Bar dataKey="volume" radius={[6, 6, 0, 0]} maxBarSize={52}>
-                  {paymentMethodData.map((entry) => (
-                    <Cell key={entry.method} fill={entry.color} />
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[480px] text-left text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                    <th className="px-4 py-2.5">Country</th>
+                    <th className="px-3 py-2.5 text-right">Businesses</th>
+                    <th className="px-3 py-2.5 text-right">Share</th>
+                    <th className="px-4 py-2.5 text-right">MRR</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-divider/60">
+                  {report.countries.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-6 text-center text-ink-muted">
+                        No businesses yet.
+                      </td>
+                    </tr>
+                  )}
+                  {report.countries.map((row, idx) => (
+                    <tr key={row.country || `unknown-${idx}`}>
+                      <td className="px-4 py-2.5 font-semibold text-ink">{row.country || 'Not set'}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{row.businesses}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{row.sharePercent}%</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums">
+                        {currency} {formatMoney(fromMinor(row.mrrMinor))}
+                      </td>
+                    </tr>
                   ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Top Performing Companies Table */}
-      <section className="rounded-xl border border-divider bg-surface overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
-          <h2 className="font-heading text-sm sm:text-base font-bold text-black">
-            Top Companies
-          </h2>
-          <Link to="/platform/companies" className="text-xs font-semibold text-primary hover:underline">
-            All companies &rarr;
-          </Link>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                <th className="py-2.5 px-4">Company</th>
-                <th className="py-2.5 px-3">Plan</th>
-                <th className="py-2.5 px-3 text-center">Branches / Tills</th>
-                <th className="py-2.5 px-3 text-right">Est. Transactions</th>
-                <th className="py-2.5 px-3 text-right">Period GMV</th>
-                <th className="py-2.5 px-4 text-right">SaaS MRR</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-divider/60">
-              {topMerchants.map((m) => (
-                <tr key={m.id} className="hover:bg-app/40 transition-colors">
-                  <td className="py-3 px-4">
-                    <Link
-                      to={`/platform/businesses/${m.id}`}
-                      className="font-semibold text-ink hover:text-primary hover:underline"
-                    >
-                      {m.name}
-                    </Link>
-                    <div className="text-xs text-ink-muted">{m.ownerName} · {m.country}</div>
-                  </td>
-                  <td className="py-3 px-3 capitalize font-medium text-ink">{m.planId}</td>
-                  <td className="py-3 px-3 text-center tabular-nums text-ink">
-                    {m.activeShops} shops · {m.onlineTills}/{m.activeTills} tills
-                  </td>
-                  <td className="py-3 px-3 text-right tabular-nums text-ink">{m.txCount}</td>
-                  <td className="py-3 px-3 text-right font-semibold text-ink tabular-nums">
-                    GHS {formatMoney(m.gmv)}
-                  </td>
-                  <td className="py-3 px-4 text-right font-semibold text-primary tabular-nums">
-                    GHS {formatMoney(m.mrr)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      ) : null}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type { SupplierPaymentMethod } from '../../../app/context/workspaceDataDef'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatMoney, fromMinor, toMinor } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
 import {
@@ -18,14 +18,16 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
-import { formatMoney } from '../../sales/data/mockSales'
+import {
+  SUPPLIER_PAYMENT_METHOD_LABELS,
+  deleteSupplier,
+  getSupplier,
+  recordSupplierPayment,
+  type LiveSupplierDetail,
+  type SupplierPaymentMethod,
+} from '../api/suppliersApi'
 
-const PAYMENT_METHODS: SupplierPaymentMethod[] = [
-  'Bank Transfer',
-  'Mobile Money',
-  'Cash',
-  'Cheque',
-]
+const PAYMENT_METHODS = Object.keys(SUPPLIER_PAYMENT_METHOD_LABELS) as SupplierPaymentMethod[]
 
 function PencilSvg({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
@@ -74,15 +76,43 @@ export function SupplierDetailPage() {
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { suppliers, deliveries, recordSupplierPayment, deleteSupplier } = useWorkspaceData()
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
   const currency = session?.activeBusiness.currency || 'GHS'
   const role = session?.activeBusiness.role
   const canManage = can(role, 'stock.receive')
+  const canDelete = role === 'business_owner'
 
-  const supplier = suppliers.find((s) => s.id === id)
+  const [detail, setDetail] = useState<LiveSupplierDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!id || !token || !businessId) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setLoadError(null)
+      await getSupplier(token, businessId, id, controller.signal)
+        .then(setDetail)
+        .catch((cause) => {
+          if (!controller.signal.aborted) setLoadError(extractErrorMessage(cause, 'Supplier not found.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [id, token, businessId, refreshTick])
+
+  const supplier = detail
+    ? { ...detail, outstandingBalance: fromMinor(detail.outstandingBalanceMinor) }
+    : null
 
   const [payAmount, setPayAmount] = useState('')
-  const [payMethod, setPayMethod] = useState<SupplierPaymentMethod>('Bank Transfer')
+  const [payMethod, setPayMethod] = useState<SupplierPaymentMethod>('bank_transfer')
   const [payRef, setPayRef] = useState('')
   const [payError, setPayError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ variant: 'success' | 'danger'; message: string } | null>(
@@ -101,10 +131,14 @@ export function SupplierDetailPage() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [confirmDelete])
 
+  if (loading && !supplier) {
+    return <div className="py-16 text-center text-sm text-ink-muted">Loading supplier…</div>
+  }
+
   if (!supplier) {
     return (
       <div className="space-y-4 pb-10">
-        <Alert variant="warning">Supplier not found.</Alert>
+        <Alert variant="warning">{loadError || 'Supplier not found.'}</Alert>
         <Link
           to="/suppliers"
           className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition"
@@ -116,12 +150,25 @@ export function SupplierDetailPage() {
     )
   }
 
-  const supplierDeliveries = deliveries.filter(
-    (d) => d.supplier.toLowerCase() === supplier.name.toLowerCase(),
-  )
-  const payments = supplier.payments ?? []
+  const supplierDeliveries = (supplier.deliveries ?? []).map((d) => ({
+    id: d.id,
+    reference: d.reference,
+    deliveryReference: d.deliveryReference || '—',
+    branchName: d.branch?.name || '—',
+    status: d.status,
+    receivedAt: d.receivedAt,
+    totalCost: fromMinor(d.totalCostMinor),
+  }))
+  const payments = (supplier.payments ?? []).map((p) => ({
+    id: p.id,
+    amount: fromMinor(p.amountMinor),
+    method: SUPPLIER_PAYMENT_METHOD_LABELS[p.method] || p.method,
+    reference: p.reference,
+    recordedAt: p.paidAt,
+    recordedBy: p.recordedBy?.name || '—',
+  }))
+  const deliveryCount = supplier.deliveryCount ?? supplierDeliveries.length
   const totalSupplied = supplierDeliveries.reduce((sum, d) => sum + d.totalCost, 0)
-  const totalUnits = supplierDeliveries.reduce((sum, d) => sum + d.totalUnits, 0)
   const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0)
   const hasPayable = supplier.outstandingBalance > 0
   const receiveHref = `/inventory/receive?supplier=${encodeURIComponent(supplier.id)}`
@@ -146,7 +193,7 @@ export function SupplierDetailPage() {
     safePaymentsPage * paymentsPageSize,
   )
 
-  const handleRecordPayment = (e: FormEvent) => {
+  const handleRecordPayment = async (e: FormEvent) => {
     e.preventDefault()
     setPayError(null)
     const amt = Number(payAmount)
@@ -163,26 +210,39 @@ export function SupplierDetailPage() {
       return
     }
 
-    const result = recordSupplierPayment(supplier.id, rounded, payRef.trim() || undefined, payMethod)
-    if (!result.ok) {
-      setPayError(result.message)
-      return
+    setBusy(true)
+    try {
+      await recordSupplierPayment(token, businessId, supplier.id, {
+        amountMinor: toMinor(rounded),
+        method: payMethod,
+        reference: payRef,
+      })
+      setPayAmount('')
+      setPayRef('')
+      setPaymentsPage(1)
+      setNotice({
+        variant: 'success',
+        message: `Recorded a ${currency} ${formatMoney(rounded)} payment to ${supplier.name}.`,
+      })
+      setRefreshTick((t) => t + 1)
+    } catch (cause) {
+      setPayError(extractErrorMessage(cause, 'Could not record the payment.'))
+    } finally {
+      setBusy(false)
     }
-
-    setPayAmount('')
-    setPayRef('')
-    setPaymentsPage(1)
-    setNotice({ variant: 'success', message: result.message })
   }
 
-  const handleDeleteSupplier = () => {
-    const result = deleteSupplier(supplier.id)
-    if (result.ok) {
-      navigate('/suppliers', { state: { notice: result.message } })
-      return
+  const handleDeleteSupplier = async () => {
+    setBusy(true)
+    try {
+      await deleteSupplier(token, businessId, supplier.id)
+      navigate('/suppliers', { state: { notice: `Deleted supplier "${supplier.name}".` } })
+    } catch (cause) {
+      setConfirmDelete(false)
+      setNotice({ variant: 'danger', message: extractErrorMessage(cause, 'Could not delete the supplier.') })
+    } finally {
+      setBusy(false)
     }
-    setConfirmDelete(false)
-    setNotice({ variant: 'danger', message: result.message })
   }
 
   return (
@@ -230,6 +290,7 @@ export function SupplierDetailPage() {
               <PencilSvg className="h-3.5 w-3.5" />
               <span>Edit</span>
             </Link>
+            {canDelete && (
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
@@ -238,6 +299,7 @@ export function SupplierDetailPage() {
               <TrashIcon className="h-3.5 w-3.5" />
               <span>Delete</span>
             </button>
+            )}
             <Link
               to={receiveHref}
               className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-3.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition whitespace-nowrap"
@@ -262,7 +324,7 @@ export function SupplierDetailPage() {
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-primary tabular-nums truncate">
             {currency} {formatMoney(totalSupplied)}
           </p>
-          <p className="mt-1 text-[11px] text-ink-muted">+{totalUnits} units received</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Across recent posted deliveries</p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5">
@@ -280,7 +342,7 @@ export function SupplierDetailPage() {
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5">
           <p className="text-xs sm:text-sm font-bold text-black">Deliveries</p>
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-ink tabular-nums">
-            {supplierDeliveries.length}
+            {deliveryCount}
           </p>
           <p className="mt-1 text-[11px] text-ink-muted">Posted goods received</p>
         </div>
@@ -413,7 +475,7 @@ export function SupplierDetailPage() {
                 . You do not have permission to record supplier payments.
               </p>
             ) : (
-              <form onSubmit={handleRecordPayment} className="space-y-4">
+              <form onSubmit={(e) => void handleRecordPayment(e)} className="space-y-4">
                 {payError && (
                   <Alert variant="danger" onDismiss={() => setPayError(null)} className="text-xs">
                     {payError}
@@ -454,7 +516,7 @@ export function SupplierDetailPage() {
                     >
                       {PAYMENT_METHODS.map((method) => (
                         <option key={method} value={method}>
-                          {method}
+                          {SUPPLIER_PAYMENT_METHOD_LABELS[method]}
                         </option>
                       ))}
                     </select>
@@ -493,10 +555,11 @@ export function SupplierDetailPage() {
                   </p>
                   <button
                     type="submit"
-                    className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer shrink-0"
+                    disabled={busy}
+                    className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer shrink-0 disabled:opacity-60"
                   >
                     <CheckCircleIcon className="h-4 w-4" />
-                    <span>Record Payment</span>
+                    <span>{busy ? 'Saving…' : 'Record Payment'}</span>
                   </button>
                 </div>
               </form>
@@ -639,17 +702,13 @@ export function SupplierDetailPage() {
                 <div key={del.id} className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-ink">{del.id}</span>
-                      <span className="text-xs font-semibold text-emerald-700 tabular-nums">
-                        +{del.totalUnits} units
-                      </span>
+                      <span className="font-mono text-xs font-semibold text-ink">{del.reference}</span>
+                      <span className="text-xs font-semibold text-emerald-700 capitalize">{del.status}</span>
                     </div>
                     <p className="text-xs text-ink font-medium truncate">
                       {del.branchName} · Ref: {del.deliveryReference}
                     </p>
-                    <p className="text-[11px] text-ink-muted">
-                      {formatDate(del.receivedAt)} · {del.receivedBy}
-                    </p>
+                    <p className="text-[11px] text-ink-muted">{formatDate(del.receivedAt)}</p>
                   </div>
                   <div className="flex flex-col items-end gap-2 shrink-0">
                     <span className="text-xs font-bold text-ink tabular-nums">
@@ -675,7 +734,7 @@ export function SupplierDetailPage() {
                   <tr className="border-b border-divider/80 bg-app/50 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     <th className="px-5 py-2.5">GRN / Ref</th>
                     <th className="px-3 py-2.5">Shop</th>
-                    <th className="px-3 py-2.5 text-center">Units</th>
+                    <th className="px-3 py-2.5 text-center">Status</th>
                     <th className="px-3 py-2.5 text-right">Total Cost</th>
                     <th className="px-5 py-2.5 text-right">Actions</th>
                   </tr>
@@ -684,17 +743,15 @@ export function SupplierDetailPage() {
                   {paginatedDeliveries.map((del) => (
                     <tr key={del.id} className="hover:bg-app/40 transition-colors">
                       <td className="px-5 py-3">
-                        <div className="font-mono text-xs font-semibold text-ink">{del.id}</div>
+                        <div className="font-mono text-xs font-semibold text-ink">{del.reference}</div>
                         <div className="text-[11px] text-ink-muted">Ref: {del.deliveryReference}</div>
                       </td>
                       <td className="px-3 py-3">
                         <div className="text-ink font-medium">{del.branchName}</div>
-                        <div className="text-[11px] text-ink-muted">
-                          {formatDate(del.receivedAt)} · {del.receivedBy}
-                        </div>
+                        <div className="text-[11px] text-ink-muted">{formatDate(del.receivedAt)}</div>
                       </td>
-                      <td className="px-3 py-3 text-center font-semibold text-emerald-700 tabular-nums">
-                        +{del.totalUnits}
+                      <td className="px-3 py-3 text-center font-semibold text-emerald-700 capitalize">
+                        {del.status}
                       </td>
                       <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
                         {currency} {formatMoney(del.totalCost)}
@@ -762,15 +819,15 @@ export function SupplierDetailPage() {
             </div>
 
             <div className="p-5 space-y-3 text-sm text-ink">
-              {supplierDeliveries.length > 0 || hasPayable ? (
+              {deliveryCount > 0 || hasPayable ? (
                 <Alert variant="warning" className="text-xs">
                   <strong>{supplier.name}</strong> cannot be deleted because it has{' '}
-                  {supplierDeliveries.length > 0
-                    ? `${supplierDeliveries.length} posted deliver${
-                        supplierDeliveries.length === 1 ? 'y' : 'ies'
+                  {deliveryCount > 0
+                    ? `${deliveryCount} posted deliver${
+                        deliveryCount === 1 ? 'y' : 'ies'
                       }`
                     : ''}
-                  {supplierDeliveries.length > 0 && hasPayable ? ' and ' : ''}
+                  {deliveryCount > 0 && hasPayable ? ' and ' : ''}
                   {hasPayable
                     ? `an unpaid balance of ${currency} ${formatMoney(supplier.outstandingBalance)}`
                     : ''}
@@ -794,8 +851,8 @@ export function SupplierDetailPage() {
               </button>
               <button
                 type="button"
-                disabled={supplierDeliveries.length > 0 || hasPayable}
-                onClick={handleDeleteSupplier}
+                disabled={busy || deliveryCount > 0 || payments.length > 0 || hasPayable}
+                onClick={() => void handleDeleteSupplier()}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-45 disabled:pointer-events-none transition cursor-pointer"
               >
                 <TrashIcon className="h-3.5 w-3.5" />

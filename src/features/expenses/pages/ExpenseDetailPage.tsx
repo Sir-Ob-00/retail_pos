@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatMoney } from '../../../shared/lib/money'
 import { Alert } from '../../../shared/ui/Alert'
 import {
   AlertTriangleIcon,
@@ -12,8 +13,14 @@ import {
   XIcon,
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
-import { formatMoney } from '../../sales/data/mockSales'
-import { expenseStatusPill, formatExpenseDate } from '../lib/expenseHelpers'
+import { deleteExpense, getExpense, listExpenses, markExpensePaid } from '../api/expensesApi'
+import {
+  METHOD_KEY,
+  expenseStatusPill,
+  formatExpenseDate,
+  toExpenseRecord,
+  type ExpenseRecord,
+} from '../lib/expenseHelpers'
 
 function PencilSvg({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
@@ -30,11 +37,46 @@ export function ExpenseDetailPage() {
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { expenses, markExpensePaid, deleteExpense } = useWorkspaceData()
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
   const currency = session?.activeBusiness.currency || 'GHS'
 
-  const expense = id ? expenses.find((e) => e.id === id) : undefined
+  const [expense, setExpense] = useState<ExpenseRecord | undefined>(undefined)
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
   const [notice, setNotice] = useState<string | null>(navNotice)
+
+  useEffect(() => {
+    if (!id || !token || !businessId) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setLoadError(null)
+      await getExpense(token, businessId, id, controller.signal)
+        .then((e) => setExpense(toExpenseRecord(e)))
+        .catch((cause) => {
+          if (!controller.signal.aborted) setLoadError(extractErrorMessage(cause, 'Expense not found.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [id, token, businessId, refreshTick])
+
+  // Recent expenses for the "related" panel (best effort).
+  useEffect(() => {
+    if (!token || !businessId) return
+    const controller = new AbortController()
+    listExpenses(token, businessId, { limit: 100, signal: controller.signal })
+      .then((page) => setExpenses(page.items.map(toExpenseRecord)))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [token, businessId, refreshTick])
   const [confirmDelete, setConfirmDelete] = useState(false)
 
   useEffect(() => {
@@ -63,10 +105,14 @@ export function ExpenseDetailPage() {
     return { vendorCount: sameVendor.length, vendorTotal, items }
   }, [expenses, expense])
 
+  if (loading && !expense) {
+    return <div className="py-16 text-center text-sm text-ink-muted">Loading expense…</div>
+  }
+
   if (!expense) {
     return (
       <div className="space-y-4 pb-10">
-        <Alert variant="warning">Expense not found.</Alert>
+        <Alert variant="warning">{loadError || 'Expense not found.'}</Alert>
         <Link
           to="/expenses"
           className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition"
@@ -78,18 +124,34 @@ export function ExpenseDetailPage() {
     )
   }
 
-  const handleMarkPaid = () => {
-    markExpensePaid(expense.id)
-    setNotice(`Marked "${expense.title}" as Paid.`)
+  const handleMarkPaid = async () => {
+    setBusy(true)
+    setActionError(null)
+    try {
+      await markExpensePaid(token, businessId, expense.id, {
+        paymentMethod: expense.paymentMethod ? METHOD_KEY[expense.paymentMethod] : undefined,
+      })
+      setNotice(`Marked "${expense.title}" as Paid.`)
+      setRefreshTick((t) => t + 1)
+    } catch (cause) {
+      setActionError(extractErrorMessage(cause, 'Could not mark the expense paid.'))
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const handleDelete = () => {
-    const result = deleteExpense(expense.id)
-    if (result.ok) {
-      navigate('/expenses', { state: { notice: result.message } })
-      return
+  const handleDelete = async () => {
+    setBusy(true)
+    setActionError(null)
+    try {
+      await deleteExpense(token, businessId, expense.id)
+      navigate('/expenses', { state: { notice: `Deleted expense "${expense.title}".` } })
+    } catch (cause) {
+      setConfirmDelete(false)
+      setActionError(extractErrorMessage(cause, 'Could not delete the expense.'))
+    } finally {
+      setBusy(false)
     }
-    setConfirmDelete(false)
   }
 
   const statusValueColor =
@@ -138,7 +200,8 @@ export function ExpenseDetailPage() {
           {expense.status === 'Unpaid' && (
             <button
               type="button"
-              onClick={handleMarkPaid}
+              disabled={busy}
+              onClick={() => void handleMarkPaid()}
               className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-emerald-200/80 bg-emerald-50 px-3 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
             >
               <CheckCircleIcon className="h-3.5 w-3.5" />
@@ -177,6 +240,12 @@ export function ExpenseDetailPage() {
         </Alert>
       )}
 
+      {actionError && (
+        <Alert variant="danger" onDismiss={() => setActionError(null)} className="text-sm print:hidden">
+          {actionError}
+        </Alert>
+      )}
+
       {/* 4 Compact Uniform White KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5">
@@ -184,7 +253,7 @@ export function ExpenseDetailPage() {
           <p className="mt-1 font-heading text-base sm:text-lg xl:text-xl font-extrabold leading-tight text-rose-700 tabular-nums truncate">
             {currency} {formatMoney(expense.amount)}
           </p>
-          <p className="mt-1 text-[11px] text-ink-muted">{expense.paymentMethod}</p>
+          <p className="mt-1 text-[11px] text-ink-muted">{expense.paymentMethod || "—"}</p>
         </div>
 
         <div className="rounded-xl border border-divider bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5">
@@ -248,7 +317,7 @@ export function ExpenseDetailPage() {
                 <dt className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                   Payment Method
                 </dt>
-                <dd className="mt-1 text-sm font-medium text-ink">{expense.paymentMethod}</dd>
+                <dd className="mt-1 text-sm font-medium text-ink">{expense.paymentMethod || "—"}</dd>
               </div>
 
               <div>
@@ -404,7 +473,8 @@ export function ExpenseDetailPage() {
               </button>
               <button
                 type="button"
-                onClick={handleDelete}
+                disabled={busy}
+                onClick={() => void handleDelete()}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 transition cursor-pointer"
               >
                 <TrashIcon className="h-3.5 w-3.5" />

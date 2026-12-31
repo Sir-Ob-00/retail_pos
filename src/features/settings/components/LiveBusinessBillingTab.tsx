@@ -91,7 +91,7 @@ function labelStatus(value: string): string {
   return value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
-export function LiveBusinessBillingTab() {
+export function LiveBusinessBillingTab({ initialPlanId }: { initialPlanId?: string } = {}) {
   const auth = useContext(AuthContext)
   const token = auth?.session?.token || ''
   const businessId = auth?.session?.activeBusiness.businessId || ''
@@ -256,6 +256,25 @@ export function LiveBusinessBillingTab() {
     setQuote(null)
     setQuoteError(null)
     setChangeModalOpen(true)
+  }
+
+  // Deep link (/subscriptions/upgrade/:planId): open the change-plan dialog once on that plan.
+  // Adjusted during render (guarded by initialPlanHandled) instead of in an effect.
+  const [initialPlanHandled, setInitialPlanHandled] = useState(false)
+  if (initialPlanId && !initialPlanHandled && !loading && subscription && plans.length > 0) {
+    setInitialPlanHandled(true)
+    const target = plans.find((p) => p.id === initialPlanId || p.code === initialPlanId)
+    if (!target) {
+      setFeedback({ variant: 'info', message: 'That plan is not available. Choose another plan below.' })
+    } else {
+      setSelectedPlanId(target.id)
+      setSelectedCycle(subscription.billingCycle || 'monthly')
+      setPaymentMethod('mobile_money')
+      setPaymentReference('')
+      setQuote(null)
+      setQuoteError(null)
+      setChangeModalOpen(true)
+    }
   }
 
   const handleConfirmPlanChange = async () => {

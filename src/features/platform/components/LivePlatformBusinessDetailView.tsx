@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import { formatMinorMoney } from '../../catalogue/api/catalogueApi'
 import { startSupportSession } from '../api/platformSupportApi'
+import { BusinessEntitlementsForm } from './BusinessEntitlementsForm'
 import {
   closeBusiness,
   extendBusinessTrial,
@@ -482,6 +483,16 @@ export function LivePlatformBusinessDetailView() {
           </div>
         </form>
       </div>
+
+      <BusinessEntitlementsForm
+        businessId={biz.id}
+        limits={biz.entitlements?.limits}
+        usage={biz.usage}
+        onSaved={(message) => {
+          setNotice(message)
+          setRefreshTick((t) => t + 1)
+        }}
+      />
 
       {/* Recent Invoices */}
       <div className="rounded-xl border border-divider bg-surface overflow-hidden">

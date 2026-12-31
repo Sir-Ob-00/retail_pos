@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import {
-  formatMinorMoney,
   getCategory,
   type LiveCategoryDetail,
 } from '../api/catalogueApi'
-import { getCategoryImage } from '../lib/categoryImages'
 import { extractErrorMessage } from '../../../shared/api/httpClient'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon } from '../../../shared/ui/icons'
+import { LiveCatalogueView } from './LiveCatalogueView'
 
 export function LiveCategoryDetailView() {
   const { id } = useParams<{ id: string }>()
@@ -19,8 +18,6 @@ export function LiveCategoryDetailView() {
 
   const token = session?.token || ''
   const businessId = session?.activeBusiness.businessId || ''
-  const currency = session?.activeBusiness.currency || 'GHS'
-  const exponent = session?.activeBusiness.currencyExponent ?? 2
   const role = session?.activeBusiness.role
   const isOwner = role === 'business_owner' || role === 'platform_operator'
   const isRestricted = Boolean(session?.subscription?.restricted)
@@ -79,7 +76,7 @@ export function LiveCategoryDetailView() {
     )
   }
 
-  const coverImage = getCategoryImage(businessId, category.id)
+  const coverImage = category.imageUrl || category.thumbnailUrl || null
 
   return (
     <div className="space-y-5 pb-12">
@@ -137,51 +134,13 @@ export function LiveCategoryDetailView() {
         </Alert>
       )}
 
-      <section className="rounded-xl border border-divider bg-surface overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-divider/80 flex items-center justify-between">
-          <h2 className="font-heading text-sm font-bold text-black">
-            Active Products ({category.products?.length || 0}
-            {category.productCount > (category.products?.length || 0)
-              ? ` of ${category.productCount}`
-              : ''}
-            )
-          </h2>
-          <Link
-            to={`/catalogue?categoryId=${encodeURIComponent(category.id)}`}
-            className="text-xs font-semibold text-primary hover:underline"
-          >
-            View all in Catalogue &rarr;
-          </Link>
-        </div>
-
-        {!category.products || category.products.length === 0 ? (
-          <p className="p-6 text-center text-xs text-ink-muted">
-            No active products in this category yet.
-          </p>
-        ) : (
-          <div className="divide-y divide-divider/60">
-            {category.products.map((prod) => (
-              <div
-                key={prod.id}
-                className="px-5 py-3 flex items-center justify-between gap-3 text-xs sm:text-sm hover:bg-app/40"
-              >
-                <div className="min-w-0">
-                  <Link
-                    to={`/catalogue/${prod.id}`}
-                    className="font-semibold text-ink hover:text-primary hover:underline"
-                  >
-                    {prod.name}
-                  </Link>
-                  <p className="font-mono text-[11px] text-ink-muted">{prod.sku}</p>
-                </div>
-                <span className="font-semibold text-ink tabular-nums shrink-0">
-                  {formatMinorMoney(prod.defaultPriceMinor, currency, exponent)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      {(category.status ?? 'active') === 'active' ? (
+        <LiveCatalogueView key={category.id} fixedCategoryId={category.id} embedded />
+      ) : (
+        <Alert variant="info" className="text-sm">
+          This category is archived. Reactivate it to add or manage its products.
+        </Alert>
+      )}
     </div>
   )
 }

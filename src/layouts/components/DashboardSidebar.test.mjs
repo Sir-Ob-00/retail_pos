@@ -9,13 +9,12 @@ test('sidebar highlights only the most specific visible navigation link', async 
   const server = await createServer({ server: { middlewareMode: true, ws: false }, optimizeDeps: { noDiscovery: true }, appType: 'custom' })
   try {
     const load = (path) => server.ssrLoadModule(`/src/${path}`)
-    const [{ default: Sidebar }, { AuthContext }, { WorkspaceDataContext }] = await Promise.all([
-      load('layouts/components/DashboardSidebar.tsx'), load('features/auth/context/authContextDef.ts'), load('app/context/workspaceDataDef.ts'),
+    const [{ default: Sidebar }, { AuthContext }] = await Promise.all([
+      load('layouts/components/DashboardSidebar.tsx'), load('features/auth/context/authContextDef.ts'),
     ])
     const render = (path, mobile) => renderToStaticMarkup(h(MemoryRouter, { initialEntries: [path] },
       h(AuthContext.Provider, { value: { session: { user: { fullName: 'Admin' }, activeBusiness: { role: 'business_owner', currency: 'GHS' } } } },
-        h(WorkspaceDataContext.Provider, { value: { branches: [], planMaxShops: 3, exceptions: [] } },
-          h(Sidebar, { isMobileOpen: mobile, onCloseMobile: () => {} })))))
+        h(Sidebar, { isMobileOpen: mobile, onCloseMobile: () => {} }))))
     for (const mobile of [false, true]) {
       for (const [path, expected] of [
         ['/inventory', '/inventory'], ['/inventory/transfers', '/inventory/transfers'],
@@ -45,7 +44,9 @@ test('sidebar highlights only the most specific visible navigation link', async 
       assert.ok(ownerHtml.includes(label), `expected sidebar label ${label}`)
     }
     assert.ok(!ownerHtml.includes('/demo/roles'))
-    assert.ok(!ownerHtml.includes('/approvals'))
-    assert.ok(!ownerHtml.includes('/tills'))
+    // Owners can open Approvals, Tills and Shifts, so their links must be shown.
+    assert.ok(ownerHtml.includes('/approvals'))
+    assert.ok(ownerHtml.includes('/tills'))
+    assert.ok(ownerHtml.includes('/shifts'))
   } finally { await server.close() }
 })

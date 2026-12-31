@@ -18,6 +18,7 @@ export interface PlatformOperator {
   mfaEnabled: boolean
   lastLoginAt: string | null
   createdAt: string
+  version?: number
 }
 
 export interface ListPlatformOperatorsParams {
@@ -115,6 +116,30 @@ export async function togglePlatformOperatorStatus(
       token,
       body: { reason: reason.trim() },
     },
+  )
+  return unwrapEnvelope(response)
+}
+
+export interface UpdatePlatformOperatorPayload {
+  fullName?: string
+  phone?: string | null
+  jobTitle?: string | null
+}
+
+// PATCH /superadmin/admins/{userId}
+export async function updatePlatformOperator(
+  token: string,
+  userId: string,
+  version: number | undefined,
+  payload: UpdatePlatformOperatorPayload,
+): Promise<PlatformOperator> {
+  const body: Record<string, string | null> = {}
+  if (payload.fullName !== undefined) body.fullName = payload.fullName.trim()
+  if (payload.phone !== undefined) body.phone = payload.phone?.trim() || null
+  if (payload.jobTitle !== undefined) body.jobTitle = payload.jobTitle?.trim() || null
+  const response = await apiRequest<ApiSuccessEnvelope<PlatformOperator>>(
+    `/superadmin/admins/${encodeURIComponent(userId)}`,
+    { method: 'PATCH', token, ifMatch: version, body },
   )
   return unwrapEnvelope(response)
 }

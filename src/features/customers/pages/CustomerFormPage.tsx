@@ -1,6 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
 import { Alert } from '../../../shared/ui/Alert'
 import {
   ArrowLeftIcon,
@@ -9,55 +8,65 @@ import {
   MailIcon,
   UserIcon,
 } from '../../../shared/ui/icons'
+import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
+import { formatMoney, fromMinor } from '../../../shared/lib/money'
 import { useAuth } from '../../auth/context/useAuth'
-import { useSales } from '../../sales/context/useSales'
-import { formatMoney } from '../../sales/data/mockSales'
+import {
+  createCustomer,
+  getCustomer,
+  updateCustomer,
+  type LiveCustomer,
+} from '../api/customersApi'
 
-function normalizePhone(phone: string) {
-  return phone.replace(/[\s()-]+/g, '').toLowerCase()
+interface DuplicateMatch {
+  id: string
+  name: string
+}
+
+function duplicatesFrom(cause: unknown): DuplicateMatch[] | null {
+  if (!(cause instanceof ApiError) || cause.code !== 'CUSTOMER_DUPLICATE') return null
+  const list = (cause.details as { customers?: Array<{ id?: string; name?: string }> } | undefined)?.customers
+  return Array.isArray(list)
+    ? list.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.name || 'Customer') }))
+    : []
 }
 
 export function CustomerFormPage() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const { session } = useAuth()
-  const { customers, addCustomer, updateCustomer } = useWorkspaceData()
-  const { sales } = useSales()
-  const currency = session?.activeBusiness.currency || 'GHS'
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
+  const [existing, setExisting] = useState<LiveCustomer | null>(null)
+  const [loading, setLoading] = useState(Boolean(id))
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const existing = id ? customers.find((c) => c.id === id) : undefined
-  const isEditing = Boolean(id)
+  useEffect(() => {
+    if (!id || !token || !businessId) return
+    const controller = new AbortController()
+    void (async () => {
+      setLoading(true)
+      setLoadError(null)
+      await getCustomer(token, businessId, id, controller.signal)
+        .then((c) => setExisting(c))
+        .catch((cause) => {
+          if (!controller.signal.aborted) setLoadError(extractErrorMessage(cause, 'Customer record not found.'))
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    })()
+    return () => controller.abort()
+  }, [id, token, businessId])
 
-  const [name, setName] = useState(existing?.name || '')
-  const [phone, setPhone] = useState(existing?.phone || '')
-  const [email, setEmail] = useState(existing?.email || '')
-  const [company, setCompany] = useState(existing?.company || '')
-  const [notes, setNotes] = useState(existing?.notes || '')
-  const [error, setError] = useState<string | null>(null)
-
-  const existingStats = useMemo(() => {
-    if (!existing) return null
-    const cleanPhone = existing.phone?.replace(/\s+/g, '')
-    const matching = sales.filter((s) => {
-      if ((s.currency || 'GHS') !== currency) return false
-      if (s.customerName && s.customerName.toLowerCase() === existing.name.toLowerCase()) return true
-      if (cleanPhone && s.customerPhone && s.customerPhone.replace(/\s+/g, '') === cleanPhone) {
-        return true
-      }
-      return false
-    })
-    const totalSpent = matching.reduce(
-      (sum, s) => sum + Math.max(0, s.totalAmount - s.refundedAmount),
-      0,
-    )
-    return { orders: matching.length, totalSpent }
-  }, [existing, sales, currency])
+  if (id && loading) {
+    return <div className="py-16 text-center text-sm text-ink-muted">Loading customer…</div>
+  }
 
   // Guard invalid edit route
-  if (id && !existing) {
+  if (id && (loadError || !existing)) {
     return (
       <div className="space-y-4 pb-10">
-        <Alert variant="warning">Customer record not found.</Alert>
+        <Alert variant="warning">{loadError || 'Customer record not found.'}</Alert>
         <Link
           to="/customers"
           className="inline-flex items-center gap-1.5 h-9.5 rounded-lg bg-primary px-4 text-sm font-semibold text-on-primary hover:bg-primary-hover transition"
@@ -69,73 +78,71 @@ export function CustomerFormPage() {
     )
   }
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault()
+  return <CustomerForm key={existing?.id || 'new'} existing={existing} />
+}
+
+function CustomerForm({ existing }: { existing: LiveCustomer | null }) {
+  const navigate = useNavigate()
+  const { session } = useAuth()
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
+  const currency = session?.activeBusiness.currency || 'GHS'
+  const isEditing = Boolean(existing)
+
+  const [name, setName] = useState(existing?.name || '')
+  const [phone, setPhone] = useState(existing?.phone || '')
+  const [email, setEmail] = useState(existing?.email || '')
+  const [company, setCompany] = useState(existing?.company || '')
+  const [notes, setNotes] = useState(existing?.notes || '')
+  const [error, setError] = useState<string | null>(null)
+  const [duplicates, setDuplicates] = useState<DuplicateMatch[] | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const existingStats = existing
+    ? { orders: existing.orderCount ?? 0, totalSpent: fromMinor(existing.netSpendMinor) }
+    : null
+
+  const save = async (allowDuplicate: boolean) => {
     setError(null)
-
+    setDuplicates(null)
     const trimmedName = name.trim()
-    const trimmedPhone = phone.trim()
-    const trimmedEmail = email.trim()
-    const trimmedCompany = company.trim()
-    const trimmedNotes = notes.trim()
-
     if (!trimmedName) {
       setError('Customer name is required.')
       return
     }
-
-    // Duplicate phone / email check
-    if (trimmedPhone) {
-      const normalized = normalizePhone(trimmedPhone)
-      const duplicatePhone = customers.find(
-        (c) =>
-          c.id !== existing?.id &&
-          c.phone &&
-          normalizePhone(c.phone) === normalized,
-      )
-      if (duplicatePhone) {
-        setError(
-          `A customer with phone "${trimmedPhone}" already exists (${duplicatePhone.name}).`,
-        )
-        return
+    const payload = {
+      name: trimmedName,
+      phone: phone,
+      email: email,
+      company: company,
+      notes: notes,
+      allowDuplicate: allowDuplicate || undefined,
+    }
+    setSaving(true)
+    try {
+      if (existing) {
+        await updateCustomer(token, businessId, existing.id, existing.version, payload)
+        navigate(`/customers/${existing.id}`, { state: { notice: `Updated customer "${trimmedName}".` } })
+      } else {
+        const created = await createCustomer(token, businessId, payload)
+        navigate('/customers', { state: { notice: `Added customer "${created.name}".` } })
       }
-    }
-
-    if (trimmedEmail) {
-      const lowerEmail = trimmedEmail.toLowerCase()
-      const duplicateEmail = customers.find(
-        (c) =>
-          c.id !== existing?.id &&
-          c.email &&
-          c.email.trim().toLowerCase() === lowerEmail,
-      )
-      if (duplicateEmail) {
-        setError(
-          `A customer with email "${trimmedEmail}" already exists (${duplicateEmail.name}).`,
-        )
-        return
+    } catch (cause) {
+      const dupes = duplicatesFrom(cause)
+      if (dupes) {
+        setDuplicates(dupes)
+        setError(extractErrorMessage(cause, 'Another customer already has this phone or email.'))
+      } else {
+        setError(extractErrorMessage(cause, 'Could not save the customer.'))
       }
+    } finally {
+      setSaving(false)
     }
+  }
 
-    if (existing) {
-      updateCustomer(existing.id, {
-        name: trimmedName,
-        phone: trimmedPhone || undefined,
-        email: trimmedEmail || undefined,
-        company: trimmedCompany || undefined,
-        notes: trimmedNotes || undefined,
-      })
-      navigate('/customers', { state: { notice: `Updated customer "${trimmedName}".` } })
-    } else {
-      const created = addCustomer({
-        name: trimmedName,
-        phone: trimmedPhone || undefined,
-        email: trimmedEmail || undefined,
-        company: trimmedCompany || undefined,
-        notes: trimmedNotes || undefined,
-      })
-      navigate('/customers', { state: { notice: `Added customer "${created.name}".` } })
-    }
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    void save(false)
   }
 
   const previewName = name.trim() || 'New Customer'
@@ -169,7 +176,26 @@ export function CustomerFormPage() {
 
       {error && (
         <Alert variant="danger" onDismiss={() => setError(null)} className="text-sm">
-          {error}
+          <div className="space-y-2">
+            <p>{error}</p>
+            {duplicates && (
+              <div className="flex flex-wrap items-center gap-2">
+                {duplicates.map((d) => (
+                  <Link key={d.id} to={`/customers/${d.id}`} className="font-semibold underline">
+                    Open {d.name}
+                  </Link>
+                ))}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void save(true)}
+                  className="font-semibold underline cursor-pointer disabled:opacity-50"
+                >
+                  It's a different person — save anyway
+                </button>
+              </div>
+            )}
+          </div>
         </Alert>
       )}
 
@@ -197,7 +223,7 @@ export function CustomerFormPage() {
                 id="cust-name"
                 type="text"
                 required
-                maxLength={80}
+                maxLength={120}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Kwesi Appiah"
@@ -280,10 +306,11 @@ export function CustomerFormPage() {
             </Link>
             <button
               type="submit"
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer"
+              disabled={saving}
+              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer disabled:opacity-60"
             >
               <CheckCircleIcon className="h-4 w-4" />
-              <span>{isEditing ? 'Save Changes' : 'Add Customer'}</span>
+              <span>{saving ? 'Saving…' : isEditing ? 'Save Changes' : 'Add Customer'}</span>
             </button>
           </div>
         </form>

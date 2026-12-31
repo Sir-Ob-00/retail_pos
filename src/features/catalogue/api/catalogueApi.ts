@@ -16,6 +16,8 @@ export interface LiveCategory {
   code: string | null
   description?: string | null
   color: string | null
+  imageUrl?: string | null
+  thumbnailUrl?: string | null
   sortOrder: number
   status?: 'active' | 'archived'
   archivedAt?: string | null
@@ -78,6 +80,8 @@ export interface LiveProduct {
   id: string
   name: string
   sku: string
+  /** Item description (being added to the backend). */
+  description?: string | null
   barcode: string | null
   category: { id: string; name: string; status?: string } | null
   unit: { id: string; name: string; status?: string }
@@ -273,6 +277,35 @@ export async function reactivateCategory(
   return unwrapEnvelope(res)
 }
 
+// POST /categories/{categoryId}/image (multipart)
+export async function setCategoryImage(
+  token: string,
+  businessId: string,
+  categoryId: string,
+  file: File,
+): Promise<LiveCategory> {
+  const formData = new FormData()
+  formData.append('image', file)
+  const res = await apiRequest<ApiSuccessEnvelope<LiveCategory>>(
+    bizPath(businessId, `/categories/${encodeURIComponent(categoryId)}/image`),
+    { method: 'POST', token, body: formData },
+  )
+  return unwrapEnvelope(res)
+}
+
+// DELETE /categories/{categoryId}/image
+export async function removeCategoryImage(
+  token: string,
+  businessId: string,
+  categoryId: string,
+): Promise<LiveCategory> {
+  const res = await apiRequest<ApiSuccessEnvelope<LiveCategory>>(
+    bizPath(businessId, `/categories/${encodeURIComponent(categoryId)}/image`),
+    { method: 'DELETE', token },
+  )
+  return unwrapEnvelope(res)
+}
+
 // ── Selling Units (5) ───────────────────────────────────────────────────────
 
 export async function listUnits(
@@ -401,7 +434,9 @@ export async function listProducts(
 
 export interface ProductWritePayload {
   name: string
-  sku: string
+  /** No longer entered by users; generated on create until the backend drops the requirement. */
+  sku?: string
+  description?: string | null
   barcode?: string | null
   categoryId?: string | null
   unitId?: string
@@ -413,6 +448,15 @@ export interface ProductWritePayload {
   imageId?: string | null
 }
 
+/** Unique-enough SKU (letters, digits, -) for products created without one. */
+function generateSku(): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+      : Math.random().toString(36).slice(2, 10)
+  return `P-${Date.now().toString(36)}-${rand}`.toUpperCase()
+}
+
 export async function createProduct(
   token: string,
   businessId: string,
@@ -420,9 +464,11 @@ export async function createProduct(
 ): Promise<LiveProduct> {
   const body: Record<string, unknown> = {
     name: payload.name.trim(),
-    sku: payload.sku.trim(),
+    // TEMPORARY: the backend still requires a SKU. Remove once it no longer does.
+    sku: payload.sku?.trim() || generateSku(),
     defaultPriceMinor: Math.trunc(payload.defaultPriceMinor),
   }
+  if (payload.description?.trim()) body.description = payload.description.trim()
   if (payload.barcode !== undefined) body.barcode = nullableTrim(payload.barcode) ?? null
   if (payload.categoryId !== undefined) body.categoryId = nullableTrim(payload.categoryId) ?? null
   if (payload.unitId?.trim()) body.unitId = payload.unitId.trim()
@@ -468,6 +514,7 @@ export async function updateProduct(
   const body: Record<string, unknown> = {}
   if (payload.name !== undefined) body.name = payload.name.trim()
   if (payload.sku !== undefined) body.sku = payload.sku.trim()
+  if (payload.description !== undefined) body.description = nullableTrim(payload.description) ?? null
   if (payload.barcode !== undefined) body.barcode = nullableTrim(payload.barcode) ?? null
   if (payload.categoryId !== undefined) body.categoryId = nullableTrim(payload.categoryId) ?? null
   if (payload.unitId !== undefined && payload.unitId.trim()) body.unitId = payload.unitId.trim()

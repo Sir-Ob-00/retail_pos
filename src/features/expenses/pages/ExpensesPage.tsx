@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
-import type {
-  ExpenseCategory,
-  ExpenseRecord,
-  ExpenseStatus,
-} from '../../../app/context/workspaceDataDef'
+import { extractErrorMessage } from '../../../shared/api/httpClient'
+import { useAllPages } from '../../../shared/hooks/useAllPages'
+import { formatMoney } from '../../../shared/lib/money'
 import { downloadCsvFile } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
 import { TablePagination } from '../../../shared/ui/TablePagination'
@@ -23,12 +20,18 @@ import {
 } from '../../../shared/ui/icons'
 import { useAuth } from '../../auth/context/useAuth'
 import { can } from '../../auth/lib/permissions'
-import { formatMoney } from '../../sales/data/mockSales'
+import { deleteExpense, listExpenses, markExpensePaid } from '../api/expensesApi'
 import {
   EXPENSE_CATEGORIES,
   EXPENSE_PAYMENT_METHODS,
+  METHOD_KEY,
   expenseStatusPill,
   formatExpenseDate,
+  toExpenseRecord,
+  type ExpenseCategory,
+  type ExpensePaymentMethodLabel,
+  type ExpenseRecord,
+  type ExpenseStatus,
 } from '../lib/expenseHelpers'
 
 type ExpenseSortBy = 'date_desc' | 'amount_desc' | 'amount_asc' | 'title_asc'
@@ -64,7 +67,21 @@ export function ExpensesPage() {
   const navNotice = (location.state as { notice?: string } | null)?.notice || null
 
   const { session } = useAuth()
-  const { expenses, branches: wsBranches = [], markExpensePaid, deleteExpense } = useWorkspaceData()
+  const token = session?.token || ''
+  const businessId = session?.activeBusiness.businessId || ''
+  const {
+    items: liveExpenses,
+    loading,
+    error: loadError,
+    truncated,
+    reload,
+  } = useAllPages(
+    token && businessId ? `${businessId}:expenses` : null,
+    (cursor, signal) => listExpenses(token, businessId, { cursor, limit: 100, signal }),
+    'Unable to load expenses.',
+  )
+  const expenses = useMemo(() => liveExpenses.map(toExpenseRecord), [liveExpenses])
+  const [busyId, setBusyId] = useState<string | null>(null)
   const currency = session?.activeBusiness.currency || 'GHS'
   const role = session?.activeBusiness.role
   const canExport = can(role, 'export')
@@ -72,7 +89,7 @@ export function ExpensesPage() {
   const [viewMode, setViewMode] = useState<ExpenseViewMode>('cards')
   const [branchFilter, setBranchFilter] = useState('all')
   const [categoryFilter, setCategoryFilter] = useState<'All' | ExpenseCategory>('All')
-  const [paymentFilter, setPaymentFilter] = useState<'All' | ExpenseRecord['paymentMethod']>('All')
+  const [paymentFilter, setPaymentFilter] = useState<'All' | ExpensePaymentMethodLabel>('All')
   const [statusFilter, setStatusFilter] = useState<'All' | ExpenseStatus>('All')
   const [sortBy, setSortBy] = useState<ExpenseSortBy>('date_desc')
   const [searchQuery, setSearchQuery] = useState('')
@@ -97,8 +114,7 @@ export function ExpensesPage() {
   const sessionBranches = session?.activeBusiness.branches
   const shopOptions = useMemo(() => {
     const map = new Map<string, string>()
-    const sourceBranches = wsBranches.length > 0 ? wsBranches : sessionBranches || []
-    for (const b of sourceBranches) {
+    for (const b of sessionBranches || []) {
       map.set(b.id, b.name)
     }
     for (const exp of expenses) {
@@ -107,7 +123,7 @@ export function ExpensesPage() {
       }
     }
     return [...map.entries()].map(([id, name]) => ({ id, name }))
-  }, [wsBranches, sessionBranches, expenses])
+  }, [sessionBranches, expenses])
 
   // Apply non-status filters first so KPI cards always show accurate status breakdown
   const scopeFiltered = useMemo(() => {
@@ -231,14 +247,34 @@ export function ExpensesPage() {
     })
   }
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return
-    const result = deleteExpense(deleteTarget.id)
-    setFeedback({
-      variant: result.ok ? 'success' : 'danger',
-      message: result.message,
-    })
-    setDeleteTarget(null)
+    setBusyId(deleteTarget.id)
+    try {
+      await deleteExpense(token, businessId, deleteTarget.id)
+      setFeedback({ variant: 'success', message: `Deleted expense "${deleteTarget.title}".` })
+      reload()
+    } catch (cause) {
+      setFeedback({ variant: 'danger', message: extractErrorMessage(cause, 'Could not delete the expense.') })
+    } finally {
+      setBusyId(null)
+      setDeleteTarget(null)
+    }
+  }
+
+  const handleMarkPaid = async (exp: ExpenseRecord) => {
+    setBusyId(exp.id)
+    try {
+      await markExpensePaid(token, businessId, exp.id, {
+        paymentMethod: exp.paymentMethod ? METHOD_KEY[exp.paymentMethod] : undefined,
+      })
+      setFeedback({ variant: 'success', message: `Marked "${exp.title}" as Paid.` })
+      reload()
+    } catch (cause) {
+      setFeedback({ variant: 'danger', message: extractErrorMessage(cause, 'Could not mark the expense paid.') })
+    } finally {
+      setBusyId(null)
+    }
   }
 
   const renderActions = (exp: ExpenseRecord) => (
@@ -255,10 +291,8 @@ export function ExpensesPage() {
       {exp.status === 'Unpaid' && (
         <button
           type="button"
-          onClick={() => {
-            markExpensePaid(exp.id)
-            setFeedback({ variant: 'success', message: `Marked "${exp.title}" as Paid.` })
-          }}
+          disabled={busyId === exp.id}
+          onClick={() => void handleMarkPaid(exp)}
           title={`Mark "${exp.title}" as Paid`}
           aria-label={`Mark ${exp.title} as paid`}
           className="inline-flex h-7.5 w-7.5 items-center justify-center rounded-lg border border-emerald-200/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer"
@@ -322,6 +356,21 @@ export function ExpensesPage() {
           </Link>
         </div>
       </div>
+
+      {loadError && (
+        <Alert variant="danger" className="text-sm">
+          <span>{loadError}</span>{' '}
+          <button type="button" onClick={reload} className="font-semibold underline cursor-pointer">
+            Retry
+          </button>
+        </Alert>
+      )}
+
+      {truncated && (
+        <Alert variant="warning" className="text-sm">
+          Showing the first {expenses.length} expenses.
+        </Alert>
+      )}
 
       {feedback && (
         <Alert variant={feedback.variant} onDismiss={() => setFeedback(null)} className="text-sm">
@@ -491,7 +540,7 @@ export function ExpensesPage() {
               aria-label="Filter expenses by payment method"
               value={paymentFilter}
               onChange={(e) => {
-                setPaymentFilter(e.target.value as 'All' | ExpenseRecord['paymentMethod'])
+                setPaymentFilter(e.target.value as 'All' | ExpensePaymentMethodLabel)
                 setCurrentPage(1)
               }}
               className="h-8.5 rounded-lg border border-divider bg-surface px-2.5 text-xs font-medium text-ink focus:border-primary focus:outline-none cursor-pointer"
@@ -580,7 +629,7 @@ export function ExpensesPage() {
               <ReceiptIcon className="h-5 w-5" />
             </div>
             <p className="mt-3 font-heading text-sm font-bold text-ink">
-              {expenses.length === 0 ? 'No expenses recorded yet' : 'No matching expenses'}
+              {loading ? 'Loading expenses…' : expenses.length === 0 ? 'No expenses recorded yet' : 'No matching expenses'}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
               {expenses.length === 0
@@ -646,7 +695,7 @@ export function ExpensesPage() {
                     {currency} {formatMoney(exp.amount)}
                   </span>
                   <span className="text-[11px] font-medium text-ink-muted shrink-0">
-                    {exp.paymentMethod}
+                    {exp.paymentMethod || '—'}
                   </span>
                 </div>
 
@@ -689,7 +738,7 @@ export function ExpensesPage() {
                     <td className="px-3 py-3 whitespace-nowrap">
                       <div className="text-ink font-medium">{exp.branchName}</div>
                       <div className="text-[11px] text-ink-muted">
-                        {formatExpenseDate(exp.date)} · {exp.paymentMethod}
+                        {formatExpenseDate(exp.date)} · {exp.paymentMethod || '—'}
                       </div>
                     </td>
                     <td className="px-3 py-3 text-right font-bold text-ink tabular-nums whitespace-nowrap">
@@ -775,7 +824,8 @@ export function ExpensesPage() {
               </button>
               <button
                 type="button"
-                onClick={handleConfirmDelete}
+                disabled={busyId !== null}
+                onClick={() => void handleConfirmDelete()}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700 transition cursor-pointer"
               >
                 <TrashIcon className="h-3.5 w-3.5" />

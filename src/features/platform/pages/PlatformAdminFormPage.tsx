@@ -1,8 +1,10 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import {
   createPlatformOperator,
+  listPlatformOperators,
+  updatePlatformOperator,
   type PlatformOperator,
 } from '../api/platformOperatorsApi'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
@@ -47,8 +49,185 @@ function checkPasswordPolicy(value: string) {
   }
 }
 
+/** Loads the operator (from router state, or by paging the list since there is no GET by id). */
+function PlatformOperatorEdit({ id }: { id: string }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { session } = useAuth()
+  const token = session?.token || ''
+  const passed = (location.state as { operator?: PlatformOperator } | null)?.operator
+  const [operator, setOperator] = useState<PlatformOperator | null>(passed?.id === id ? passed : null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (operator || !token) return
+    const controller = new AbortController()
+    ;(async () => {
+      try {
+        let cursor: string | null = null
+        for (let page = 0; page < 20; page += 1) {
+          const result = await listPlatformOperators(token, { cursor, limit: 100, signal: controller.signal })
+          const found = result.operators.find((op) => op.id === id)
+          if (found) {
+            setOperator(found)
+            return
+          }
+          if (!result.hasMore || !result.nextCursor) break
+          cursor = result.nextCursor
+        }
+        setLoadError('Platform operator not found.')
+      } catch (err) {
+        if (!controller.signal.aborted) setLoadError(extractErrorMessage(err, 'Could not load the operator.'))
+      }
+    })()
+    return () => controller.abort()
+  }, [id, operator, token])
+
+  if (loadError) {
+    return (
+      <div className="space-y-4 pb-8 max-w-xl">
+        <Alert variant="danger">{loadError}</Alert>
+        <Link to="/platform/users" className="text-sm font-semibold text-primary hover:underline">
+          Back to Platform Operators
+        </Link>
+      </div>
+    )
+  }
+  if (!operator) return <div className="py-16 text-center text-sm text-ink-muted">Loading operator…</div>
+
+  return (
+    <PlatformOperatorEditForm
+      key={operator.id}
+      operator={operator}
+      onSaved={(updated) =>
+        navigate('/platform/users', { state: { notice: `Updated platform operator ${updated.fullName}.` } })
+      }
+    />
+  )
+}
+
+function PlatformOperatorEditForm({
+  operator,
+  onSaved,
+}: {
+  operator: PlatformOperator
+  onSaved: (operator: PlatformOperator) => void
+}) {
+  const { session } = useAuth()
+  const [fullName, setFullName] = useState(operator.fullName)
+  const [phone, setPhone] = useState(operator.phone || '')
+  const [jobTitle, setJobTitle] = useState(operator.jobTitle || '')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!fullName.trim() || fullName.trim().length > 120) {
+      setError('Full name must be between 1 and 120 characters.')
+      return
+    }
+    if (jobTitle.trim().length > 80) {
+      setError('Job title must be 80 characters or fewer.')
+      return
+    }
+    const token = session?.token
+    if (!token) {
+      setError('Your session expired. Please sign in again.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const updated = await updatePlatformOperator(token, operator.id, operator.version, {
+        fullName,
+        phone,
+        jobTitle,
+      })
+      onSaved(updated)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 412) {
+        setError('This operator was changed by someone else. Go back and open it again.')
+      } else {
+        setError(extractErrorMessage(err, 'Could not update the operator.'))
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const inputClass =
+    'h-10 w-full rounded-lg border border-divider bg-surface px-3 text-sm text-ink focus:border-primary focus:outline-none'
+
+  return (
+    <div className="max-w-xl space-y-5 pb-12">
+      <Link
+        to="/platform/users"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted hover:text-ink"
+      >
+        <ArrowLeftIcon className="h-4 w-4" />
+        <span>Back to Platform Operators</span>
+      </Link>
+      <form onSubmit={handleSubmit} className="rounded-2xl border border-divider bg-surface p-5 sm:p-6 space-y-4">
+        <div>
+          <h1 className="font-heading text-lg font-bold text-ink">Edit {operator.fullName}</h1>
+          <p className="text-xs text-ink-muted mt-1">{operator.email} · the email cannot be changed here.</p>
+        </div>
+        {error && (
+          <Alert variant="danger" className="text-sm">
+            {error}
+          </Alert>
+        )}
+        <div className="space-y-1.5">
+          <label htmlFor="edit-op-name" className="text-xs font-semibold text-ink">
+            Full Name *
+          </label>
+          <input
+            id="edit-op-name"
+            value={fullName}
+            maxLength={120}
+            onChange={(e) => setFullName(e.target.value)}
+            className={inputClass}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="edit-op-phone" className="text-xs font-semibold text-ink">
+            Phone
+          </label>
+          <input id="edit-op-phone" value={phone} onChange={(e) => setPhone(e.target.value)} className={inputClass} />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="edit-op-title" className="text-xs font-semibold text-ink">
+            Job Title
+          </label>
+          <input
+            id="edit-op-title"
+            value={jobTitle}
+            maxLength={80}
+            onChange={(e) => setJobTitle(e.target.value)}
+            className={inputClass}
+          />
+        </div>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex h-9.5 items-center justify-center rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition cursor-pointer disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 export function PlatformAdminFormPage() {
   const { id } = useParams<{ id: string }>()
+  if (id) return <PlatformOperatorEdit id={id} />
+  return <PlatformAdminCreateForm />
+}
+
+function PlatformAdminCreateForm() {
   const { session } = useAuth()
 
   const [fullName, setFullName] = useState('')
@@ -65,26 +244,6 @@ export function PlatformAdminFormPage() {
     operator: PlatformOperator
     temporaryPassword: string
   } | null>(null)
-
-  // Backend does not expose PATCH /superadmin/admins/:id — operators edit their own profile via PATCH /me.
-  if (id) {
-    return (
-      <div className="space-y-4 pb-8 max-w-xl">
-        <Alert variant="info">
-          Platform operators update their own name, phone, and job title from their Account Profile
-          page. You can suspend or restore operator access directly from the Platform Operators
-          table.
-        </Alert>
-        <Link
-          to="/platform/users"
-          className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition"
-        >
-          <ArrowLeftIcon className="h-4 w-4" />
-          <span>Back to Platform Operators</span>
-        </Link>
-      </div>
-    )
-  }
 
   const policy = checkPasswordPolicy(password)
   const isPasswordValid =

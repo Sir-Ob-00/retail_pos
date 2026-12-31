@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useWorkspaceData } from '../../../app/context/useWorkspaceData'
+import { useAuth } from '../../auth/context/useAuth'
+import { listSuperAdminBusinesses } from '../api/platformBusinessesApi'
 import { Alert } from '../../../shared/ui/Alert'
 import { ArrowLeftIcon, CheckCircleIcon } from '../../../shared/ui/icons'
 
@@ -14,10 +16,27 @@ const AVAILABLE_SCOPES = [
 ]
 
 export function NewApiKeyPage() {
-  const { platformBusinesses, createApiKey } = useWorkspaceData()
+  // API keys have no backend endpoint yet (kept locally); the company list is live.
+  const { createApiKey } = useWorkspaceData()
+  const { session } = useAuth()
+  const [platformBusinesses, setPlatformBusinesses] = useState<{ id: string; name: string }[]>([])
 
   const [name, setName] = useState('')
-  const [businessId, setBusinessId] = useState(platformBusinesses[0]?.id || '')
+  const [businessId, setBusinessId] = useState('')
+
+  useEffect(() => {
+    const token = session?.token
+    if (!token) return
+    const controller = new AbortController()
+    listSuperAdminBusinesses(token, { status: 'active', limit: 100, signal: controller.signal })
+      .then((res) => {
+        const list = res.businesses.map((b) => ({ id: b.id, name: b.name }))
+        setPlatformBusinesses(list)
+        setBusinessId((current) => current || list[0]?.id || '')
+      })
+      .catch(() => setPlatformBusinesses([]))
+    return () => controller.abort()
+  }, [session?.token])
   const [rateLimit, setRateLimit] = useState('120')
   const [scopes, setScopes] = useState<string[]>(['read:sales', 'read:inventory'])
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null)
@@ -38,6 +57,7 @@ export function NewApiKeyPage() {
     const { fullSecret } = createApiKey({
       name,
       businessId,
+      businessName: platformBusinesses.find((b) => b.id === businessId)?.name || '',
       scopes,
       rateLimitPerMin: Number(rateLimit) || 120,
     })

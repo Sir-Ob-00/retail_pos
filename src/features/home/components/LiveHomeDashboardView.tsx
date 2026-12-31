@@ -25,6 +25,7 @@ import {
   UsersIcon,
 } from '../../../shared/ui/icons'
 import { AuthContext } from '../../auth/context/authContextDef'
+import { DashboardActivityTable } from './DashboardActivityTable'
 import {
   formatMinorCurrency,
   getBusinessBranchPerformance,
@@ -656,6 +657,15 @@ export function LiveHomeDashboardView() {
           )}
         </div>
       </div>
+
+      {(activeBusiness?.role === 'business_owner' || activeBusiness?.role === 'branch_manager') && (
+        <DashboardActivityTable
+          token={token}
+          businessId={businessId}
+          branchId={branchId === 'all' ? undefined : branchId}
+          currency={currency}
+        />
+      )}
     </div>
   )
 }

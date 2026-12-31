@@ -324,3 +324,56 @@ export async function getBusinessCustomerInsights(
   )
   return unwrapEnvelope(res)
 }
+
+/* ------------------------------------------------------------------ */
+/* GET /businesses/{businessId}/dashboard/activity                     */
+/* ------------------------------------------------------------------ */
+
+export type DashboardActivityTab = 'sales' | 'low_stock' | 'movements' | 'shifts' | 'customers'
+
+/**
+ * Each tab returns items shaped like its own list endpoint:
+ * sales → GET /sales, low_stock → /inventory/balances, movements → /inventory/movements,
+ * shifts → /shifts, customers → /customers.
+ */
+export type DashboardActivityItem = Record<string, unknown> & { id: string }
+
+export interface DashboardActivityPage {
+  items: DashboardActivityItem[]
+  nextCursor: string | null
+  hasMore: boolean
+}
+
+export async function getBusinessDashboardActivity(
+  token: string,
+  businessId: string,
+  params: {
+    tab?: DashboardActivityTab
+    branchId?: string
+    search?: string
+    cursor?: string | null
+    limit?: number
+    signal?: AbortSignal
+  } = {},
+): Promise<DashboardActivityPage> {
+  const query = new URLSearchParams()
+  if (params.tab) query.set('tab', params.tab)
+  if (params.branchId?.trim()) query.set('branchId', params.branchId.trim())
+  if (params.search?.trim()) query.set('search', params.search.trim())
+  if (params.cursor) query.set('cursor', params.cursor)
+  if (typeof params.limit === 'number') query.set('limit', String(Math.min(100, Math.max(1, params.limit))))
+  const qs = query.toString()
+  const res = await apiRequest<{
+    data: DashboardActivityItem[]
+    meta?: { nextCursor?: string | null; hasMore?: boolean }
+  }>(`/businesses/${encodeURIComponent(businessId)}/dashboard/activity${qs ? `?${qs}` : ''}`, {
+    method: 'GET',
+    token,
+    signal: params.signal,
+  })
+  return {
+    items: Array.isArray(res?.data) ? res.data : [],
+    nextCursor: res?.meta?.nextCursor ?? null,
+    hasMore: Boolean(res?.meta?.hasMore),
+  }
+}
