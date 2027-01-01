@@ -242,8 +242,8 @@ export function LiveProductFormView() {
     if (!name.trim() || name.trim().length > 160) {
       nextFieldErrors.name = 'Product name must be 1–160 characters.'
     }
-    if (description.trim().length > 1000) {
-      nextFieldErrors.description = 'Description must be 1,000 characters or fewer.'
+    if (description.trim().length > 500) {
+      nextFieldErrors.description = 'Description must be 500 characters or fewer.'
     }
     const defaultPriceMinor = toMinorUnits(defaultPrice, exponent)
     if (defaultPriceMinor === null || defaultPriceMinor > 1000000000) {
@@ -283,8 +283,7 @@ export function LiveProductFormView() {
         }
         const updated = await updateProduct(token, businessId, id, version, {
           name,
-          // Sent only when changed, so edits keep working before the backend accepts it.
-          description: description.trim() !== (existing?.description || '').trim() ? description : undefined,
+          description: description.trim() || null,
           barcode: barcode.trim() || null,
           categoryId: categoryId || null,
           unitId: unitId || undefined,
@@ -480,12 +479,12 @@ export function LiveProductFormView() {
                 <label htmlFor="prod-description" className="text-xs font-semibold text-ink">
                   Description <span className="font-normal text-ink-muted">(optional)</span>
                 </label>
-                <span className="text-[11px] text-ink-muted tabular-nums">{description.length}/1000</span>
+                <span className="text-[11px] text-ink-muted tabular-nums">{description.length}/500</span>
               </div>
               <textarea
                 id="prod-description"
                 rows={3}
-                maxLength={1000}
+                maxLength={500}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="e.g. Instant noodles, chicken flavour, 70g pack"
