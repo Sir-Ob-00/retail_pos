@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
 import {
   formatMinorMoney,
@@ -84,6 +85,8 @@ export function LiveShiftsView() {
   const [openTillId, setOpenTillId] = useState('')
   const [openingFloat, setOpeningFloat] = useState('0.00')
   const [currentShiftOnTill, setCurrentShiftOnTill] = useState<LiveShift | null>(null)
+  // The backend allows one open shift per person: any open shift of yours blocks a new one.
+  const [myOpenShift, setMyOpenShift] = useState<LiveShift | null>(null)
   const [openIdemKey, setOpenIdemKey] = useState(() => generatePosIdempotencyKey('shift-open'))
   const [openBusy, setOpenBusy] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -160,6 +163,23 @@ export function LiveShiftsView() {
     return () => controller.abort()
   }, [openModal, token, businessId, openBranchId])
 
+  // Find your own open shift (any branch or till) when the modal opens.
+  useEffect(() => {
+    const userId = session?.user.id
+    if (!openModal || !token || !businessId || !userId) return
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const res = await listShifts(token, businessId, { status: 'open', limit: 100, signal: controller.signal })
+        if (controller.signal.aborted) return
+        setMyOpenShift(res.shifts.find((sh) => sh.cashier.userId === userId) ?? null)
+      } catch {
+        if (!controller.signal.aborted) setMyOpenShift(null)
+      }
+    })()
+    return () => controller.abort()
+  }, [openModal, token, businessId, session?.user.id])
+
   // Check GET /shifts/current when till is selected in open modal
   useEffect(() => {
     if (!openModal || !token || !businessId || !openBranchId || !openTillId) return
@@ -203,6 +223,8 @@ export function LiveShiftsView() {
       setLoadingMore(false)
     }
   }
+
+  const blockingShift = myOpenShift ?? currentShiftOnTill
 
   const handleOpenShiftSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -616,10 +638,33 @@ export function LiveShiftsView() {
             </div>
 
             {openError && <Alert variant="danger">{openError}</Alert>}
-            {currentShiftOnTill && (
-              <Alert variant="info">
-                You already have an open shift on {currentShiftOnTill.till.name} (opened{' '}
-                {formatDateTime(currentShiftOnTill.openedAt)}).
+            {blockingShift && (
+              <Alert variant="warning">
+                <div className="space-y-2">
+                  <p>
+                    You already have an open shift on <strong>{blockingShift.till.name}</strong> at{' '}
+                    {blockingShift.branch.name} (opened {formatDateTime(blockingShift.openedAt)}). You can only
+                    have one open shift at a time, so close it before opening a new one.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenModal(false)
+                        void openShiftDetail(blockingShift.id)
+                      }}
+                      className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary cursor-pointer"
+                    >
+                      Close that shift
+                    </button>
+                    <Link
+                      to="/pos"
+                      className="inline-flex h-8 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app"
+                    >
+                      Keep selling on POS
+                    </Link>
+                  </div>
+                </div>
               </Alert>
             )}
 
@@ -692,7 +737,7 @@ export function LiveShiftsView() {
               </button>
               <button
                 type="submit"
-                disabled={openBusy || Boolean(currentShiftOnTill)}
+                disabled={openBusy || Boolean(blockingShift)}
                 className="h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary disabled:opacity-50 cursor-pointer"
               >
                 {openBusy ? 'Opening...' : 'Open Shift'}
