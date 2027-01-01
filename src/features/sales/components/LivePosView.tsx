@@ -632,8 +632,18 @@ export function LivePosView() {
               Loading products...
             </div>
           ) : products.length === 0 ? (
-            <div className="rounded-xl border border-divider bg-surface p-10 text-center text-sm text-ink-muted">
-              No active products match your search.
+            <div className="rounded-xl border border-divider bg-surface p-10 text-center">
+              {debouncedSearch ? (
+                <p className="text-sm text-ink-muted">No products at this branch match “{debouncedSearch}”.</p>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-ink">No products</p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {branches.find((b) => b.id === branchId)?.name || 'This branch'} has no products in stock yet. Add
+                    opening stock to a product for this branch to sell it here.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
