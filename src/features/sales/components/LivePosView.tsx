@@ -80,6 +80,24 @@ function printReceiptHtml(receipt: LiveSaleReceipt) {
   )
 }
 
+type ProductStockStatus =
+  | { sellable: true; maxQty: number }
+  | { sellable: false; label: string; hint: string }
+
+/** Whether a product can go in the basket at this branch, and how many. */
+function productStockStatus(prod: LiveProduct, branchId: string): ProductStockStatus {
+  const row = prod.branches?.find((b) => b.branchId === branchId)
+  if (row?.available === false) {
+    return { sellable: false, label: 'Not sold here', hint: 'This product is not sold at this branch.' }
+  }
+  if (!prod.trackStock) return { sellable: true, maxQty: Number.POSITIVE_INFINITY }
+  const onHand = row?.onHand ?? 0
+  if (row?.initialized === false || row?.stockState === 'uninitialized' || onHand <= 0) {
+    return { sellable: false, label: 'Out of stock', hint: 'Out of stock at this branch.' }
+  }
+  return { sellable: true, maxQty: onHand }
+}
+
 export function LivePosView() {
   const { session } = useAuth()
   const token = session?.token || ''
@@ -543,15 +561,28 @@ export function LivePosView() {
               {products.map((prod) => {
                 const branchRow = prod.branches?.find((b) => b.branchId === branchId)
                 const displayPrice = branchRow?.priceMinor ?? prod.defaultPriceMinor
+                const stock = productStockStatus(prod, branchId)
+                const unavailable = !stock.sellable
                 return (
                   <button
                     key={prod.id}
                     type="button"
-                    disabled={restricted || !tillId || Boolean(busy)}
+                    disabled={unavailable || restricted || !tillId || Boolean(busy)}
+                    aria-disabled={unavailable || undefined}
+                    title={unavailable ? stock.hint : undefined}
                     onClick={() => handleAddProduct(prod.id)}
-                    className="flex flex-col overflow-hidden rounded-xl border border-divider bg-surface text-left hover:border-primary hover:shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                    className={`relative flex flex-col overflow-hidden rounded-xl border bg-surface text-left transition-all ${
+                      unavailable
+                        ? 'border-divider cursor-not-allowed'
+                        : 'border-divider hover:border-primary hover:shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                    }`}
                   >
-                    <div className="aspect-[4/3] w-full shrink-0 border-b border-divider bg-app">
+                    {unavailable && (
+                      <span className="absolute left-2 top-2 z-10 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm">
+                        {stock.label}
+                      </span>
+                    )}
+                    <div className={`relative aspect-[4/3] w-full shrink-0 border-b border-divider bg-app ${unavailable ? 'opacity-50 grayscale' : ''}`}>
                       {prod.image?.thumbnailUrl || prod.image?.url ? (
                         <img
                           src={prod.image.thumbnailUrl || prod.image.url}
@@ -565,7 +596,7 @@ export function LivePosView() {
                         </div>
                       )}
                     </div>
-                    <div className="flex flex-1 flex-col justify-between p-3">
+                    <div className={`relative flex flex-1 flex-col justify-between p-3 ${unavailable ? 'opacity-60' : ''}`}>
                     <div>
                       <div className="font-semibold text-sm text-ink line-clamp-1">
                         {prod.name}
@@ -578,10 +609,16 @@ export function LivePosView() {
                       <span className="text-sm font-bold tabular-nums text-primary">
                         {formatMinorMoney(displayPrice, currency, currencyExponent)}
                       </span>
-                      {typeof branchRow?.onHand === 'number' && (
-                        <span className="text-[11px] font-medium text-ink-muted">
-                          Stock: {branchRow.onHand}
+                      {unavailable ? (
+                        <span className="text-[11px] font-semibold text-rose-700">
+                          {typeof branchRow?.onHand === 'number' ? `Stock: ${branchRow.onHand}` : stock.label}
                         </span>
+                      ) : (
+                        typeof branchRow?.onHand === 'number' && (
+                          <span className="text-[11px] font-medium text-ink-muted">
+                            Stock: {branchRow.onHand}
+                          </span>
+                        )
                       )}
                     </div>
                     </div>
