@@ -31,7 +31,7 @@ export interface LiveCategory {
 export interface LiveCategoryProductItem {
   id: string
   name: string
-  sku: string
+  sku: string | null
   defaultPriceMinor: number
   status: string
 }
@@ -79,8 +79,8 @@ export interface LiveProductBranchRow {
 export interface LiveProduct {
   id: string
   name: string
-  sku: string
-  /** Item description (being added to the backend). */
+  sku: string | null
+  /** Optional, up to 500 characters. */
   description?: string | null
   barcode: string | null
   category: { id: string; name: string; status?: string } | null
@@ -434,8 +434,8 @@ export async function listProducts(
 
 export interface ProductWritePayload {
   name: string
-  /** No longer entered by users; generated on create until the backend drops the requirement. */
-  sku?: string
+  /** Optional (null = none). */
+  sku?: string | null
   description?: string | null
   barcode?: string | null
   categoryId?: string | null
@@ -448,15 +448,6 @@ export interface ProductWritePayload {
   imageId?: string | null
 }
 
-/** Unique-enough SKU (letters, digits, -) for products created without one. */
-function generateSku(): string {
-  const rand =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID().replace(/-/g, '').slice(0, 8)
-      : Math.random().toString(36).slice(2, 10)
-  return `P-${Date.now().toString(36)}-${rand}`.toUpperCase()
-}
-
 export async function createProduct(
   token: string,
   businessId: string,
@@ -464,10 +455,9 @@ export async function createProduct(
 ): Promise<LiveProduct> {
   const body: Record<string, unknown> = {
     name: payload.name.trim(),
-    // TEMPORARY: the backend still requires a SKU. Remove once it no longer does.
-    sku: payload.sku?.trim() || generateSku(),
     defaultPriceMinor: Math.trunc(payload.defaultPriceMinor),
   }
+  if (payload.sku?.trim()) body.sku = payload.sku.trim()
   if (payload.description?.trim()) body.description = payload.description.trim()
   if (payload.barcode !== undefined) body.barcode = nullableTrim(payload.barcode) ?? null
   if (payload.categoryId !== undefined) body.categoryId = nullableTrim(payload.categoryId) ?? null
@@ -513,7 +503,7 @@ export async function updateProduct(
 ): Promise<LiveProduct> {
   const body: Record<string, unknown> = {}
   if (payload.name !== undefined) body.name = payload.name.trim()
-  if (payload.sku !== undefined) body.sku = payload.sku.trim()
+  if (payload.sku !== undefined) body.sku = nullableTrim(payload.sku) ?? null
   if (payload.description !== undefined) body.description = nullableTrim(payload.description) ?? null
   if (payload.barcode !== undefined) body.barcode = nullableTrim(payload.barcode) ?? null
   if (payload.categoryId !== undefined) body.categoryId = nullableTrim(payload.categoryId) ?? null

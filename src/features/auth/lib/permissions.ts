@@ -95,8 +95,6 @@ const routeCapabilities: Record<string, Capability | 'all' | 'stock.read'> = {
   '/platform/announcements/new': 'business.admin',
   '/platform/notifications': 'business.admin',
   '/platform/support': 'business.admin',
-  '/platform/integrations': 'business.admin',
-  '/platform/integrations/keys/new': 'business.admin',
   '/platform/security': 'business.admin',
   '/platform/system': 'business.admin',
   '/platform/coupons/new': 'business.admin',

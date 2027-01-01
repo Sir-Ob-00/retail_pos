@@ -269,7 +269,7 @@ export function LiveDeliveryDetailView() {
       .map(
         (l) => `
         <tr>
-          <td><strong>${escapeHtml(l.productName)}</strong><br/><span class="muted">${escapeHtml(l.sku)}</span></td>
+          <td><strong>${escapeHtml(l.productName)}</strong><br/><span class="muted">${escapeHtml(l.sku ?? '')}</span></td>
           <td class="right">+${l.quantity} ${escapeHtml(l.unitName || 'Each')}</td>
           <td class="right">${escapeHtml(formatMinorMoney(l.unitCostMinor, currency, currencyExponent))}</td>
           <td class="right bold">${escapeHtml(formatMinorMoney(l.lineTotalMinor, currency, currencyExponent))}</td>
@@ -518,7 +518,7 @@ export function LiveDeliveryDetailView() {
                   <option value="">Select product...</option>
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku})
+                      {p.name}{p.sku ? ` (${p.sku})` : ''}
                     </option>
                   ))}
                   {!products.some((p) => p.id === ln.productId) && ln.productId && (
@@ -674,7 +674,7 @@ export function LiveDeliveryDetailView() {
                       <td className="px-4 py-3">
                         <div className="font-medium text-ink">{ln.productName}</div>
                         <div className="text-xs text-ink-muted">
-                          {ln.sku} · {ln.unitName}
+                          {ln.sku ? `${ln.sku} · ` : ''}{ln.unitName}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right font-semibold tabular-nums text-emerald-700">

@@ -694,7 +694,7 @@ export function LiveInventoryView() {
                         <td className="px-4 py-3">
                           <div className="font-medium text-ink">{row.product.name}</div>
                           <div className="text-xs text-ink-muted">
-                            {row.product.sku} · {row.product.unitName}
+                            {row.product.sku ? `${row.product.sku} · ` : ''}{row.product.unitName}
                             {row.product.status === 'retired' ? ' · Retired' : ''}
                           </div>
                         </td>
@@ -807,7 +807,7 @@ export function LiveInventoryView() {
                         <div>
                           <div className="font-medium text-ink">{row.product.name}</div>
                           <div className="text-xs text-ink-muted">
-                            {row.product.sku} · {row.branch.name}
+                            {row.product.sku ? `${row.product.sku} · ` : ''}{row.branch.name}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -856,7 +856,7 @@ export function LiveInventoryView() {
                         <div>
                           <div className="font-medium text-ink">{row.product.name}</div>
                           <div className="text-xs text-ink-muted">
-                            {row.product.sku} · {row.branch.name} · Reorder at {row.reorderThreshold}
+                            {row.product.sku ? `${row.product.sku} · ` : ''}{row.branch.name} · Reorder at {row.reorderThreshold}
                           </div>
                         </div>
                         <div className="flex items-center gap-3">

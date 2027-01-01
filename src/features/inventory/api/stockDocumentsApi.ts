@@ -21,7 +21,7 @@ export interface LiveStockDocumentLine {
   id: string
   productId: string
   productName: string
-  sku: string
+  sku: string | null
   unitName: string
   balanceId: string
   expectedQuantity: number

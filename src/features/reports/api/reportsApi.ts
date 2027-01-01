@@ -149,7 +149,7 @@ export interface LiveStockPositionReport {
     product: {
       id: string
       name: string
-      sku: string
+      sku: string | null
       status?: string
       unitName?: string
       category?: { id: string; name: string } | null
@@ -178,7 +178,7 @@ export interface LiveStockMovementsReport {
     quantity: number
     balanceAfter?: number
     branch?: { id: string; name: string } | null
-    product?: { id: string; name: string; sku: string } | null
+    product?: { id: string; name: string; sku: string | null } | null
     actor?: { userId?: string; name?: string } | null
     reference?: string | null
     businessDate?: string

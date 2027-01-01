@@ -294,7 +294,7 @@ export function LiveNewTransferView() {
                         <option value="">Select product...</option>
                         {sourceBalances.map((b) => (
                           <option key={b.product.id} value={b.product.id}>
-                            {b.product.name} ({b.product.sku}) — Available: {b.onHand}{' '}
+                            {b.product.name}{b.product.sku ? ` (${b.product.sku})` : ''} — Available: {b.onHand}{' '}
                             {b.product.unitName}
                           </option>
                         ))}

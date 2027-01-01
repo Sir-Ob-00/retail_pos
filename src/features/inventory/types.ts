@@ -5,7 +5,7 @@ export interface StockBalanceRow {
   productId?: string
   id: string
   productName: string
-  sku: string
+  sku: string | null
   image: string
   branchId: string
   branchName: string
@@ -18,7 +18,7 @@ export interface StockBalanceRow {
 export interface StockMovementRow {
   ref: string
   productName: string
-  sku: string
+  sku: string | null
   image: string
   branchId: string
   branchName: string
@@ -38,7 +38,7 @@ export interface StockDocumentLine {
   unit?: string
   balanceId: string
   productName: string
-  sku: string
+  sku: string | null
   image: string
   expected: number
   revision: number

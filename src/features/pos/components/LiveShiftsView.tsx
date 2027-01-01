@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
 import {
   formatMinorMoney,
   toMinorUnits,
@@ -54,6 +56,10 @@ export function LiveShiftsView() {
   const restricted = Boolean(session?.subscription?.restricted)
   const role = session?.activeBusiness.role
   const capabilities = session?.activeBusiness.capabilities ?? []
+  const canManageTills = can(role, 'tills.manage', capabilities)
+  // Owners, and managers of the branch, may close a shift someone else left open.
+  const canCloseOthersShifts =
+    role === 'business_owner' || role === 'branch_manager' || role === 'platform_operator'
 
   const canReconcile =
     !restricted &&
@@ -84,6 +90,10 @@ export function LiveShiftsView() {
   const [openTillId, setOpenTillId] = useState('')
   const [openingFloat, setOpeningFloat] = useState('0.00')
   const [currentShiftOnTill, setCurrentShiftOnTill] = useState<LiveShift | null>(null)
+  // The backend allows one open shift per person: any open shift of yours blocks a new one.
+  const [myOpenShift, setMyOpenShift] = useState<LiveShift | null>(null)
+  // Open shifts visible to you (owners/managers see their branches'), to spot a till in use.
+  const [visibleOpenShifts, setVisibleOpenShifts] = useState<LiveShift[]>([])
   const [openIdemKey, setOpenIdemKey] = useState(() => generatePosIdempotencyKey('shift-open'))
   const [openBusy, setOpenBusy] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -160,6 +170,27 @@ export function LiveShiftsView() {
     return () => controller.abort()
   }, [openModal, token, businessId, openBranchId])
 
+  // Find your own open shift (any branch or till) when the modal opens.
+  useEffect(() => {
+    const userId = session?.user.id
+    if (!openModal || !token || !businessId || !userId) return
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        const res = await listShifts(token, businessId, { status: 'open', limit: 100, signal: controller.signal })
+        if (controller.signal.aborted) return
+        setMyOpenShift(res.shifts.find((sh) => sh.cashier.userId === userId) ?? null)
+        setVisibleOpenShifts(res.shifts)
+      } catch {
+        if (!controller.signal.aborted) {
+          setMyOpenShift(null)
+          setVisibleOpenShifts([])
+        }
+      }
+    })()
+    return () => controller.abort()
+  }, [openModal, token, businessId, session?.user.id])
+
   // Check GET /shifts/current when till is selected in open modal
   useEffect(() => {
     if (!openModal || !token || !businessId || !openBranchId || !openTillId) return
@@ -204,6 +235,17 @@ export function LiveShiftsView() {
     }
   }
 
+  const blockingShift = myOpenShift ?? currentShiftOnTill
+  // Someone else's open shift on the selected till (the till is then in use).
+  const tillHolderShift = blockingShift
+    ? null
+    : (visibleOpenShifts.find(
+        (sh) =>
+          sh.till.id === openTillId &&
+          sh.branch.id === openBranchId &&
+          sh.cashier.userId !== session?.user.id,
+      ) ?? null)
+
   const handleOpenShiftSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (restricted || openBusy || !openBranchId || !openTillId) return
@@ -228,6 +270,15 @@ export function LiveShiftsView() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'IDEMPOTENCY_CONFLICT') {
         setOpenIdemKey(generatePosIdempotencyKey('shift-open'))
+      }
+      if (err instanceof ApiError && (err.code === 'SHIFT_ALREADY_OPEN' || err.code === 'TILL_HAS_OPEN_SHIFT')) {
+        setOpenIdemKey(generatePosIdempotencyKey('shift-open'))
+        setOpenError(
+          err.details?.heldBy !== 'you'
+            ? 'Someone else already has an open shift on this till. Choose another till, or ask them to close their shift.'
+            : 'You already have an open shift. Close it before opening a new one.',
+        )
+        return
       }
       setOpenError(extractErrorMessage(err, 'Unable to open shift.'))
     } finally {
@@ -263,6 +314,10 @@ export function LiveShiftsView() {
     const countedMinor = toMinorUnits(countedCash, activeShift.currencyExponent)
     if (countedMinor === null || countedMinor < 0) {
       setDetailError('Enter a valid counted cash amount (0 or greater).')
+      return
+    }
+    if (activeShift.cashier.userId !== currentUserId && !closingNote.trim()) {
+      setDetailError(`Add a closing note explaining why you are closing ${activeShift.cashier.name}'s shift.`)
       return
     }
     setDetailBusy('close')
@@ -616,10 +671,33 @@ export function LiveShiftsView() {
             </div>
 
             {openError && <Alert variant="danger">{openError}</Alert>}
-            {currentShiftOnTill && (
-              <Alert variant="info">
-                You already have an open shift on {currentShiftOnTill.till.name} (opened{' '}
-                {formatDateTime(currentShiftOnTill.openedAt)}).
+            {blockingShift && (
+              <Alert variant="warning">
+                <div className="space-y-2">
+                  <p>
+                    You already have an open shift on <strong>{blockingShift.till.name}</strong> at{' '}
+                    {blockingShift.branch.name} (opened {formatDateTime(blockingShift.openedAt)}). You can only
+                    have one open shift at a time, so close it before opening a new one.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenModal(false)
+                        void openShiftDetail(blockingShift.id)
+                      }}
+                      className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary cursor-pointer"
+                    >
+                      Close that shift
+                    </button>
+                    <Link
+                      to="/pos"
+                      className="inline-flex h-8 items-center rounded-lg border border-divider bg-surface px-3 text-xs font-semibold text-ink hover:bg-app"
+                    >
+                      Keep selling on POS
+                    </Link>
+                  </div>
+                </div>
               </Alert>
             )}
 
@@ -656,16 +734,40 @@ export function LiveShiftsView() {
                   ))}
                 </select>
               ) : (
-                <input
-                  type="text"
-                  required
-                  value={openTillId}
-                  onChange={(e) => setOpenTillId(e.target.value)}
-                  placeholder="Enter till ID"
-                  className="h-9.5 w-full rounded-lg border border-divider bg-app px-3 text-sm font-mono text-ink"
-                />
+                <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  This branch has no till yet.{' '}
+                  {canManageTills ? (
+                    <Link to="/tills" className="font-semibold underline">
+                      Set up a till
+                    </Link>
+                  ) : (
+                    'Ask a manager to set one up.'
+                  )}
+                </p>
               )}
             </div>
+
+            {tillHolderShift && (
+              <Alert variant="warning">
+                {tillHolderShift.till.name} is in use: <strong>{tillHolderShift.cashier.name}</strong> has had a
+                shift open on it since {formatDateTime(tillHolderShift.openedAt)}. Choose another till, or ask
+                them to close their shift.
+                {canCloseOthersShifts && (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenModal(false)
+                        void openShiftDetail(tillHolderShift.id)
+                      }}
+                      className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary cursor-pointer"
+                    >
+                      Close their shift
+                    </button>
+                  </div>
+                )}
+              </Alert>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-ink-muted mb-1">
@@ -692,7 +794,7 @@ export function LiveShiftsView() {
               </button>
               <button
                 type="submit"
-                disabled={openBusy || Boolean(currentShiftOnTill)}
+                disabled={openBusy || Boolean(blockingShift) || Boolean(tillHolderShift) || !openTillId}
                 className="h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary disabled:opacity-50 cursor-pointer"
               >
                 {openBusy ? 'Opening...' : 'Open Shift'}
@@ -845,14 +947,20 @@ export function LiveShiftsView() {
               </div>
 
               {/* Close Shift Form (owner of open shift) */}
-              {activeShift.status === 'open' && isOwnShift && !restricted && (
+              {activeShift.status === 'open' && (isOwnShift || canCloseOthersShifts) && !restricted && (
                 <form
                   onSubmit={handleCloseShiftSubmit}
                   className="rounded-xl border border-primary/40 bg-app/30 p-4 space-y-3"
                 >
                   <div className="text-xs font-semibold uppercase tracking-wider text-ink">
-                    Close My Shift
+                    {isOwnShift ? 'Close My Shift' : `Close ${activeShift.cashier.name}'s Shift`}
                   </div>
+                  {!isOwnShift && (
+                    <p className="text-xs text-ink-muted">
+                      Count the cash in this till's drawer. A closing note is required, and any unpaid basket
+                      {` ${activeShift.cashier.name}`} left will be cleared.
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-medium text-ink-muted mb-1">
@@ -870,11 +978,12 @@ export function LiveShiftsView() {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-ink-muted mb-1">
-                        Closing Note (required if variance)
+                        {isOwnShift ? 'Closing Note (required if variance)' : 'Closing Note *'}
                       </label>
                       <input
                         type="text"
                         maxLength={500}
+                        required={!isOwnShift}
                         value={closingNote}
                         onChange={(e) => setClosingNote(e.target.value)}
                         placeholder="Explain any difference..."

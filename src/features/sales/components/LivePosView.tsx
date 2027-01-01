@@ -31,6 +31,7 @@ import {
   type LiveSale,
   type LiveSaleReceipt,
 } from '../api/posSalesApi'
+import { can } from '../../auth/lib/permissions'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { escapeHtml, printHtmlDocument } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
@@ -80,6 +81,68 @@ function printReceiptHtml(receipt: LiveSaleReceipt) {
   )
 }
 
+const MAX_PRODUCT_PAGES = 10
+
+type ProductStockStatus =
+  | { sellable: true; maxQty: number }
+  | { sellable: false; label: string; hint: string }
+
+/**
+ * Whether the product belongs on this branch's POS: sold there and, when it tracks stock,
+ * stocked there at least once. Products never stocked at the branch are hidden, not faded.
+ * (Cashiers get no stock fields; the server already limits their list to available products.)
+ */
+function isStockedAtBranch(prod: LiveProduct, branchId: string): boolean {
+  const row = prod.branches?.find((b) => b.branchId === branchId)
+  if (!row || row.available === false) return false
+  if (!prod.trackStock) return true
+  return row.initialized !== false && row.stockState !== 'uninitialized'
+}
+
+/** Whether a product on this branch's POS can go in the basket now, and how many. */
+function productStockStatus(prod: LiveProduct, branchId: string): ProductStockStatus {
+  if (!prod.trackStock) return { sellable: true, maxQty: Number.POSITIVE_INFINITY }
+  const row = prod.branches?.find((b) => b.branchId === branchId)
+  if (typeof row?.onHand !== 'number') return { sellable: true, maxQty: Number.POSITIVE_INFINITY }
+  if (row.onHand <= 0) {
+    return { sellable: false, label: 'Out of stock', hint: 'Out of stock at this branch.' }
+  }
+  return { sellable: true, maxQty: row.onHand }
+}
+
+const BASKET_LINE_REASONS: Record<string, string> = {
+  no_opening_stock: 'is out of stock',
+  not_sold_at_branch: 'is not sold at this branch',
+  product_retired: 'is no longer sold',
+  unknown_product: 'could not be found',
+}
+
+/** Turns basket stock errors into a message that names the products. */
+function describeBasketError(err: unknown, nameOf: (productId: string) => string): string {
+  if (err instanceof ApiError) {
+    const lines = Array.isArray(err.details?.lines)
+      ? (err.details.lines as Array<Record<string, unknown>>)
+      : []
+    if (err.code === 'INSUFFICIENT_STOCK' && lines.length) {
+      return lines
+        .map((l) => {
+          const available = Number(l.available ?? 0)
+          const name = nameOf(String(l.productId ?? ''))
+          return available > 0 ? `Only ${available} ${name} left in stock.` : `${name} is out of stock.`
+        })
+        .join(' ')
+    }
+    if (err.code === 'INVALID_BASKET_LINES') {
+      const parts = lines.map((l) => {
+        const reason = BASKET_LINE_REASONS[String(l.reason ?? '')] ?? 'cannot be sold here'
+        return `${nameOf(String(l.productId ?? ''))} ${reason}.`
+      })
+      return parts.length ? parts.join(' ') : 'A product in the basket is out of stock or not sold here.'
+    }
+  }
+  return extractErrorMessage(err, 'Unable to update basket.')
+}
+
 export function LivePosView() {
   const { session } = useAuth()
   const token = session?.token || ''
@@ -91,11 +154,16 @@ export function LivePosView() {
     [session?.activeBusiness.branches],
   )
   const restricted = Boolean(session?.subscription?.restricted)
+  const canManageTills = can(session?.activeBusiness.role, 'tills.manage', session?.activeBusiness.capabilities)
 
   const [branchId, setBranchId] = useState(session?.activeBranch?.id || branches[0]?.id || '')
   const [tills, setTills] = useState<LiveBranchConfiguration['tills']>([])
   const [tillId, setTillId] = useState('')
+  const [tillsLoading, setTillsLoading] = useState(true)
   const [activeShift, setActiveShift] = useState<LiveShift | null>(null)
+  // Only trust a shift that belongs to the branch and till on screen.
+  const currentShift =
+    activeShift && activeShift.branch.id === branchId && activeShift.till.id === tillId ? activeShift : null
   const [basket, setBasket] = useState<LiveBasket | null>(null)
   // ?customer=<id> (from a customer profile) attaches that customer to the basket.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -145,6 +213,8 @@ export function LivePosView() {
         )
       } catch {
         if (!controller.signal.aborted) setTills([])
+      } finally {
+        if (!controller.signal.aborted) setTillsLoading(false)
       }
     })()
     return () => controller.abort()
@@ -174,21 +244,30 @@ export function LivePosView() {
     return () => controller.abort()
   }, [token, businessId, branchId, tillId])
 
-  // Load active products for branch
+  // Load the active products stocked at this branch. The list is filtered here, so page
+  // through it (capped) instead of trusting the first page to hold the branch's products.
   useEffect(() => {
     if (!token || !businessId || !branchId) return
     const controller = new AbortController()
     void (async () => {
       try {
-        const res = await listProducts(token, businessId, {
-          branchId,
-          status: 'active',
-          search: debouncedSearch || undefined,
-          limit: 50,
-          signal: controller.signal,
-        })
-        if (controller.signal.aborted) return
-        setProducts(res.products)
+        const collected: LiveProduct[] = []
+        let cursor: string | undefined
+        for (let page = 0; page < MAX_PRODUCT_PAGES; page += 1) {
+          const res = await listProducts(token, businessId, {
+            branchId,
+            status: 'active',
+            search: debouncedSearch || undefined,
+            limit: 100,
+            cursor,
+            signal: controller.signal,
+          })
+          if (controller.signal.aborted) return
+          collected.push(...res.products.filter((p) => isStockedAtBranch(p, branchId)))
+          if (!res.hasMore || !res.nextCursor) break
+          cursor = res.nextCursor
+        }
+        setProducts(collected)
       } catch (err) {
         if (!controller.signal.aborted) {
           setError(extractErrorMessage(err, 'Unable to load products.'))
@@ -229,10 +308,57 @@ export function LivePosView() {
       setTenderedInput(fromMinorUnits(updated.totalMinor, updated.currencyExponent))
       setSaleIdemKey(generateSalesIdempotencyKey('sale'))
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to update basket.'))
+      setError(describeBasketError(err, productName))
     } finally {
       setBusy(null)
     }
+  }
+
+  const productName = (productId: string) =>
+    products.find((p) => p.id === productId)?.name ||
+    basket?.lines.find((l) => l.productId === productId)?.name ||
+    'This product'
+
+  /** Blocks adding past what is on hand; returns false (and explains) when blocked. */
+  const canAddOneMore = (productId: string, currentQty: number) => {
+    const prod = products.find((p) => p.id === productId)
+    if (!prod) return true // not in the current search results: let the server decide
+    const status = productStockStatus(prod, branchId)
+    if (!status.sellable) {
+      setError(`${prod.name}: ${status.hint}`)
+      return false
+    }
+    if (currentQty + 1 > status.maxQty) {
+      setError(`Only ${status.maxQty} ${prod.name} in stock.`)
+      return false
+    }
+    return true
+  }
+
+  /** Forget the till's shift and basket; they reload for the newly selected till. */
+  const resetTillSession = () => {
+    setActiveShift(null)
+    setBasket(null)
+    setDiscountInput('0.00')
+    setTenderedInput('')
+    setPaymentRef('')
+  }
+
+  const handleBranchChange = (nextBranchId: string) => {
+    if (nextBranchId === branchId) return
+    setBranchId(nextBranchId)
+    setProductsLoading(true)
+    // The previous branch's tills, shift and basket do not apply here.
+    setTills([])
+    setTillId('')
+    setTillsLoading(true)
+    resetTillSession()
+  }
+
+  const handleTillChange = (nextTillId: string) => {
+    if (nextTillId === tillId) return
+    setTillId(nextTillId)
+    resetTillSession()
   }
 
   const clearCustomer = async () => {
@@ -259,6 +385,7 @@ export function LivePosView() {
   const handleAddProduct = (productId: string) => {
     const existing = basket?.lines ?? []
     const found = existing.find((l) => l.productId === productId)
+    if (!canAddOneMore(productId, found?.quantity ?? 0)) return
     const nextLines = found
       ? existing.map((l) =>
           l.productId === productId
@@ -271,6 +398,10 @@ export function LivePosView() {
 
   const handleStepQty = (productId: string, delta: number) => {
     const existing = basket?.lines ?? []
+    if (delta > 0) {
+      const current = existing.find((l) => l.productId === productId)?.quantity ?? 0
+      if (!canAddOneMore(productId, current)) return
+    }
     const nextLines = existing
       .map((l) =>
         l.productId === productId
@@ -279,6 +410,20 @@ export function LivePosView() {
       )
       .filter((l) => l.quantity > 0)
     void syncBasketLines(nextLines)
+  }
+
+  const handleRemoveLine = (productId: string) => {
+    const existing = basket?.lines ?? []
+    // Emptying the basket through an update may need approval; use the void flow instead.
+    if (existing.length <= 1) {
+      setVoidOpen(true)
+      return
+    }
+    void syncBasketLines(
+      existing
+        .filter((l) => l.productId !== productId)
+        .map((l) => ({ productId: l.productId, quantity: l.quantity })),
+    )
   }
 
   const handleApplyDiscount = () => {
@@ -328,9 +473,9 @@ export function LivePosView() {
       })
       const fresh = await getCurrentBasket(token, businessId, branchId, tillId)
       setBasket(fresh)
-      setNotice(
-        `${kind === 'discount' ? 'Discount' : 'Basket void'} approval requested. Ask a manager to approve it in Approvals.`,
-      )
+      if (kind === 'discount') {
+        setNotice('Discount approval requested. Ask a manager to approve it in Approvals.')
+      }
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to request manager approval.'))
     } finally {
@@ -350,9 +495,46 @@ export function LivePosView() {
     [basket],
   )
 
+  const pendingVoidApproval = useMemo(
+    () => basket?.approvals.find((a) => a.kind === 'basket_void' && a.status === 'pending') || null,
+    [basket],
+  )
+  // Clearing waits for a manager when the basket needs it and no approval has come through.
+  const voidBlocked = Boolean(basket?.voidApprovalRequired && !approvedVoidId)
+
+  const refreshBasket = async () => {
+    if (!branchId || !tillId) return
+    try {
+      const fresh = await getCurrentBasket(token, businessId, branchId, tillId)
+      setBasket(fresh)
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to refresh the basket.'))
+    }
+  }
+
+  // While the Clear Basket window waits on a manager, check the basket every 10 seconds.
+  const waitingForVoidApproval = voidOpen && Boolean(pendingVoidApproval) && !approvedVoidId
+  useEffect(() => {
+    if (!waitingForVoidApproval || !token || !businessId || !branchId || !tillId) return
+    const controller = new AbortController()
+    const timer = window.setInterval(() => {
+      void getCurrentBasket(token, businessId, branchId, tillId, controller.signal)
+        .then((fresh) => {
+          if (!controller.signal.aborted) setBasket(fresh)
+        })
+        .catch(() => {
+          // Keep waiting; the manual Check again button reports errors.
+        })
+    }, 10_000)
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
+  }, [waitingForVoidApproval, token, businessId, branchId, tillId])
+
   const handleCompleteSale = async (e: FormEvent) => {
     e.preventDefault()
-    if (!basket || !basket.quote || !activeShift || busy) return
+    if (!basket || !basket.quote || !currentShift || busy) return
     setError(null)
 
     const tenderedMinor = toMinorUnits(tenderedInput, basket.currencyExponent)
@@ -372,7 +554,7 @@ export function LivePosView() {
           quoteId: basket.quote.id,
           branchId,
           tillId,
-          shiftId: activeShift.id,
+          shiftId: currentShift.id,
           approvalRequestId: approvedDiscountId,
           payment: {
             method: paymentMethod,
@@ -411,7 +593,7 @@ export function LivePosView() {
 
   const handleVoidSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!basket || busy) return
+    if (!basket || busy || voidBlocked) return
     setError(null)
     setBusy('void')
     try {
@@ -424,7 +606,12 @@ export function LivePosView() {
       setVoidReason('')
       setNotice('Basket cleared.')
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to clear basket.'))
+      if (err instanceof ApiError && err.code === 'APPROVAL_REQUIRED') {
+        await refreshBasket()
+        setError('A manager needs to approve clearing this basket first. Request approval in the Clear Basket window.')
+      } else {
+        setError(extractErrorMessage(err, 'Unable to clear basket.'))
+      }
     } finally {
       setBusy(null)
     }
@@ -437,10 +624,7 @@ export function LivePosView() {
         <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={branchId}
-            onChange={(e) => {
-              setBranchId(e.target.value)
-              setProductsLoading(true)
-            }}
+            onChange={(e) => handleBranchChange(e.target.value)}
             aria-label="POS branch"
             className="h-9 rounded-lg border border-divider bg-app px-3 text-sm font-medium text-ink"
           >
@@ -451,10 +635,14 @@ export function LivePosView() {
             ))}
           </select>
 
-          {tills.length > 0 ? (
+          {tillsLoading ? (
+            <span className="inline-flex h-9 items-center rounded-lg border border-divider bg-app px-3 text-xs text-ink-muted">
+              Loading tills…
+            </span>
+          ) : tills.length > 0 ? (
             <select
               value={tillId}
-              onChange={(e) => setTillId(e.target.value)}
+              onChange={(e) => handleTillChange(e.target.value)}
               aria-label="POS till"
               className="h-9 rounded-lg border border-divider bg-app px-3 text-sm font-medium text-ink"
             >
@@ -464,19 +652,22 @@ export function LivePosView() {
                 </option>
               ))}
             </select>
+          ) : canManageTills ? (
+            <Link
+              to="/tills"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              No till at this branch — Set up a till
+            </Link>
           ) : (
-            <input
-              type="text"
-              value={tillId}
-              onChange={(e) => setTillId(e.target.value)}
-              placeholder="Till ID"
-              className="h-9 w-36 rounded-lg border border-divider bg-app px-2.5 text-xs font-mono text-ink"
-            />
+            <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200/80 px-3 py-1 text-xs font-semibold text-amber-900">
+              No till at this branch — ask a manager to set one up
+            </span>
           )}
 
-          {activeShift ? (
+          {!tillId ? null : currentShift ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-3 py-1 text-xs font-semibold text-emerald-800">
-              Shift Open · {activeShift.till.name}
+              Shift Open · {currentShift.till.name}
             </span>
           ) : (
             <Link
@@ -535,23 +726,46 @@ export function LivePosView() {
               Loading products...
             </div>
           ) : products.length === 0 ? (
-            <div className="rounded-xl border border-divider bg-surface p-10 text-center text-sm text-ink-muted">
-              No active products match your search.
+            <div className="rounded-xl border border-divider bg-surface p-10 text-center">
+              {debouncedSearch ? (
+                <p className="text-sm text-ink-muted">No products at this branch match “{debouncedSearch}”.</p>
+              ) : (
+                <>
+                  <p className="text-sm font-semibold text-ink">No products</p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {branches.find((b) => b.id === branchId)?.name || 'This branch'} has no products in stock yet. Add
+                    opening stock to a product for this branch to sell it here.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {products.map((prod) => {
                 const branchRow = prod.branches?.find((b) => b.branchId === branchId)
                 const displayPrice = branchRow?.priceMinor ?? prod.defaultPriceMinor
+                const stock = productStockStatus(prod, branchId)
+                const unavailable = !stock.sellable
                 return (
                   <button
                     key={prod.id}
                     type="button"
-                    disabled={restricted || !tillId || Boolean(busy)}
+                    disabled={unavailable || restricted || !tillId || Boolean(busy)}
+                    aria-disabled={unavailable || undefined}
+                    title={unavailable ? stock.hint : undefined}
                     onClick={() => handleAddProduct(prod.id)}
-                    className="flex flex-col overflow-hidden rounded-xl border border-divider bg-surface text-left hover:border-primary hover:shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                    className={`relative flex flex-col overflow-hidden rounded-xl border bg-surface text-left transition-all ${
+                      unavailable
+                        ? 'border-divider cursor-not-allowed'
+                        : 'border-divider hover:border-primary hover:shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                    }`}
                   >
-                    <div className="aspect-[4/3] w-full shrink-0 border-b border-divider bg-app">
+                    {unavailable && (
+                      <span className="absolute left-2 top-2 z-10 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white shadow-sm">
+                        {stock.label}
+                      </span>
+                    )}
+                    <div className={`relative aspect-[4/3] w-full shrink-0 border-b border-divider bg-app ${unavailable ? 'opacity-50 grayscale' : ''}`}>
                       {prod.image?.thumbnailUrl || prod.image?.url ? (
                         <img
                           src={prod.image.thumbnailUrl || prod.image.url}
@@ -565,23 +779,29 @@ export function LivePosView() {
                         </div>
                       )}
                     </div>
-                    <div className="flex flex-1 flex-col justify-between p-3">
+                    <div className={`relative flex flex-1 flex-col justify-between p-3 ${unavailable ? 'opacity-60' : ''}`}>
                     <div>
                       <div className="font-semibold text-sm text-ink line-clamp-1">
                         {prod.name}
                       </div>
                       <div className="text-xs text-ink-muted">
-                        {prod.sku} · {prod.unit?.name || 'Each'}
+                        {prod.sku ? `${prod.sku} · ` : ''}{prod.unit?.name || 'Each'}
                       </div>
                     </div>
                     <div className="mt-2.5 flex items-center justify-between">
                       <span className="text-sm font-bold tabular-nums text-primary">
                         {formatMinorMoney(displayPrice, currency, currencyExponent)}
                       </span>
-                      {typeof branchRow?.onHand === 'number' && (
-                        <span className="text-[11px] font-medium text-ink-muted">
-                          Stock: {branchRow.onHand}
+                      {unavailable ? (
+                        <span className="text-[11px] font-semibold text-rose-700">
+                          {typeof branchRow?.onHand === 'number' ? `Stock: ${branchRow.onHand}` : stock.label}
                         </span>
+                      ) : (
+                        typeof branchRow?.onHand === 'number' && (
+                          <span className="text-[11px] font-medium text-ink-muted">
+                            Stock: {branchRow.onHand}
+                          </span>
+                        )
                       )}
                     </div>
                     </div>
@@ -643,48 +863,57 @@ export function LivePosView() {
               </div>
             ) : (
               <>
-                <div className="max-h-64 overflow-y-auto divide-y divide-divider">
+                <div className="max-h-72 overflow-y-auto overflow-x-hidden divide-y divide-divider">
                   {basket.lines.map((ln) => (
-                    <div key={ln.productId} className="py-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-ink truncate">
-                          {ln.name || ln.productId}
+                    <div key={ln.productId} className="py-2.5 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-ink truncate">
+                            {ln.name || ln.productId}
+                          </div>
+                          <div className="text-xs text-ink-muted">
+                            {formatMinorMoney(ln.unitPriceMinor, basket.currency, basket.currencyExponent)} each
+                            {ln.problem && (
+                              <span className="ml-1.5 font-semibold text-rose-700">({ln.problem})</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-xs text-ink-muted">
-                          {formatMinorMoney(
-                            ln.unitPriceMinor,
-                            basket.currency,
-                            basket.currencyExponent,
-                          )}{' '}
-                          each
-                          {ln.problem && (
-                            <span className="ml-1.5 font-semibold text-rose-700">
-                              ({ln.problem})
-                            </span>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handleRemoveLine(ln.productId)}
+                          aria-label={`Remove ${ln.name || 'item'} from basket`}
+                          title="Remove from basket"
+                          className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-md text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => handleStepQty(ln.productId, -1)}
-                          className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <span className="w-7 text-center text-sm font-semibold tabular-nums text-ink">
-                          {ln.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => handleStepQty(ln.productId, 1)}
-                          className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
-                        >
-                          +
-                        </button>
-                        <span className="w-20 text-right text-sm font-semibold tabular-nums text-ink">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => handleStepQty(ln.productId, -1)}
+                            aria-label={`Decrease ${ln.name || 'item'} quantity`}
+                            className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="w-7 text-center text-sm font-semibold tabular-nums text-ink">
+                            {ln.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => handleStepQty(ln.productId, 1)}
+                            aria-label={`Increase ${ln.name || 'item'} quantity`}
+                            className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <span className="whitespace-nowrap text-right text-sm font-semibold tabular-nums text-ink">
                           {formatMinorMoney(ln.totalMinor, basket.currency, basket.currencyExponent)}
                         </span>
                       </div>
@@ -831,14 +1060,14 @@ export function LivePosView() {
 
                     <button
                       type="submit"
-                      disabled={Boolean(busy) || !activeShift || restricted}
+                      disabled={Boolean(busy) || !currentShift || restricted}
                       className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                     >
                       <CheckCircleIcon className="h-4 w-4" />
                       <span>
                         {busy === 'complete'
                           ? 'Completing Sale...'
-                          : !activeShift
+                          : !currentShift
                             ? 'Open a Shift First'
                             : 'Complete Sale'}
                       </span>
@@ -873,19 +1102,41 @@ export function LivePosView() {
                 <XIcon className="h-4 w-4" />
               </button>
             </div>
-            {basket.voidApprovalRequired && !approvedVoidId && (
+            {voidBlocked && !pendingVoidApproval && (
               <Alert variant="warning">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span>Clearing a non-empty basket requires manager approval.</span>
+                  <span>A manager must approve clearing this basket. Add a reason, then request approval.</span>
                   <button
                     type="button"
+                    disabled={Boolean(busy)}
                     onClick={() => void handleRequestBasketApproval('basket_void')}
-                    className="rounded-md bg-primary px-2.5 py-1 font-semibold text-on-primary cursor-pointer"
+                    className="shrink-0 rounded-md bg-primary px-2.5 py-1 font-semibold text-on-primary disabled:opacity-50 cursor-pointer"
                   >
-                    Request
+                    {busy === 'approval' ? 'Requesting…' : 'Request approval'}
                   </button>
                 </div>
               </Alert>
+            )}
+            {voidBlocked && pendingVoidApproval && (
+              <Alert variant="info">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span>
+                    Waiting for a manager to approve this in <strong>Approvals</strong>. You can clear the basket
+                    once it is approved.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(busy)}
+                    onClick={() => void refreshBasket()}
+                    className="shrink-0 rounded-md border border-divider bg-surface px-2.5 py-1 font-semibold text-ink disabled:opacity-50 cursor-pointer"
+                  >
+                    Check again
+                  </button>
+                </div>
+              </Alert>
+            )}
+            {basket.voidApprovalRequired && approvedVoidId && (
+              <Alert variant="success">A manager approved this. You can clear the basket now.</Alert>
             )}
             <div>
               <label className="block text-xs font-medium text-ink-muted mb-1">
@@ -909,8 +1160,9 @@ export function LivePosView() {
               </button>
               <button
                 type="submit"
-                disabled={Boolean(busy)}
-                className="h-9 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                disabled={Boolean(busy) || voidBlocked}
+                title={voidBlocked ? 'Waiting for manager approval' : undefined}
+                className="h-9 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {busy === 'void' ? 'Clearing...' : 'Clear Basket'}
               </button>

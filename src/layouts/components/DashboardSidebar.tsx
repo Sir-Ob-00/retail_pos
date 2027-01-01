@@ -225,11 +225,6 @@ export function DashboardSidebar({
                 href: '/platform/support',
                 icon: <UsersIcon className="h-4.5 w-4.5 shrink-0" />,
               },
-              {
-                name: 'API & Integrations',
-                href: '/platform/integrations',
-                icon: <ArrowRightLeftIcon className="h-4.5 w-4.5 shrink-0" />,
-              },
             ],
           },
           {
