@@ -57,6 +57,9 @@ export function LiveShiftsView() {
   const role = session?.activeBusiness.role
   const capabilities = session?.activeBusiness.capabilities ?? []
   const canManageTills = can(role, 'tills.manage', capabilities)
+  // Owners, and managers of the branch, may close a shift someone else left open.
+  const canCloseOthersShifts =
+    role === 'business_owner' || role === 'branch_manager' || role === 'platform_operator'
 
   const canReconcile =
     !restricted &&
@@ -311,6 +314,10 @@ export function LiveShiftsView() {
     const countedMinor = toMinorUnits(countedCash, activeShift.currencyExponent)
     if (countedMinor === null || countedMinor < 0) {
       setDetailError('Enter a valid counted cash amount (0 or greater).')
+      return
+    }
+    if (activeShift.cashier.userId !== currentUserId && !closingNote.trim()) {
+      setDetailError(`Add a closing note explaining why you are closing ${activeShift.cashier.name}'s shift.`)
       return
     }
     setDetailBusy('close')
@@ -745,6 +752,20 @@ export function LiveShiftsView() {
                 {tillHolderShift.till.name} is in use: <strong>{tillHolderShift.cashier.name}</strong> has had a
                 shift open on it since {formatDateTime(tillHolderShift.openedAt)}. Choose another till, or ask
                 them to close their shift.
+                {canCloseOthersShifts && (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenModal(false)
+                        void openShiftDetail(tillHolderShift.id)
+                      }}
+                      className="h-8 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary cursor-pointer"
+                    >
+                      Close their shift
+                    </button>
+                  </div>
+                )}
               </Alert>
             )}
 
@@ -926,14 +947,20 @@ export function LiveShiftsView() {
               </div>
 
               {/* Close Shift Form (owner of open shift) */}
-              {activeShift.status === 'open' && isOwnShift && !restricted && (
+              {activeShift.status === 'open' && (isOwnShift || canCloseOthersShifts) && !restricted && (
                 <form
                   onSubmit={handleCloseShiftSubmit}
                   className="rounded-xl border border-primary/40 bg-app/30 p-4 space-y-3"
                 >
                   <div className="text-xs font-semibold uppercase tracking-wider text-ink">
-                    Close My Shift
+                    {isOwnShift ? 'Close My Shift' : `Close ${activeShift.cashier.name}'s Shift`}
                   </div>
+                  {!isOwnShift && (
+                    <p className="text-xs text-ink-muted">
+                      Count the cash in this till's drawer. A closing note is required, and any unpaid basket
+                      {` ${activeShift.cashier.name}`} left will be cleared.
+                    </p>
+                  )}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-medium text-ink-muted mb-1">
@@ -951,11 +978,12 @@ export function LiveShiftsView() {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-ink-muted mb-1">
-                        Closing Note (required if variance)
+                        {isOwnShift ? 'Closing Note (required if variance)' : 'Closing Note *'}
                       </label>
                       <input
                         type="text"
                         maxLength={500}
+                        required={!isOwnShift}
                         value={closingNote}
                         onChange={(e) => setClosingNote(e.target.value)}
                         placeholder="Explain any difference..."
