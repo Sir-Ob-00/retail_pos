@@ -161,6 +161,9 @@ export function LivePosView() {
   const [tillId, setTillId] = useState('')
   const [tillsLoading, setTillsLoading] = useState(true)
   const [activeShift, setActiveShift] = useState<LiveShift | null>(null)
+  // Only trust a shift that belongs to the branch and till on screen.
+  const currentShift =
+    activeShift && activeShift.branch.id === branchId && activeShift.till.id === tillId ? activeShift : null
   const [basket, setBasket] = useState<LiveBasket | null>(null)
   // ?customer=<id> (from a customer profile) attaches that customer to the basket.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -480,7 +483,7 @@ export function LivePosView() {
 
   const handleCompleteSale = async (e: FormEvent) => {
     e.preventDefault()
-    if (!basket || !basket.quote || !activeShift || busy) return
+    if (!basket || !basket.quote || !currentShift || busy) return
     setError(null)
 
     const tenderedMinor = toMinorUnits(tenderedInput, basket.currencyExponent)
@@ -500,7 +503,7 @@ export function LivePosView() {
           quoteId: basket.quote.id,
           branchId,
           tillId,
-          shiftId: activeShift.id,
+          shiftId: currentShift.id,
           approvalRequestId: approvedDiscountId,
           payment: {
             method: paymentMethod,
@@ -606,9 +609,9 @@ export function LivePosView() {
             </span>
           )}
 
-          {activeShift ? (
+          {!tillId ? null : currentShift ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-3 py-1 text-xs font-semibold text-emerald-800">
-              Shift Open · {activeShift.till.name}
+              Shift Open · {currentShift.till.name}
             </span>
           ) : (
             <Link
@@ -992,14 +995,14 @@ export function LivePosView() {
 
                     <button
                       type="submit"
-                      disabled={Boolean(busy) || !activeShift || restricted}
+                      disabled={Boolean(busy) || !currentShift || restricted}
                       className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-lg bg-emerald-600 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                     >
                       <CheckCircleIcon className="h-4 w-4" />
                       <span>
                         {busy === 'complete'
                           ? 'Completing Sale...'
-                          : !activeShift
+                          : !currentShift
                             ? 'Open a Shift First'
                             : 'Complete Sale'}
                       </span>
