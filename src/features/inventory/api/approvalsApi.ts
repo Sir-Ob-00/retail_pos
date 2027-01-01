@@ -43,7 +43,7 @@ export interface LiveStockAdjustment {
   id: string
   number: string
   branch: { id: string; name: string }
-  product: { id: string; name: string; sku: string }
+  product: { id: string; name: string; sku: string | null }
   quantity: number
   balanceAfter: number
   reasonCode: LiveAdjustmentReasonCode

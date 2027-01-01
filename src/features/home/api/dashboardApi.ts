@@ -117,7 +117,7 @@ export interface LiveTopProductsResponse {
   applied: DashboardAppliedMeta
   products: Array<{
     productId: string
-    sku: string
+    sku: string | null
     name: string
     unitsSold: number
     unitsReturned: number

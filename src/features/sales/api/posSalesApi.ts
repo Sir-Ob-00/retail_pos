@@ -89,7 +89,7 @@ export interface LiveSaleLine {
   id: string
   productId: string
   productName: string
-  sku: string
+  sku: string | null
   barcode: string | null
   categoryId: string | null
   categoryName: string | null
@@ -253,7 +253,7 @@ export interface LiveRefund {
     saleLineId: string
     productId: string
     productName: string
-    sku: string
+    sku: string | null
     unitName: string
     quantity: number
     amountMinor: number

@@ -210,7 +210,7 @@ export function LiveStockDocumentsView() {
     return eligibleBalances.filter(
       (b) =>
         b.product.name.toLowerCase().includes(q) ||
-        b.product.sku.toLowerCase().includes(q),
+        (b.product.sku ?? '').toLowerCase().includes(q),
     )
   }, [eligibleBalances, productSearch])
 

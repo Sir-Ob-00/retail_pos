@@ -34,7 +34,7 @@ export interface LiveStockBalance {
   product: {
     id: string
     name: string
-    sku: string
+    sku: string | null
     status: string
     trackStock: boolean
     category: { id: string; name: string } | null
@@ -55,7 +55,7 @@ export interface LiveStockMovement {
   balanceAfter: number
   revision: number
   branch: { id: string; name: string }
-  product: { id: string; name: string; sku: string }
+  product: { id: string; name: string; sku: string | null }
   source: {
     type: string
     id: string
@@ -86,7 +86,7 @@ export interface LiveGoodsReceiptLine {
   lineNumber: number
   productId: string
   productName: string
-  sku: string
+  sku: string | null
   unitName: string
   quantity: number
   unitCostMinor: number

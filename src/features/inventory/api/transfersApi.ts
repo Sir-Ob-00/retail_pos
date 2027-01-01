@@ -25,7 +25,7 @@ export interface LiveTransferLine {
   id: string
   productId: string
   productName: string
-  sku: string
+  sku: string | null
   unitName: string
   quantity: number
   dispatchedQuantity: number

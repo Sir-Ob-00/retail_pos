@@ -19,7 +19,7 @@ export interface SaleLineItem {
   id: string
   productId: string
   name: string
-  sku: string
+  sku: string | null
   image: string
   quantity: number
   refundedQty: number
@@ -30,7 +30,7 @@ export interface SaleLineItem {
 export interface RefundLineSnapshot {
   lineId: string
   name: string
-  sku: string
+  sku: string | null
   quantity: number
   amount: number
 }
