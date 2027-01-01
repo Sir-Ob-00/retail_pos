@@ -31,6 +31,7 @@ import {
   type LiveSale,
   type LiveSaleReceipt,
 } from '../api/posSalesApi'
+import { can } from '../../auth/lib/permissions'
 import { ApiError, extractErrorMessage } from '../../../shared/api/httpClient'
 import { escapeHtml, printHtmlDocument } from '../../../shared/lib/exportUtils'
 import { Alert } from '../../../shared/ui/Alert'
@@ -153,10 +154,12 @@ export function LivePosView() {
     [session?.activeBusiness.branches],
   )
   const restricted = Boolean(session?.subscription?.restricted)
+  const canManageTills = can(session?.activeBusiness.role, 'tills.manage', session?.activeBusiness.capabilities)
 
   const [branchId, setBranchId] = useState(session?.activeBranch?.id || branches[0]?.id || '')
   const [tills, setTills] = useState<LiveBranchConfiguration['tills']>([])
   const [tillId, setTillId] = useState('')
+  const [tillsLoading, setTillsLoading] = useState(true)
   const [activeShift, setActiveShift] = useState<LiveShift | null>(null)
   const [basket, setBasket] = useState<LiveBasket | null>(null)
   // ?customer=<id> (from a customer profile) attaches that customer to the basket.
@@ -207,6 +210,8 @@ export function LivePosView() {
         )
       } catch {
         if (!controller.signal.aborted) setTills([])
+      } finally {
+        if (!controller.signal.aborted) setTillsLoading(false)
       }
     })()
     return () => controller.abort()
@@ -325,6 +330,32 @@ export function LivePosView() {
       return false
     }
     return true
+  }
+
+  /** Forget the till's shift and basket; they reload for the newly selected till. */
+  const resetTillSession = () => {
+    setActiveShift(null)
+    setBasket(null)
+    setDiscountInput('0.00')
+    setTenderedInput('')
+    setPaymentRef('')
+  }
+
+  const handleBranchChange = (nextBranchId: string) => {
+    if (nextBranchId === branchId) return
+    setBranchId(nextBranchId)
+    setProductsLoading(true)
+    // The previous branch's tills, shift and basket do not apply here.
+    setTills([])
+    setTillId('')
+    setTillsLoading(true)
+    resetTillSession()
+  }
+
+  const handleTillChange = (nextTillId: string) => {
+    if (nextTillId === tillId) return
+    setTillId(nextTillId)
+    resetTillSession()
   }
 
   const clearCustomer = async () => {
@@ -534,10 +565,7 @@ export function LivePosView() {
         <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={branchId}
-            onChange={(e) => {
-              setBranchId(e.target.value)
-              setProductsLoading(true)
-            }}
+            onChange={(e) => handleBranchChange(e.target.value)}
             aria-label="POS branch"
             className="h-9 rounded-lg border border-divider bg-app px-3 text-sm font-medium text-ink"
           >
@@ -548,10 +576,14 @@ export function LivePosView() {
             ))}
           </select>
 
-          {tills.length > 0 ? (
+          {tillsLoading ? (
+            <span className="inline-flex h-9 items-center rounded-lg border border-divider bg-app px-3 text-xs text-ink-muted">
+              Loading tills…
+            </span>
+          ) : tills.length > 0 ? (
             <select
               value={tillId}
-              onChange={(e) => setTillId(e.target.value)}
+              onChange={(e) => handleTillChange(e.target.value)}
               aria-label="POS till"
               className="h-9 rounded-lg border border-divider bg-app px-3 text-sm font-medium text-ink"
             >
@@ -561,14 +593,17 @@ export function LivePosView() {
                 </option>
               ))}
             </select>
+          ) : canManageTills ? (
+            <Link
+              to="/tills"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200/80 px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              No till at this branch — Set up a till
+            </Link>
           ) : (
-            <input
-              type="text"
-              value={tillId}
-              onChange={(e) => setTillId(e.target.value)}
-              placeholder="Till ID"
-              className="h-9 w-36 rounded-lg border border-divider bg-app px-2.5 text-xs font-mono text-ink"
-            />
+            <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200/80 px-3 py-1 text-xs font-semibold text-amber-900">
+              No till at this branch — ask a manager to set one up
+            </span>
           )}
 
           {activeShift ? (
