@@ -80,22 +80,33 @@ function printReceiptHtml(receipt: LiveSaleReceipt) {
   )
 }
 
+const MAX_PRODUCT_PAGES = 10
+
 type ProductStockStatus =
   | { sellable: true; maxQty: number }
   | { sellable: false; label: string; hint: string }
 
-/** Whether a product can go in the basket at this branch, and how many. */
-function productStockStatus(prod: LiveProduct, branchId: string): ProductStockStatus {
+/**
+ * Whether the product belongs on this branch's POS: sold there and, when it tracks stock,
+ * stocked there at least once. Products never stocked at the branch are hidden, not faded.
+ * (Cashiers get no stock fields; the server already limits their list to available products.)
+ */
+function isStockedAtBranch(prod: LiveProduct, branchId: string): boolean {
   const row = prod.branches?.find((b) => b.branchId === branchId)
-  if (row?.available === false) {
-    return { sellable: false, label: 'Not sold here', hint: 'This product is not sold at this branch.' }
-  }
+  if (!row || row.available === false) return false
+  if (!prod.trackStock) return true
+  return row.initialized !== false && row.stockState !== 'uninitialized'
+}
+
+/** Whether a product on this branch's POS can go in the basket now, and how many. */
+function productStockStatus(prod: LiveProduct, branchId: string): ProductStockStatus {
   if (!prod.trackStock) return { sellable: true, maxQty: Number.POSITIVE_INFINITY }
-  const onHand = row?.onHand ?? 0
-  if (row?.initialized === false || row?.stockState === 'uninitialized' || onHand <= 0) {
+  const row = prod.branches?.find((b) => b.branchId === branchId)
+  if (typeof row?.onHand !== 'number') return { sellable: true, maxQty: Number.POSITIVE_INFINITY }
+  if (row.onHand <= 0) {
     return { sellable: false, label: 'Out of stock', hint: 'Out of stock at this branch.' }
   }
-  return { sellable: true, maxQty: onHand }
+  return { sellable: true, maxQty: row.onHand }
 }
 
 const BASKET_LINE_REASONS: Record<string, string> = {
@@ -225,21 +236,30 @@ export function LivePosView() {
     return () => controller.abort()
   }, [token, businessId, branchId, tillId])
 
-  // Load active products for branch
+  // Load the active products stocked at this branch. The list is filtered here, so page
+  // through it (capped) instead of trusting the first page to hold the branch's products.
   useEffect(() => {
     if (!token || !businessId || !branchId) return
     const controller = new AbortController()
     void (async () => {
       try {
-        const res = await listProducts(token, businessId, {
-          branchId,
-          status: 'active',
-          search: debouncedSearch || undefined,
-          limit: 50,
-          signal: controller.signal,
-        })
-        if (controller.signal.aborted) return
-        setProducts(res.products)
+        const collected: LiveProduct[] = []
+        let cursor: string | undefined
+        for (let page = 0; page < MAX_PRODUCT_PAGES; page += 1) {
+          const res = await listProducts(token, businessId, {
+            branchId,
+            status: 'active',
+            search: debouncedSearch || undefined,
+            limit: 100,
+            cursor,
+            signal: controller.signal,
+          })
+          if (controller.signal.aborted) return
+          collected.push(...res.products.filter((p) => isStockedAtBranch(p, branchId)))
+          if (!res.hasMore || !res.nextCursor) break
+          cursor = res.nextCursor
+        }
+        setProducts(collected)
       } catch (err) {
         if (!controller.signal.aborted) {
           setError(extractErrorMessage(err, 'Unable to load products.'))
