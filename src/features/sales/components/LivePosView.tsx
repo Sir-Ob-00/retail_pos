@@ -473,9 +473,9 @@ export function LivePosView() {
       })
       const fresh = await getCurrentBasket(token, businessId, branchId, tillId)
       setBasket(fresh)
-      setNotice(
-        `${kind === 'discount' ? 'Discount' : 'Basket void'} approval requested. Ask a manager to approve it in Approvals.`,
-      )
+      if (kind === 'discount') {
+        setNotice('Discount approval requested. Ask a manager to approve it in Approvals.')
+      }
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to request manager approval.'))
     } finally {
@@ -494,6 +494,23 @@ export function LivePosView() {
       null,
     [basket],
   )
+
+  const pendingVoidApproval = useMemo(
+    () => basket?.approvals.find((a) => a.kind === 'basket_void' && a.status === 'pending') || null,
+    [basket],
+  )
+  // Clearing waits for a manager when the basket needs it and no approval has come through.
+  const voidBlocked = Boolean(basket?.voidApprovalRequired && !approvedVoidId)
+
+  const refreshBasket = async () => {
+    if (!branchId || !tillId) return
+    try {
+      const fresh = await getCurrentBasket(token, businessId, branchId, tillId)
+      setBasket(fresh)
+    } catch (err) {
+      setError(extractErrorMessage(err, 'Unable to refresh the basket.'))
+    }
+  }
 
   const handleCompleteSale = async (e: FormEvent) => {
     e.preventDefault()
@@ -556,7 +573,7 @@ export function LivePosView() {
 
   const handleVoidSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!basket || busy) return
+    if (!basket || busy || voidBlocked) return
     setError(null)
     setBusy('void')
     try {
@@ -569,7 +586,12 @@ export function LivePosView() {
       setVoidReason('')
       setNotice('Basket cleared.')
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to clear basket.'))
+      if (err instanceof ApiError && err.code === 'APPROVAL_REQUIRED') {
+        await refreshBasket()
+        setError('A manager needs to approve clearing this basket first. Request approval in the Clear Basket window.')
+      } else {
+        setError(extractErrorMessage(err, 'Unable to clear basket.'))
+      }
     } finally {
       setBusy(null)
     }
@@ -1060,19 +1082,41 @@ export function LivePosView() {
                 <XIcon className="h-4 w-4" />
               </button>
             </div>
-            {basket.voidApprovalRequired && !approvedVoidId && (
+            {voidBlocked && !pendingVoidApproval && (
               <Alert variant="warning">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <span>Clearing a non-empty basket requires manager approval.</span>
+                  <span>A manager must approve clearing this basket. Add a reason, then request approval.</span>
                   <button
                     type="button"
+                    disabled={Boolean(busy)}
                     onClick={() => void handleRequestBasketApproval('basket_void')}
-                    className="rounded-md bg-primary px-2.5 py-1 font-semibold text-on-primary cursor-pointer"
+                    className="shrink-0 rounded-md bg-primary px-2.5 py-1 font-semibold text-on-primary disabled:opacity-50 cursor-pointer"
                   >
-                    Request
+                    {busy === 'approval' ? 'Requesting…' : 'Request approval'}
                   </button>
                 </div>
               </Alert>
+            )}
+            {voidBlocked && pendingVoidApproval && (
+              <Alert variant="info">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span>
+                    Waiting for a manager to approve this in <strong>Approvals</strong>. You can clear the basket
+                    once it is approved.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(busy)}
+                    onClick={() => void refreshBasket()}
+                    className="shrink-0 rounded-md border border-divider bg-surface px-2.5 py-1 font-semibold text-ink disabled:opacity-50 cursor-pointer"
+                  >
+                    Check again
+                  </button>
+                </div>
+              </Alert>
+            )}
+            {basket.voidApprovalRequired && approvedVoidId && (
+              <Alert variant="success">A manager approved this. You can clear the basket now.</Alert>
             )}
             <div>
               <label className="block text-xs font-medium text-ink-muted mb-1">
@@ -1096,8 +1140,9 @@ export function LivePosView() {
               </button>
               <button
                 type="submit"
-                disabled={Boolean(busy)}
-                className="h-9 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+                disabled={Boolean(busy) || voidBlocked}
+                title={voidBlocked ? 'Waiting for manager approval' : undefined}
+                className="h-9 rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {busy === 'void' ? 'Clearing...' : 'Clear Basket'}
               </button>
