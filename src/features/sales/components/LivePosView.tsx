@@ -512,6 +512,26 @@ export function LivePosView() {
     }
   }
 
+  // While the Clear Basket window waits on a manager, check the basket every 10 seconds.
+  const waitingForVoidApproval = voidOpen && Boolean(pendingVoidApproval) && !approvedVoidId
+  useEffect(() => {
+    if (!waitingForVoidApproval || !token || !businessId || !branchId || !tillId) return
+    const controller = new AbortController()
+    const timer = window.setInterval(() => {
+      void getCurrentBasket(token, businessId, branchId, tillId, controller.signal)
+        .then((fresh) => {
+          if (!controller.signal.aborted) setBasket(fresh)
+        })
+        .catch(() => {
+          // Keep waiting; the manual Check again button reports errors.
+        })
+    }, 10_000)
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
+  }, [waitingForVoidApproval, token, businessId, branchId, tillId])
+
   const handleCompleteSale = async (e: FormEvent) => {
     e.preventDefault()
     if (!basket || !basket.quote || !currentShift || busy) return
