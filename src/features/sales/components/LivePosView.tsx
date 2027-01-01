@@ -253,6 +253,22 @@ export function LivePosView() {
     }
   }
 
+  /** Blocks adding past what is on hand; returns false (and explains) when blocked. */
+  const canAddOneMore = (productId: string, currentQty: number) => {
+    const prod = products.find((p) => p.id === productId)
+    if (!prod) return true // not in the current search results: let the server decide
+    const status = productStockStatus(prod, branchId)
+    if (!status.sellable) {
+      setError(`${prod.name}: ${status.hint}`)
+      return false
+    }
+    if (currentQty + 1 > status.maxQty) {
+      setError(`Only ${status.maxQty} ${prod.name} in stock.`)
+      return false
+    }
+    return true
+  }
+
   const clearCustomer = async () => {
     const next = new URLSearchParams(searchParams)
     next.delete('customer')
@@ -277,6 +293,7 @@ export function LivePosView() {
   const handleAddProduct = (productId: string) => {
     const existing = basket?.lines ?? []
     const found = existing.find((l) => l.productId === productId)
+    if (!canAddOneMore(productId, found?.quantity ?? 0)) return
     const nextLines = found
       ? existing.map((l) =>
           l.productId === productId
@@ -289,6 +306,10 @@ export function LivePosView() {
 
   const handleStepQty = (productId: string, delta: number) => {
     const existing = basket?.lines ?? []
+    if (delta > 0) {
+      const current = existing.find((l) => l.productId === productId)?.quantity ?? 0
+      if (!canAddOneMore(productId, current)) return
+    }
     const nextLines = existing
       .map((l) =>
         l.productId === productId
