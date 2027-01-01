@@ -98,6 +98,39 @@ function productStockStatus(prod: LiveProduct, branchId: string): ProductStockSt
   return { sellable: true, maxQty: onHand }
 }
 
+const BASKET_LINE_REASONS: Record<string, string> = {
+  no_opening_stock: 'is out of stock',
+  not_sold_at_branch: 'is not sold at this branch',
+  product_retired: 'is no longer sold',
+  unknown_product: 'could not be found',
+}
+
+/** Turns basket stock errors into a message that names the products. */
+function describeBasketError(err: unknown, nameOf: (productId: string) => string): string {
+  if (err instanceof ApiError) {
+    const lines = Array.isArray(err.details?.lines)
+      ? (err.details.lines as Array<Record<string, unknown>>)
+      : []
+    if (err.code === 'INSUFFICIENT_STOCK' && lines.length) {
+      return lines
+        .map((l) => {
+          const available = Number(l.available ?? 0)
+          const name = nameOf(String(l.productId ?? ''))
+          return available > 0 ? `Only ${available} ${name} left in stock.` : `${name} is out of stock.`
+        })
+        .join(' ')
+    }
+    if (err.code === 'INVALID_BASKET_LINES') {
+      const parts = lines.map((l) => {
+        const reason = BASKET_LINE_REASONS[String(l.reason ?? '')] ?? 'cannot be sold here'
+        return `${nameOf(String(l.productId ?? ''))} ${reason}.`
+      })
+      return parts.length ? parts.join(' ') : 'A product in the basket is out of stock or not sold here.'
+    }
+  }
+  return extractErrorMessage(err, 'Unable to update basket.')
+}
+
 export function LivePosView() {
   const { session } = useAuth()
   const token = session?.token || ''
@@ -247,11 +280,16 @@ export function LivePosView() {
       setTenderedInput(fromMinorUnits(updated.totalMinor, updated.currencyExponent))
       setSaleIdemKey(generateSalesIdempotencyKey('sale'))
     } catch (err) {
-      setError(extractErrorMessage(err, 'Unable to update basket.'))
+      setError(describeBasketError(err, productName))
     } finally {
       setBusy(null)
     }
   }
+
+  const productName = (productId: string) =>
+    products.find((p) => p.id === productId)?.name ||
+    basket?.lines.find((l) => l.productId === productId)?.name ||
+    'This product'
 
   /** Blocks adding past what is on hand; returns false (and explains) when blocked. */
   const canAddOneMore = (productId: string, currentQty: number) => {
