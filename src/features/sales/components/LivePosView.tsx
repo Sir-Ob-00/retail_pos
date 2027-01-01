@@ -821,60 +821,59 @@ export function LivePosView() {
               </div>
             ) : (
               <>
-                <div className="max-h-64 overflow-y-auto divide-y divide-divider">
+                <div className="max-h-72 overflow-y-auto overflow-x-hidden divide-y divide-divider">
                   {basket.lines.map((ln) => (
-                    <div key={ln.productId} className="py-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-ink truncate">
-                          {ln.name || ln.productId}
+                    <div key={ln.productId} className="py-2.5 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-ink truncate">
+                            {ln.name || ln.productId}
+                          </div>
+                          <div className="text-xs text-ink-muted">
+                            {formatMinorMoney(ln.unitPriceMinor, basket.currency, basket.currencyExponent)} each
+                            {ln.problem && (
+                              <span className="ml-1.5 font-semibold text-rose-700">({ln.problem})</span>
+                            )}
+                          </div>
                         </div>
-                        <div className="text-xs text-ink-muted">
-                          {formatMinorMoney(
-                            ln.unitPriceMinor,
-                            basket.currency,
-                            basket.currencyExponent,
-                          )}{' '}
-                          each
-                          {ln.problem && (
-                            <span className="ml-1.5 font-semibold text-rose-700">
-                              ({ln.problem})
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => handleStepQty(ln.productId, -1)}
-                          className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
-                        >
-                          −
-                        </button>
-                        <span className="w-7 text-center text-sm font-semibold tabular-nums text-ink">
-                          {ln.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={Boolean(busy)}
-                          onClick={() => handleStepQty(ln.productId, 1)}
-                          className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
-                        >
-                          +
-                        </button>
-                        <span className="w-20 text-right text-sm font-semibold tabular-nums text-ink">
-                          {formatMinorMoney(ln.totalMinor, basket.currency, basket.currencyExponent)}
-                        </span>
                         <button
                           type="button"
                           disabled={Boolean(busy)}
                           onClick={() => handleRemoveLine(ln.productId)}
                           aria-label={`Remove ${ln.name || 'item'} from basket`}
                           title="Remove from basket"
-                          className="h-7 w-7 inline-flex items-center justify-center rounded-md text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                          className="h-7 w-7 shrink-0 inline-flex items-center justify-center rounded-md text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
                         >
                           <TrashIcon className="h-3.5 w-3.5" />
                         </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => handleStepQty(ln.productId, -1)}
+                            aria-label={`Decrease ${ln.name || 'item'} quantity`}
+                            className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="w-7 text-center text-sm font-semibold tabular-nums text-ink">
+                            {ln.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={Boolean(busy)}
+                            onClick={() => handleStepQty(ln.productId, 1)}
+                            aria-label={`Increase ${ln.name || 'item'} quantity`}
+                            className="h-7 w-7 rounded-md border border-divider bg-app text-sm font-bold text-ink cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <span className="whitespace-nowrap text-right text-sm font-semibold tabular-nums text-ink">
+                          {formatMinorMoney(ln.totalMinor, basket.currency, basket.currencyExponent)}
+                        </span>
                       </div>
                     </div>
                   ))}
