@@ -412,6 +412,20 @@ export function LivePosView() {
     void syncBasketLines(nextLines)
   }
 
+  const handleRemoveLine = (productId: string) => {
+    const existing = basket?.lines ?? []
+    // Emptying the basket through an update may need approval; use the void flow instead.
+    if (existing.length <= 1) {
+      setVoidOpen(true)
+      return
+    }
+    void syncBasketLines(
+      existing
+        .filter((l) => l.productId !== productId)
+        .map((l) => ({ productId: l.productId, quantity: l.quantity })),
+    )
+  }
+
   const handleApplyDiscount = () => {
     if (!basket) return
     const minor = toMinorUnits(discountInput, basket.currencyExponent)
@@ -851,6 +865,16 @@ export function LivePosView() {
                         <span className="w-20 text-right text-sm font-semibold tabular-nums text-ink">
                           {formatMinorMoney(ln.totalMinor, basket.currency, basket.currencyExponent)}
                         </span>
+                        <button
+                          type="button"
+                          disabled={Boolean(busy)}
+                          onClick={() => handleRemoveLine(ln.productId)}
+                          aria-label={`Remove ${ln.name || 'item'} from basket`}
+                          title="Remove from basket"
+                          className="h-7 w-7 inline-flex items-center justify-center rounded-md text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
                   ))}
