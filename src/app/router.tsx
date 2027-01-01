@@ -47,7 +47,6 @@ import NotificationsPage from '../features/notifications/pages/NotificationsPage
 import EditPlatformPlanPage from '../features/platform/pages/EditPlatformPlanPage'
 import IssuePlatformInvoicePage from '../features/platform/pages/IssuePlatformInvoicePage'
 import NewAnnouncementPage from '../features/platform/pages/NewAnnouncementPage'
-import NewApiKeyPage from '../features/platform/pages/NewApiKeyPage'
 import NewCouponPage from '../features/platform/pages/NewCouponPage'
 import OnboardBusinessPage from '../features/platform/pages/OnboardBusinessPage'
 import PlatformAdminFormPage from '../features/platform/pages/PlatformAdminFormPage'
@@ -55,7 +54,6 @@ import PlatformAnnouncementsPage from '../features/platform/pages/PlatformAnnoun
 import PlatformBusinessDetailPage from '../features/platform/pages/PlatformBusinessDetailPage'
 import PlatformCompaniesPage from '../features/platform/pages/PlatformCompaniesPage'
 import PlatformConsolePage from '../features/platform/pages/PlatformConsolePage'
-import PlatformIntegrationsPage from '../features/platform/pages/PlatformIntegrationsPage'
 import PlatformPlansPage from '../features/platform/pages/PlatformPlansPage'
 import PlatformReportsPage from '../features/platform/pages/PlatformReportsPage'
 import PlatformSecurityPage from '../features/platform/pages/PlatformSecurityPage'
@@ -596,22 +594,6 @@ export default function AppRouter() {
             element={
               <DashboardLayout>
                 <NotificationsPage />
-              </DashboardLayout>
-            }
-          />
-          <Route
-            path="/platform/integrations"
-            element={
-              <DashboardLayout>
-                <PlatformIntegrationsPage />
-              </DashboardLayout>
-            }
-          />
-          <Route
-            path="/platform/integrations/keys/new"
-            element={
-              <DashboardLayout>
-                <NewApiKeyPage />
               </DashboardLayout>
             }
           />
