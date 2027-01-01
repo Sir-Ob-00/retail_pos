@@ -165,7 +165,7 @@ export function LiveStockBalanceDetailView() {
             </span>
           </div>
           <p className="text-sm text-ink-muted">
-            SKU {detail.product.sku} · {detail.branch.name} ·{' '}
+            {detail.product.sku ? `SKU ${detail.product.sku} · ` : ''}{detail.branch.name} ·{' '}
             {detail.product.category?.name || 'Uncategorized'} · Unit: {detail.product.unitName}
           </p>
         </div>

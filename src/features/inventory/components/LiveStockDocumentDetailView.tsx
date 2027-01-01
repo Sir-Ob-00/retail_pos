@@ -758,7 +758,7 @@ export function LiveStockDocumentDetailView() {
                         {ln.productName}
                       </Link>
                       <div className="text-xs text-ink-muted">
-                        {ln.sku} · {ln.unitName} · Rev #{ln.expectedBalanceRevision}
+                        {ln.sku ? `${ln.sku} · ` : ''}{ln.unitName} · Rev #{ln.expectedBalanceRevision}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-ink-muted">

@@ -197,7 +197,7 @@ export function LiveStockAdjustmentFormView() {
             </option>
             {balances.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.product.name} ({b.product.sku}) — On hand: {b.onHand} {b.product.unitName}
+                {b.product.name}{b.product.sku ? ` (${b.product.sku})` : ''} — On hand: {b.onHand} {b.product.unitName}
               </option>
             ))}
           </select>

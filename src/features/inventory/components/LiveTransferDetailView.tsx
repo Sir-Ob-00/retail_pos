@@ -574,7 +574,7 @@ export function LiveTransferDetailView() {
                   <option value="">Select product...</option>
                   {sourceBalances.map((b) => (
                     <option key={b.product.id} value={b.product.id}>
-                      {b.product.name} ({b.product.sku}) — On hand: {b.onHand}
+                      {b.product.name}{b.product.sku ? ` (${b.product.sku})` : ''} — On hand: {b.onHand}
                     </option>
                   ))}
                   {!sourceBalances.some((b) => b.product.id === ln.productId) && ln.productId && (
@@ -869,7 +869,7 @@ export function LiveTransferDetailView() {
                   <td className="px-4 py-3">
                     <div className="font-medium text-ink">{ln.productName}</div>
                     <div className="text-xs text-ink-muted">
-                      {ln.sku} · {ln.unitName}
+                      {ln.sku ? `${ln.sku} · ` : ''}{ln.unitName}
                     </div>
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums text-ink">{ln.quantity}</td>

@@ -887,7 +887,7 @@ export function LiveSalesView() {
                         <td className="px-3 py-2">
                           <div className="font-medium text-ink">{ln.productName}</div>
                           <div className="text-ink-muted">
-                            {ln.sku} ·{' '}
+                            {ln.sku ? `${ln.sku} · ` : ''}
                             {formatMinorMoney(
                               ln.unitPriceMinor,
                               activeSale.currency,

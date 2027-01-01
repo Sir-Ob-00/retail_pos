@@ -1058,7 +1058,7 @@ export function LiveApprovalsView() {
               <div className="flex justify-between">
                 <span className="text-ink-muted">Product</span>
                 <span className="font-medium text-ink">
-                  {inspectedAdjustment.product.name} ({inspectedAdjustment.product.sku})
+                  {inspectedAdjustment.product.name}{inspectedAdjustment.product.sku ? ` (${inspectedAdjustment.product.sku})` : ''}
                 </span>
               </div>
               <div className="flex justify-between">

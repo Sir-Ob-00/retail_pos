@@ -477,8 +477,7 @@ export function LiveCatalogueView({ fixedCategoryId, embedded = false }: LiveCat
                               {prod.name}
                             </Link>
                             <div className="font-mono text-[11px] text-ink-muted">
-                              {prod.sku}
-                              {prod.barcode ? ` · ${prod.barcode}` : ''}
+                              {[prod.sku, prod.barcode].filter(Boolean).join(' · ')}
                             </div>
                           </div>
                         </div>

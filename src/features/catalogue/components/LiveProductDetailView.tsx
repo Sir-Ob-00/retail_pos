@@ -197,9 +197,11 @@ export function LiveProductDetailView() {
               <h1 className="font-heading text-xl sm:text-2xl font-bold tracking-tight text-ink">
                 {product.name}
               </h1>
-              <span className="rounded-md bg-app border border-divider px-2 py-0.5 font-mono text-xs font-semibold text-ink">
-                {product.sku}
-              </span>
+              {product.sku && (
+                <span className="rounded-md bg-app border border-divider px-2 py-0.5 font-mono text-xs font-semibold text-ink">
+                  {product.sku}
+                </span>
+              )}
               {product.status && (
                 <span
                   className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${

@@ -571,7 +571,7 @@ export function LivePosView() {
                         {prod.name}
                       </div>
                       <div className="text-xs text-ink-muted">
-                        {prod.sku} · {prod.unit?.name || 'Each'}
+                        {prod.sku ? `${prod.sku} · ` : ''}{prod.unit?.name || 'Each'}
                       </div>
                     </div>
                     <div className="mt-2.5 flex items-center justify-between">
