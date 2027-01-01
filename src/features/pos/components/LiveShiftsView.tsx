@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useAuth } from '../../auth/context/useAuth'
+import { can } from '../../auth/lib/permissions'
 import {
   formatMinorMoney,
   toMinorUnits,
@@ -55,6 +56,7 @@ export function LiveShiftsView() {
   const restricted = Boolean(session?.subscription?.restricted)
   const role = session?.activeBusiness.role
   const capabilities = session?.activeBusiness.capabilities ?? []
+  const canManageTills = can(role, 'tills.manage', capabilities)
 
   const canReconcile =
     !restricted &&
@@ -250,6 +252,15 @@ export function LiveShiftsView() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'IDEMPOTENCY_CONFLICT') {
         setOpenIdemKey(generatePosIdempotencyKey('shift-open'))
+      }
+      if (err instanceof ApiError && err.code === 'SHIFT_ALREADY_OPEN') {
+        setOpenIdemKey(generatePosIdempotencyKey('shift-open'))
+        setOpenError(
+          err.details?.heldBy === 'till'
+            ? 'Someone else already has an open shift on this till. Choose another till, or ask them to close their shift.'
+            : 'You already have an open shift. Close it before opening a new one.',
+        )
+        return
       }
       setOpenError(extractErrorMessage(err, 'Unable to open shift.'))
     } finally {
@@ -701,14 +712,16 @@ export function LiveShiftsView() {
                   ))}
                 </select>
               ) : (
-                <input
-                  type="text"
-                  required
-                  value={openTillId}
-                  onChange={(e) => setOpenTillId(e.target.value)}
-                  placeholder="Enter till ID"
-                  className="h-9.5 w-full rounded-lg border border-divider bg-app px-3 text-sm font-mono text-ink"
-                />
+                <p className="rounded-lg border border-amber-200/80 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  This branch has no till yet.{' '}
+                  {canManageTills ? (
+                    <Link to="/tills" className="font-semibold underline">
+                      Set up a till
+                    </Link>
+                  ) : (
+                    'Ask a manager to set one up.'
+                  )}
+                </p>
               )}
             </div>
 
@@ -737,7 +750,7 @@ export function LiveShiftsView() {
               </button>
               <button
                 type="submit"
-                disabled={openBusy || Boolean(blockingShift)}
+                disabled={openBusy || Boolean(blockingShift) || !openTillId}
                 className="h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary disabled:opacity-50 cursor-pointer"
               >
                 {openBusy ? 'Opening...' : 'Open Shift'}
