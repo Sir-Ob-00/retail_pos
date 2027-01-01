@@ -89,6 +89,8 @@ export function LiveShiftsView() {
   const [currentShiftOnTill, setCurrentShiftOnTill] = useState<LiveShift | null>(null)
   // The backend allows one open shift per person: any open shift of yours blocks a new one.
   const [myOpenShift, setMyOpenShift] = useState<LiveShift | null>(null)
+  // Open shifts visible to you (owners/managers see their branches'), to spot a till in use.
+  const [visibleOpenShifts, setVisibleOpenShifts] = useState<LiveShift[]>([])
   const [openIdemKey, setOpenIdemKey] = useState(() => generatePosIdempotencyKey('shift-open'))
   const [openBusy, setOpenBusy] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -175,8 +177,12 @@ export function LiveShiftsView() {
         const res = await listShifts(token, businessId, { status: 'open', limit: 100, signal: controller.signal })
         if (controller.signal.aborted) return
         setMyOpenShift(res.shifts.find((sh) => sh.cashier.userId === userId) ?? null)
+        setVisibleOpenShifts(res.shifts)
       } catch {
-        if (!controller.signal.aborted) setMyOpenShift(null)
+        if (!controller.signal.aborted) {
+          setMyOpenShift(null)
+          setVisibleOpenShifts([])
+        }
       }
     })()
     return () => controller.abort()
@@ -227,6 +233,15 @@ export function LiveShiftsView() {
   }
 
   const blockingShift = myOpenShift ?? currentShiftOnTill
+  // Someone else's open shift on the selected till (the till is then in use).
+  const tillHolderShift = blockingShift
+    ? null
+    : (visibleOpenShifts.find(
+        (sh) =>
+          sh.till.id === openTillId &&
+          sh.branch.id === openBranchId &&
+          sh.cashier.userId !== session?.user.id,
+      ) ?? null)
 
   const handleOpenShiftSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -253,10 +268,10 @@ export function LiveShiftsView() {
       if (err instanceof ApiError && err.code === 'IDEMPOTENCY_CONFLICT') {
         setOpenIdemKey(generatePosIdempotencyKey('shift-open'))
       }
-      if (err instanceof ApiError && err.code === 'SHIFT_ALREADY_OPEN') {
+      if (err instanceof ApiError && (err.code === 'SHIFT_ALREADY_OPEN' || err.code === 'TILL_HAS_OPEN_SHIFT')) {
         setOpenIdemKey(generatePosIdempotencyKey('shift-open'))
         setOpenError(
-          err.details?.heldBy === 'till'
+          err.details?.heldBy !== 'you'
             ? 'Someone else already has an open shift on this till. Choose another till, or ask them to close their shift.'
             : 'You already have an open shift. Close it before opening a new one.',
         )
@@ -725,6 +740,14 @@ export function LiveShiftsView() {
               )}
             </div>
 
+            {tillHolderShift && (
+              <Alert variant="warning">
+                {tillHolderShift.till.name} is in use: <strong>{tillHolderShift.cashier.name}</strong> has had a
+                shift open on it since {formatDateTime(tillHolderShift.openedAt)}. Choose another till, or ask
+                them to close their shift.
+              </Alert>
+            )}
+
             <div>
               <label className="block text-xs font-medium text-ink-muted mb-1">
                 Opening Float ({currency}) *
@@ -750,7 +773,7 @@ export function LiveShiftsView() {
               </button>
               <button
                 type="submit"
-                disabled={openBusy || Boolean(blockingShift) || !openTillId}
+                disabled={openBusy || Boolean(blockingShift) || Boolean(tillHolderShift) || !openTillId}
                 className="h-9 rounded-lg bg-primary px-4 text-xs font-semibold text-on-primary disabled:opacity-50 cursor-pointer"
               >
                 {openBusy ? 'Opening...' : 'Open Shift'}
